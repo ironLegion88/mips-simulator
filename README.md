@@ -77,7 +77,11 @@ This simulator implements a significant subset of the MIPS I ISA and provides se
     *   **Export Options (Planned):**
         *   *Future:* Allow downloading the current assembly code (`.s`) or the assembled machine code (`.hex` or `.bin`).
 
-**4. Advanced Architecture & Microarchitecture (Sprints 1-5):**
+**4. Advanced Architecture & Microarchitecture (Sprints 1-6):**
+    *   **Real-Time Networking:** WebSocket integration (Socket.io) for live, low-latency streaming of pipeline and simulator states.
+    *   **Advanced Debugging:** Interactive breakpoints directly in the Monaco Editor gutter and backend watchpoints to pause execution dynamically.
+    *   **Specialized Visualizers:** Dedicated Stack Frame visualizer (tracking `$sp` to `$fp`) and an intelligent Program Counter (PC) tracker highlighting upcoming branch targets.
+    *   **Examples Library:** Pre-loaded classic MIPS algorithms (Recursive Factorial, Fibonacci, Array Sum) for immediate educational exploration.
     *   **Cycle-Accurate 5-Stage Pipeline:** Simulates `IF`, `ID`, `EX`, `MEM`, and `WB` stages with Data Forwarding and Hazard Detection (Load-Use stalls).
     *   **Branch Prediction:** 1-Bit Branch History Table (BHT) with pipeline flush logic on misprediction.
     *   **Configurable Cache Simulator:** N-way set associative, Write-Through/Write-Back, LRU/FIFO/Random replacement.
@@ -93,8 +97,8 @@ This simulator implements a significant subset of the MIPS I ISA and provides se
 
 | Component         | Tools                                                              | Purpose                                                         |
 | :---------------- | :----------------------------------------------------------------- | :-------------------------------------------------------------- |
-| **Frontend**      | React.js (Next.js), TypeScript, Monaco, Tailwind, Zustand, React Flow, Recharts | UI, state routing, code editing, datapath visualizer, metrics. |
-| **Backend**       | Python + Flask                                                     | API, assembler, cycle-accurate simulator, VFS, cache simulator. |
+| **Frontend**      | React.js (Next.js), TypeScript, Monaco, Tailwind, Zustand, React Flow, Recharts, Socket.io-client | UI, state routing, code editing, datapath visualizer, metrics. |
+| **Backend**       | Python + Flask, Flask-SocketIO                                     | WebSocket API, assembler, cycle-accurate simulator, VFS, cache simulator. |
 | **Assembler**     | Custom Python Implementation                                       | Two-pass assembly, pseudo-instruction expansion, directives.   |
 | **Disassembler**  | Custom Python Implementation                                       | Machine code to assembly conversion.                            |
 | **Simulator**     | Custom Python Implementation                                       | MIPS state machine, instruction execution, memory management.   |
@@ -327,14 +331,14 @@ mips-simulator/
     *   Implement code export functionality (.s, .bin/.hex).
     *   Enhance runtime error detection (infinite loops).
     *   (Optional) Dark/Light mode toggle.
-*   **Phase 3 (Completed in Sprints 1-5):**
+*   **Phase 3 (Completed in Sprints 1-6):**
     *   ✅ **Graphical Hardware Visualization:** React Flow 5-stage pipeline datapath.
     *   ✅ **Floating Point:** FPU registers and IEEE-754 instructions (Co-processor 1).
     *   ✅ **UI/UX Polish:** 4-Mode Shell, Metrics Profiler, Monaco Hover tooltips, and Time-Travel debugging.
-    *   **Advanced Stack Visualization:** More detailed graphical representation of the stack frame.
+    *   ✅ **Advanced Stack Visualization:** Dedicated graphical representation of the stack frame.
+    *   ✅ **Breakpoints/Watchpoints:** Visual breakpoints in the code editor and backend memory watchpoints.
     *   **Comprehensive Frontend Testing:** Write Jest/RTL tests.
     *   **End-to-End Testing:** Implement Cypress/Selenium tests.
-    *   **Breakpoints/Watchpoints:** Allow users to set breakpoints in the code or watch specific memory locations/registers.
     *   **Deployment:** Deploy to a cloud hosting platform.
 
 ---
