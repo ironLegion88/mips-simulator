@@ -1,360 +1,172 @@
-# Interactive MIPS Assembly Converter and Simulator
+<div align="center">
 
-**Course:** Computer Organization and Systems
-**Project:** Web-Based MIPS ISA Educational Tool
+# MIPS Studio
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+**Write, run and look inside MIPS32 programs: the datapath, the pipeline, memory and caches, one step at a time.**
 
-## Overview
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/flask-3.1-000000?logo=flask&logoColor=white)
+![Next.js](https://img.shields.io/badge/next.js-15-000000?logo=nextdotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/typescript-5-3178C6?logo=typescript&logoColor=white)
 
-This project is a web-based educational tool designed to enhance understanding of the MIPS (Microprocessor without Interlocked Pipeline Stages) instruction set architecture (ISA). It provides an interactive environment for students and enthusiasts to:
+<br>
 
-1.  **Convert** MIPS assembly code to machine code (binary/hex/decimal) and vice-versa (disassemble).
-2.  **Simulate** the execution of MIPS programs step-by-step or continuously.
-3.  **Visualize** the internal state of a MIPS processor, including registers and memory, as the program executes.
-4.  **Observe** the interaction between software instructions and hardware components in a simplified model.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/workbench-dark.png">
+  <img alt="MIPS Studio paused inside a recursive factorial: the editor with a breakpoint, the current instruction spelled out, the single-cycle datapath and the register file" src="docs/images/workbench-light.png">
+</picture>
 
-The goal is to bridge the gap between theoretical MIPS concepts learned in computer organization courses and the practical execution flow within a processor, making abstract concepts more tangible and easier to grasp.
+</div>
 
----
+## Why MIPS Studio?
+
+Most MIPS simulators show you the registers after an instruction runs. MIPS Studio shows you *why* they changed: which wires of the datapath carried the instruction, which pipeline stage stalled and for how long, which cache access missed. You can step backward, change forwarding or the branch predictor, and watch the same program play out again.
+
+It's a web app built for people learning computer architecture on their own: a Python backend does the simulating and a Next.js frontend draws what happened.
 
 ## Features
 
-This simulator implements a significant subset of the MIPS I ISA and provides several helpful features for learning:
+### Write and run
 
-**1. MIPS Conversion Tools:**
-    *   **Assembler (Assembly -> Machine Code):**
-        *   Supports a wide range of standard MIPS instructions (R-type, I-type, J-type) including arithmetic, logical, memory access, branches, and jumps.
-        *   Implements a **two-pass** approach to handle forward label references correctly.
-        *   Handles common **assembler directives** (`.data`, `.text`, `.word`, `.byte`, `.half`, `.asciiz`, `.ascii`, `.space`, `.align`, `.globl`, `.extern`).
-        *   Automatically detects and expands common **pseudo-instructions** (`li`, `la`, `move`, `nop`, `blt`, `bgt`, `ble`, `bge`, `clear`, etc.) into core MIPS instructions.
-        *   Outputs machine code in **Binary**, **Hexadecimal**, and **Unsigned Decimal** formats.
-        *   Generates a `.data` segment byte representation.
-    *   **Disassembler (Machine Code -> Assembly):**
-        *   Converts 32-bit hexadecimal machine code back into human-readable MIPS assembly instructions.
-        *   Identifies instruction types (R/I/J) based on opcode and funct codes.
-        *   Resolves register numbers to standard names (e.g., `$t0`, `$sp`).
-        *   Calculates target addresses for branches and jumps relative to a base PC (0x00400000).
-    *   **Syntax Highlighting & Validation:**
-        *   Provides syntax highlighting in the editor for MIPS assembly (opcodes, registers, labels, directives, numbers, strings, comments).
-        *   Performs basic syntax validation during assembly, reporting errors like invalid register names, incorrect operand counts, immediate values out of range, undefined labels, and directive misuse.
+- A Monaco editor with MIPS syntax highlighting, hover help for instructions, and breakpoints in the gutter (F9)
+- Run or continue (F5), step (F10) and step back (Shift+F10), with up to 1,000 steps of exact undo
+- The instruction at the PC, spelled out in register-transfer form: `$t0 ← ($a0 < 2) ? 1 : 0`
+- Inspector tabs for registers (hex, signed, unsigned), the stack, data memory, the console, the FPU and CP0
+- A console for program output and input (integers, floats, doubles, strings and characters)
 
-**2. Execution Simulation & Visualization:**
-    *   **Step-by-Step Debugger:**
-        *   Executes MIPS code one instruction at a time (`Step` button).
-        *   Supports continuous execution with adjustable delay (`Run` button).
-        *   Allows pausing (`Pause`) and resetting (`Reset Sim`) the simulation state.
-    *   **Register Visualization:**
-        *   Real-time display of all 32 General Purpose Registers (GPRs), PC, HI, and LO registers.
-        *   Values shown in Hexadecimal and Signed Decimal formats.
-        *   **Highlights registers** whose values change after a simulation step.
-    *   **Memory Visualization:**
-        *   Displays relevant segments of memory (initial `.data` section, stack area around `$sp`).
-        *   Shows memory contents as words (Address -> Hex/Decimal Value).
-        *   **Highlights memory words** whose values change after a simulation step.
-        *   Indicates the current Stack Pointer (`$sp`) position within the memory view.
-    *   **Stack Simulation Visualization:**
-        *   Implicitly simulated through standard instructions (`addiu $sp, $sp, +/-imm`, `sw`, `lw`).
-        *   Memory view automatically tracks and displays the region around `$sp`, allowing observation of stack growth/shrinkage.
-    *   **Active Instruction Highlighting:**
-        *   Highlights the line in the assembly code editor corresponding to the current Program Counter (PC) value during stepping or running.
-    *   **I/O Console:**
-        *   Displays output generated by `print_int`, `print_string`, `print_char` syscalls.
-        *   Accumulates output across multiple simulation steps.
-        *   Provides an input field when `read_int` or `read_string` syscalls are encountered, pausing execution until input is submitted.
-        *   Echoes user input back to the console upon successful read.
-    *   **Hardware Unit Visualization (Planned/Partial):**
-        *   *Future:* Graphical blocks representing Register File, ALU, Memory, etc.
-        *   *Future:* Highlighting blocks used by the currently executing instruction.
+### Look inside
 
-**3. Educational Enhancements:**
-    *   **Error Reporting:**
-        *   Provides clear assembly-time error messages with line numbers.
-        *   Reports runtime errors detected during simulation (e.g., unaligned memory access, division by zero, invalid instruction fetch, arithmetic overflow, unimplemented syscalls/instructions).
-        *   Distinguishes program termination reasons (syscall exit vs. running off end).
-    *   **Pre-Loaded Code Examples (Planned):**
-        *   *Future:* Include examples for common algorithms (factorial, array sum, string copy) and concepts (function calls).
-    *   **Export Options (Planned):**
-        *   *Future:* Allow downloading the current assembly code (`.s`) or the assembled machine code (`.hex` or `.bin`).
+- **Datapath:** the single-cycle datapath, with the wires the current instruction uses drawn in black, asserted control lines in blue, and a table of control signals
+- **Pipeline:** a five-stage (IF ID EX MEM WB) diagram showing stalls, forwarding and flushed instructions, with forwarding on or off and four branch predictors (always not taken, always taken, 1-bit, 2-bit)
+- **Memory:** the address space by region (text, data, heap, stack, kernel, memory-mapped I/O), words decoded as instructions, and L1 instruction and data cache sets with hit/miss statistics
+- **Profile:** cycles, CPI, stalls, flushes, branch prediction accuracy and cache hit rates for the run
 
-**4. Advanced Architecture & Microarchitecture (Sprints 1-6):**
-    *   **Real-Time Networking:** WebSocket integration (Socket.io) for live, low-latency streaming of pipeline and simulator states.
-    *   **Advanced Debugging:** Interactive breakpoints directly in the Monaco Editor gutter and backend watchpoints to pause execution dynamically.
-    *   **Specialized Visualizers:** Dedicated Stack Frame visualizer (tracking `$sp` to `$fp`) and an intelligent Program Counter (PC) tracker highlighting upcoming branch targets.
-    *   **Examples Library:** Pre-loaded classic MIPS algorithms (Recursive Factorial, Fibonacci, Array Sum) for immediate educational exploration.
-    *   **Cycle-Accurate 5-Stage Pipeline:** Simulates `IF`, `ID`, `EX`, `MEM`, and `WB` stages with Data Forwarding and Hazard Detection (Load-Use stalls).
-    *   **Branch Prediction:** 1-Bit Branch History Table (BHT) with pipeline flush logic on misprediction.
-    *   **Configurable Cache Simulator:** N-way set associative, Write-Through/Write-Back, LRU/FIFO/Random replacement.
-    *   **Coprocessors 0 & 1:** Hardware exception routing (CP0) and full IEEE-754 floating-point arithmetic (CP1).
-    *   **Time-Travel Debugging:** Step *backwards* through execution using a ring-buffer state history.
-    *   **Virtual File System (VFS):** Sandboxed environment intercepting syscalls 13-16 securely in-memory.
-    *   **Memory-Mapped I/O (MMIO):** Interactive Terminal mapped to `0xFFFF0000`/`0xFFFF0004` triggering hardware interrupts.
-    *   **Hardware & Data Visualization:** React Flow datapath canvas with live signal animations and Recharts metrics dashboard for CPI, cache hits, and hazard breakdowns.
+<img alt="The Datapath view: the single-cycle datapath for a taken bgtz with its control signals, above a five-stage pipeline diagram showing a load-use stall and a flushed instruction" src="docs/images/datapath.png">
 
----
+### Convert and learn
 
-## Technical Stack
+- **Convert:** assemble or disassemble, view words in hex, binary or decimal, read any word bit by bit, and export `.s`, `.hex` or `.bin`
+- **Learn:** eight example programs (procedures and the stack, console I/O, memory and caches, pipeline hazards, floating point), each opening in the editor with breakpoints where the interesting thing happens, plus short guides, a searchable instruction reference and a syscall table
+- Light and dark themes, a layout that reflows for phones, and shareable deep links such as `/?example=factorial&step=22&input=5&tab=stack`
 
-| Component         | Tools                                                              | Purpose                                                         |
-| :---------------- | :----------------------------------------------------------------- | :-------------------------------------------------------------- |
-| **Frontend**      | React.js (Next.js), TypeScript, Monaco, Tailwind, Zustand, React Flow, Recharts, Socket.io-client | UI, state routing, code editing, datapath visualizer, metrics. |
-| **Backend**       | Python + Flask, Flask-SocketIO                                     | WebSocket API, assembler, cycle-accurate simulator, VFS, cache simulator. |
-| **Assembler**     | Custom Python Implementation                                       | Two-pass assembly, pseudo-instruction expansion, directives.   |
-| **Disassembler**  | Custom Python Implementation                                       | Machine code to assembly conversion.                            |
-| **Simulator**     | Custom Python Implementation                                       | MIPS state machine, instruction execution, memory management.   |
-| **Testing**       | `pytest` (Python Backend), Jest + RTL (React Frontend - *Planned*) | Unit, integration, and potentially end-to-end tests.             |
-| **Visualizations**| CSS Highlighting, SVG/JS Libraries (e.g., D3.js - *Planned*)       | Dynamic highlighting, graphical hardware/stack representations. |
-| **Deployment**    | Netlify (Frontend - *Planned*), Heroku (Backend - *Planned*)       | Cloud hosting platforms (examples).                             |
+<img alt="The Convert view: assembly on the left, machine code with pseudo-instruction markers on the right, and the selected word broken into opcode, rs, rt and immediate fields" src="docs/images/convert.png">
 
----
+## What the simulator supports
 
-## Architecture Overview
+<details>
+<summary><b>ISA, directives, syscalls and timing model</b></summary>
 
-The application follows a standard **Client-Server architecture**:
+<br>
 
-1.  **Frontend (Client):** A React single-page application (built with Next.js) running in the user's browser.
-    *   Provides the user interface (code editor, buttons, visualization panels).
-    *   Uses the **Monaco Editor** component for a rich code editing experience with syntax highlighting.
-    *   Communicates with the backend via **RESTful API calls** (using `axios`) to request assembly, disassembly, simulation load/step/run operations.
-    *   Dynamically updates the UI based on the state received from the backend (registers, memory, PC, status, output).
-    *   Manages the animated "Run" feature using `setInterval` to call the backend's step endpoint repeatedly.
-2.  **Backend (Server):** A Python Flask application serving the API endpoints.
-    *   Receives requests from the frontend.
-    *   Uses dedicated Python classes for core logic:
-        *   `MipsAssembler`: Parses assembly code, resolves labels, expands pseudo-instructions, handles directives, and generates machine code and data segments.
-        *   `MipsDisassembler`: Decodes machine code back into assembly text.
-        *   `MipsSimulator`: Maintains the MIPS machine state (registers, memory, PC), fetches/decodes/executes instructions, handles memory access, and simulates syscalls.
-    *   Returns results (machine code, assembly text, simulator state, errors) to the frontend as JSON objects.
+| Area | Support |
+| :--- | :--- |
+| Integer instructions | MIPS32 arithmetic, logic, shifts, `mult`/`div` with HI/LO, byte/half/word loads and stores, branches (including `bltzal`/`bgezal`), `j`/`jal`/`jr`/`jalr`, and `mul` |
+| Floating point (COP1) | Single and double `add`/`sub`/`mul`/`div`, `abs`/`mov`/`neg`, `c.eq`/`c.lt`/`c.le`, `cvt`, `mfc1`/`mtc1`, `bc1t`/`bc1f`, `lwc1`/`swc1`/`ldc1`/`sdc1` |
+| System (CP0) | Status, Cause, EPC, BadVAddr, Count and Compare; `mfc0`/`mtc0`/`eret`; exceptions jump to `0x80000180` |
+| Pseudo-instructions | `move` `clear` `nop` `li` `la` `blt` `bgt` `ble` `bge` `l.s` `s.s` `l.d` `s.d` `li.s` `li.d` |
+| Directives | `.data` `.text` `.globl` `.extern` `.word` `.half` `.byte` `.space` `.ascii` `.asciiz` `.align` `.float` `.double` |
+| Macros | `%macro name(args)` … `%end_macro`; multi-file assembly through the API |
+| Syscalls | 1–17 in the MARS/SPIM numbering: print and read for int, float, double, string and char; `sbrk`; `exit` and `exit2`; file `open`/`read`/`write`/`close` on a sandboxed in-memory file system |
+| Memory-mapped I/O | Keyboard and display registers at `0xFFFF0000` |
+| Timing model | Trace-driven, in-order five-stage pipeline; forwarding on or off; branches resolved in ID; the four predictors above; LRU, write-allocate L1 instruction and data caches (latency is reported but not added to CPI) |
 
-**Interaction Flow (Example: Assemble & Step):**
+As in MARS's default mode, branch delay slots are not simulated, so `jal` links to PC + 4.
 
-1.  User types MIPS code in the Monaco Editor (Frontend).
-2.  User clicks "Assemble".
-3.  Frontend sends the assembly code text to the `/api/assemble` endpoint (Backend).
-4.  Backend's `MipsAssembler` processes the code (two passes).
-5.  Backend returns JSON containing machine code, data segment, address map, and any errors.
-6.  Frontend displays the machine code/errors and stores the result.
-7.  User clicks "Load Simulation".
-8.  Frontend sends the machine code and data segment to `/api/simulate/load` (Backend).
-9.  Backend's `MipsSimulator` initializes its state (registers, PC, memory).
-10. Backend returns the initial simulator state (PC, registers, memory view).
-11. Frontend updates the Register, Memory, and PC display panels.
-12. User clicks "Step".
-13. Frontend sends a request to `/api/simulate/step` (Backend).
-14. Backend's `MipsSimulator` executes one instruction, updating its internal state.
-15. Backend returns the *new* simulator state.
-16. Frontend updates displays, highlighting changes and the active instruction line.
+</details>
 
----
+## Quick start
 
-## Getting Started
+You need Python 3.9+ and Node.js 18.18+ (tested with Python 3.13 and Node 22).
 
-### Prerequisites
+```bash
+git clone https://github.com/ironLegion88/mips-simulator.git
+cd mips-simulator
 
-*   **Git:** To clone the repository.
-*   **Python:** Version 3.8 or higher recommended. ([Download Python](https://www.python.org/downloads/))
-*   **pip:** Python package installer (usually comes with Python).
-*   **Node.js:** LTS version recommended (includes `npm`). ([Download Node.js](https://nodejs.org/en/download/))
-*   **(Optional) `yarn`:** Alternative Node.js package manager (`npm install -g yarn`).
+# Backend, from the repo root
+python -m venv backend/venv
+source backend/venv/bin/activate          # Windows: backend\venv\Scripts\activate
+pip install -r backend/requirements.txt
+python -m backend.app                      # serves http://127.0.0.1:5001
+```
 
-### Setup
+In a second terminal:
 
-1.  **Clone the Repository:**
-    ```bash
-    git clone <repository-url>
-    cd mips-simulator
-    ```
+```bash
+cd frontend
+npm install
+npm run dev                                # serves http://localhost:3000
+```
 
-2.  **Backend Setup (Python/Flask):**
-    ```bash
-    # Navigate to the backend directory
-    cd backend
+Open <http://localhost:3000>, pick an example from **Learn**, and press F5.
 
-    # Create a Python virtual environment
-    python -m venv venv
+The frontend talks to `http://127.0.0.1:5001` unless you set `NEXT_PUBLIC_API_URL`. The backend accepts requests from `localhost:3000` and `127.0.0.1:3000`; change the CORS origins in `backend/app.py` to serve the UI from elsewhere.
 
-    # Activate the virtual environment
-    # Windows (Command Prompt/PowerShell):
-    .\venv\Scripts\activate
-    # Linux/macOS/Git Bash:
-    # source venv/bin/activate
+## How it works
 
-    # Install required Python packages
-    pip install -r requirements.txt
-    # (If requirements.txt doesn't exist yet, run: pip install Flask Flask-Cors pytest)
+```mermaid
+flowchart LR
+  subgraph Browser["Browser (Next.js)"]
+    UI["Code · Datapath · Memory<br/>Profile · Convert · Learn"] --> Store["zustand store"]
+    Store --> API["api.ts<br/>REST + Socket.IO"]
+  end
+  API <--> Flask["Flask API<br/>backend/app.py"]
+  Flask --> Asm["Preprocessor<br/>+ assembler"]
+  Flask --> Dis["Disassembler"]
+  Flask --> Sim["Functional simulator<br/>MMU · FPU · CP0 · file system"]
+  Sim --> Timing["Timing model<br/>pipeline + L1 caches"]
+```
 
-    # Create an empty __init__.py file if it doesn't exist
-    touch __init__.py
-    cd ..
-    ```
+The assembler, disassembler and simulator are written from scratch in Python. The simulator executes each instruction, records an undo delta so stepping backward is exact, and passes a `(pc, word, branch outcome, memory access)` record to the timing model. The timing model works out stage occupancy, hazards, branch prediction and cache behaviour from that trace. When you change the timing configuration, the instructions already executed are replayed through the new model. During a run, state streams to the browser over Socket.IO at about 20 updates a second.
 
-3.  **Frontend Setup (Node.js/Next.js):**
-    ```bash
-    # Navigate to the frontend directory
-    cd frontend
+## Project layout
 
-    # Install Node.js dependencies
-    npm install
-    # or: yarn install
-    cd ..
-    ```
+```text
+backend/
+  app.py                  Flask REST + Socket.IO API
+  mips_preprocessor.py    macros and multi-file merge
+  mips_assembler.py       assembler: pseudo-instructions, directives, encoding
+  mips_disassembler.py    machine code back to assembly
+  mips_simulator.py       functional simulator and step-back history
+  timing_model.py         pipeline and cache timing
+  cache_simulator.py      cache levels used by the timing model
+  mips_fpu.py  mips_coproc0.py  mips_mmu.py  vfs.py
+  tests/                  pytest suite
+frontend/src/
+  app/                    routes: / (Code), datapath, memory, profile, convert, learn
+  components/             editor, inspector, datapath and pipeline figures, app shell
+  lib/                    API client, store, decoding helpers, examples, reference
+docs/                     specifications, design notes and screenshots
+```
 
-### Configuration
+## Testing
 
-*   **(Optional) Backend Port:** The backend Flask server defaults to port `5001`. If this conflicts, you can change the port number in the `app.run(...)` call at the bottom of `backend/app.py`.
-*   **(Optional) Frontend Port:** The frontend Next.js server defaults to port `3000`. You can run it on a different port using `npm run dev -- -p <new_port>`.
-*   **CORS:** The backend `app.py` currently allows requests from `http://localhost:3000`. If your frontend runs on a different origin during development or in production, update the `CORS(app, ...)` configuration in `backend/app.py`.
+```bash
+python -m pytest backend/tests      # from the repo root, with the venv active
+cd frontend && npx tsc --noEmit     # type-check the UI (next build skips type checks)
+```
 
----
+## Roadmap
 
-## Running the Application
+Ideas being explored, roughly in order:
 
-You need to run both the backend and frontend servers simultaneously.
+- Run the simulator entirely in the browser (a Rust core compiled to WebAssembly), so MIPS Studio can be hosted as a static site
+- Map lines of C to the MIPS they compile to
+- More pipeline, hazard and cache policies to compare side by side
+- Guided challenges and progress tracking for self-study
+- RTL (Verilog/VHDL) and FPGA back ends, checked instruction by instruction against the software model
 
-1.  **Start the Backend Server:**
-    *   Open a terminal in the **project root directory** (`mips-simulator`).
-    *   Activate the Python virtual environment:
-        ```bash
-        # Windows
-        .\backend\venv\Scripts\activate
-        # Linux/macOS
-        # source backend/venv/bin/activate
-        ```
-    *   Set the `FLASK_APP` environment variable:
-        ```bash
-        # Windows (Command Prompt)
-        set FLASK_APP=backend.app
-        # Windows (PowerShell)
-        $env:FLASK_APP = "backend.app"
-        # Linux/macOS
-        export FLASK_APP=backend.app
-        ```
-    *   Run the Flask development server:
-        ```bash
-        flask run --port 5001
-        ```
-    *   Keep this terminal running.
+## Contributing
 
-2.  **Start the Frontend Server:**
-    *   Open a **separate** terminal in the **project root directory** (`mips-simulator`).
-    *   Navigate to the frontend directory:
-        ```bash
-        cd frontend
-        ```
-    *   Run the Next.js development server:
-        ```bash
-        npm run dev
-        ```
-    *   Keep this terminal running.
-
-3.  **Access the Application:**
-    *   Open your web browser and navigate to `http://localhost:3000` (or the port specified by `npm run dev`).
-
----
-
-## Usage Guide
-
-1.  **Code Editor:** Enter your MIPS assembly code in the left-hand editor pane. Syntax highlighting is provided.
-2.  **Assemble:** Click the "Assemble" button. The corresponding machine code will appear in the "Machine Code Output" panel below the editor. You can switch between Hex, Binary, and Decimal formats using the radio buttons. Any assembly errors will be displayed in the red error box at the top.
-3.  **Disassemble:** Enter 32-bit hexadecimal machine code (one instruction per line, `0x` prefix optional) into the "Machine Code Input" text area on the right. Click "Disassemble" to see the corresponding assembly code in the "Assembly Output" panel.
-4.  **Load Simulation:** After successful assembly, click the "Load Simulation" button. This initializes the simulator with your code and data. The "Registers" and "Memory View" panels will populate with initial values (PC at text start, $sp at stack top, registers zeroed, data segment loaded).
-5.  **Step:** Click the "Step" button to execute the single instruction indicated by the highlighted line in the editor and the current PC value. Observe changes in the Registers and Memory panels (changed values will be highlighted briefly). Output from `print_*` syscalls will appear in the "I/O Console".
-6.  **Run:** Click the "Run" button to execute instructions sequentially with a short delay. The UI will update dynamically. Execution continues until the program finishes, requires input, hits an error, or the "Pause" button is clicked.
-7.  **Pause:** Click the "Pause" button while the simulation is running (via the "Run" button) to halt execution.
-8.  **Input:** If the program executes a `read_int` or `read_string` syscall, execution will pause, the status will change to `input_wait`, and an input box will appear below the I/O Console. Type the required input and click "Submit" or press Enter to continue execution. The input will be echoed to the console.
-9.  **Reset Sim:** Click the "Reset Sim" button to clear the simulator state (registers, memory, PC) back to its default initial state. You will need to click "Load Simulation" again to reload the last assembled code.
-10. **Memory View:** Shows words from the start of the `.data` segment and the area around the current Stack Pointer (`$sp`). The address pointed to by `$sp` is marked.
-11. **I/O Console:** Displays all output generated by the program's `print_*` syscalls cumulatively, including echoed user input.
-
----
-
-## Running Tests
-
-*   **Backend (pytest):**
-    1.  Open a terminal in the **project root directory** (`mips-simulator`).
-    2.  Activate the Python virtual environment (`.\backend\venv\Scripts\activate` or `source backend/venv/bin/activate`).
-    3.  Run the tests:
-        ```bash
-        pytest
-        ```
-
-*   **Frontend (Jest - *Planned*):**
-    1.  Open a terminal in the **frontend directory** (`mips-simulator/frontend`).
-    2.  Run the tests:
-        ```bash
-        npm test
-        # or: yarn test
-        ```
-
----
-
-## Project Structure
-mips-simulator/
-├── backend/
-│ ├── venv/ # Python virtual environment (ignored by git)
-│ ├── tests/ # Backend unit/integration tests (pytest)
-│ │ ├── init.py
-│ │ └── test_*.py
-│ ├── init.py # Makes 'backend' a Python package
-│ ├── app.py # Flask application entry point, API routes
-│ ├── mips_assembler.py # Assembler logic
-│ ├── mips_consts.py # MIPS constants (registers, opcodes, formats)
-│ ├── mips_disassembler.py# Disassembler logic
-│ ├── mips_simulator.py # Simulator state machine and execution logic
-│ └── requirements.txt # Python dependencies
-│
-├── frontend/
-│ ├── node_modules/ # Node.js dependencies (ignored by git)
-│ ├── public/ # Static assets
-│ ├── src/ # Frontend source code (Next.js)
-│ │ └── app/ # Next.js App Router directory
-│ │ ├── globals.css # Global styles
-│ │ ├── layout.tsx # Root layout
-│ │ └── page.tsx # Main application page component
-│ │ └── (components/) # Reusable React components (optional structure)
-│ ├── .eslintrc.json # ESLint configuration
-│ ├── next.config.mjs # Next.js configuration
-│ ├── package.json # Node.js project metadata and dependencies
-│ ├── tsconfig.json # TypeScript configuration
-│ └── ... # Other Next.js/config files
-│
-├── .gitignore # Specifies intentionally untracked files
-└── README.md # This documentation file
-
-
----
-
-## Future Work / Roadmap
-
-*   **Phase 2 (Week 7 - Remainder):**
-    *   Implement loading pre-defined code examples.
-    *   Implement code export functionality (.s, .bin/.hex).
-    *   Enhance runtime error detection (infinite loops).
-    *   (Optional) Dark/Light mode toggle.
-*   **Phase 3 (Completed in Sprints 1-6):**
-    *   ✅ **Graphical Hardware Visualization:** React Flow 5-stage pipeline datapath.
-    *   ✅ **Floating Point:** FPU registers and IEEE-754 instructions (Co-processor 1).
-    *   ✅ **UI/UX Polish:** 4-Mode Shell, Metrics Profiler, Monaco Hover tooltips, and Time-Travel debugging.
-    *   ✅ **Advanced Stack Visualization:** Dedicated graphical representation of the stack frame.
-    *   ✅ **Breakpoints/Watchpoints:** Visual breakpoints in the code editor and backend memory watchpoints.
-    *   **Comprehensive Frontend Testing:** Write Jest/RTL tests.
-    *   **End-to-End Testing:** Implement Cypress/Selenium tests.
-    *   **Deployment:** Deploy to a cloud hosting platform.
-
----
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file (if created) for details.
-
----
+Issues and pull requests are welcome. Branch off `develop`, keep commits small and in [Conventional Commits](https://www.conventionalcommits.org/) style, make sure the tests pass, and open the pull request against `develop`.
 
 ## Acknowledgements
 
-*   MIPS ISA Reference Documentation.
-*   Monaco Editor for the excellent code editing component.
-*   React & Next.js development teams.
-*   Flask development team.
-*   Course instructors and TAs for guidance.
+- The datapath and pipeline figures follow the conventions of Patterson and Hennessy's *Computer Organization and Design*.
+- Syscall numbering and behaviour follow [MARS](https://dpetersanderson.github.io/) and SPIM.
+- Built with [Monaco Editor](https://microsoft.github.io/monaco-editor/), [Next.js](https://nextjs.org/), [Flask](https://flask.palletsprojects.com/) and [Flask-SocketIO](https://flask-socketio.readthedocs.io/).
+- Set in [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/) (Braille Institute) and [Source Serif 4](https://github.com/adobe-fonts/source-serif) (Adobe), both under the SIL Open Font License.
 
-*(Add specific library acknowledgements or contributor names as needed)*
+## License
+
+[MIT](LICENSE) © 2025–2026 Sarthak Rathi
