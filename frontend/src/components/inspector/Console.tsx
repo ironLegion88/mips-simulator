@@ -1,0 +1,57 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { CornerDownLeft } from 'lucide-react';
+import { useStudio } from '@/lib/store';
+
+const KIND_HINT: Record<string, string> = {
+  int: 'an integer, like 5 or -12',
+  float: 'a decimal number, like 3.75',
+  double: 'a decimal number, like 3.75',
+  string: 'a line of text',
+  char: 'a single character',
+};
+
+export default function Console() {
+  const sim = useStudio((s) => s.sim);
+  const [value, setValue] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const logRef = useRef<HTMLPreElement>(null);
+  const waiting = sim?.state === 'input_wait';
+  const kind = sim?.input_kind ?? null;
+  const output = sim?.output ?? '';
+
+  useEffect(() => { if (waiting) inputRef.current?.focus(); }, [waiting]);
+  useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight }); }, [output]);
+
+  const send = () => {
+    if (!waiting) return;
+    void useStudio.getState().provideInput(value);
+    setValue('');
+  };
+
+  return (
+    <div className="flex flex-col gap-3 h-full min-h-[220px]">
+      <pre ref={logRef} aria-label="Program output" aria-live="polite"
+        className="flex-1 min-h-[140px] m-0 p-3 rounded-lg border border-rule bg-sheet mono text-[13.5px] leading-6 whitespace-pre-wrap break-words overflow-auto">
+        {output ? output : <span className="text-ink-3 font-sans text-[13px]">Nothing printed yet. Text from print_int, print_string, print_char and print_float appears here.</span>}
+        {sim?.state === 'finished' && <span className="block mt-2 text-ink-3 font-sans text-[12.5px]">Program finished{sim.exit_code !== null && sim.exit_code !== undefined ? ` with exit code ${sim.exit_code}` : ''}.</span>}
+        {sim?.state === 'error' && sim.error && <span className="block mt-2 text-correction font-sans text-[13px]">{sim.error}</span>}
+      </pre>
+      <form onSubmit={(e) => { e.preventDefault(); send(); }} className="flex items-end gap-2">
+        <label className="flex-1 flex flex-col gap-1">
+          <span className={`text-[12.5px] ${waiting ? 'text-control font-semibold' : 'text-ink-3'}`}>
+            {waiting ? `The program is waiting for ${KIND_HINT[kind ?? ''] ?? 'input'}` : 'Input opens when the program calls a read syscall'}
+          </span>
+          <input ref={inputRef} value={value} onChange={(e) => setValue(e.target.value)} disabled={!waiting}
+            inputMode={kind === 'int' ? 'numeric' : kind === 'float' || kind === 'double' ? 'decimal' : 'text'}
+            maxLength={kind === 'char' ? 1 : undefined}
+            className={`h-10 px-3 rounded-lg border bg-sheet mono text-[14px] outline-none disabled:opacity-60 ${waiting ? 'border-control ring-2 ring-control/20' : 'border-rule-2'}`} />
+        </label>
+        <button type="submit" disabled={!waiting} className="h-10 px-4 inline-flex items-center gap-2 rounded-lg bg-plate text-plate-ink font-semibold text-[13px] disabled:opacity-40">
+          Send <CornerDownLeft size={15} />
+        </button>
+      </form>
+    </div>
+  );
+}
