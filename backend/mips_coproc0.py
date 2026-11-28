@@ -3,14 +3,22 @@ class MipsCoproc0:
     Simulates MIPS Coprocessor 0 (System Control Coprocessor).
     Handles exception routing and core system registers.
     """
+    BADVADDR = 8
+    COUNT = 9
+    COMPARE = 11
+    STATUS = 12
+    CAUSE = 13
+    EPC = 14
+
+    STATUS_EXL = 1 << 1
+
     def __init__(self):
         # Register mappings based on standard MIPS architecture:
-        # 8: BadVAddr
-        # 12: Status
-        # 13: Cause
-        # 14: EPC
+        # 8: BadVAddr, 9: Count, 11: Compare, 12: Status, 13: Cause, 14: EPC
         self.registers = {
             8: 0,
+            9: 0,
+            11: 0,
             12: 0,
             13: 0,
             14: 0,
@@ -25,6 +33,25 @@ class MipsCoproc0:
         if reg_num in self.registers:
             self.registers[reg_num] = value & 0xFFFFFFFF
 
+    def tick(self):
+        """Advances Count by one (called once per executed instruction)."""
+        self.registers[self.COUNT] = (self.registers[self.COUNT] + 1) & 0xFFFFFFFF
+
+    def eret(self):
+        """Returns the exception return address and clears Status.EXL."""
+        self.registers[self.STATUS] &= ~self.STATUS_EXL & 0xFFFFFFFF
+        return self.registers[self.EPC]
+
+    def to_dict(self):
+        return {
+            "status": self.registers[self.STATUS],
+            "cause": self.registers[self.CAUSE],
+            "epc": self.registers[self.EPC],
+            "badvaddr": self.registers[self.BADVADDR],
+            "count": self.registers[self.COUNT],
+            "compare": self.registers[self.COMPARE],
+        }
+
     def trigger_exception(self, exc_code, epc_val, bad_vaddr=0):
         """
         Populates Coprocessor 0 registers for a given exception.
@@ -34,11 +61,11 @@ class MipsCoproc0:
         """
         # Save Program Counter
         self.registers[14] = epc_val & 0xFFFFFFFF
-        
+
         # Save Bad Virtual Address if applicable (e.g. unaligned access)
         if bad_vaddr != 0:
             self.registers[8] = bad_vaddr & 0xFFFFFFFF
-            
+
         # Update Cause register (ExcCode is in bits 2-6)
         current_cause = self.registers[13]
         # Clear bits 2-6
@@ -46,3 +73,6 @@ class MipsCoproc0:
         # Set new ExcCode
         current_cause |= ((exc_code & 0x1F) << 2)
         self.registers[13] = current_cause
+
+        # Enter exception level
+        self.registers[12] |= self.STATUS_EXL
