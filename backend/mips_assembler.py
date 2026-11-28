@@ -71,11 +71,16 @@ class MipsAssembler:
 
     def _parse_memory_operand(self, operand_str, line_num, instruction_text):
         """ Parses 'offset($register)' or '($register)'. Returns (offset_int, reg_name_str) or None, None on error. """
-        match = re.match(r'^\s*(-?\d+)?\s*\(\s*(\$[a-zA-Z0-9]+)\s*\)\s*$', operand_str)
+        match = re.match(r'^\s*(-?(?:0[xX][0-9a-fA-F]+|\d+))?\s*\(\s*(\$[a-zA-Z0-9]+)\s*\)\s*$', operand_str)
         if match:
             offset_str = match.group(1)
             reg_name = match.group(2)
-            offset = int(offset_str) if offset_str else 0 # Default offset is 0 if omitted
+            if not offset_str:
+                offset = 0 # Default offset is 0 if omitted
+            elif offset_str.lstrip('-').lower().startswith('0x'):
+                offset = int(offset_str, 16)
+            else:
+                offset = int(offset_str, 10)
             return offset, reg_name
         else:
              # Check for just a bare register e.g. '($sp)' which implies 0 offset
@@ -370,8 +375,8 @@ class MipsAssembler:
                             expanded = handler_func(parsed_line_with_context, self.symbol_table, self.current_address)
 
                             if expanded is None:
-                                # Assume handler already added error if needed
                                 logger.warning(f"Pass 2a: Expansion failed for '{instruction_name}' on line {line_num}")
+                                self._add_error(line_num, f"Invalid operands for pseudo-instruction '{instruction_name}'", original_text)
                                 expanded_base_instructions = []
                             else:
                                 expanded_base_instructions = expanded if isinstance(expanded, list) else [expanded]
@@ -439,7 +444,7 @@ class MipsAssembler:
                                     raise OverflowError("Value out of 32-bit range")
                             # Convert to bytes - treat as unsigned for storage range check,
                             # but the byte pattern will be interpreted correctly later.
-                            self.data_segment.extend(val.to_bytes(4, byteorder='little', signed=False))
+                            self.data_segment.extend((val & 0xFFFFFFFF).to_bytes(4, byteorder='little', signed=False))
                             # --- END FIX ---
                         except ValueError: self._add_error(line_num, f"Invalid value for .word: '{val_str}'", original_text)
                         except OverflowError: self._add_error(line_num, f"Value '{val_str}' out of 32-bit range for .word", original_text)
