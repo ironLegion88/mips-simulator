@@ -88,7 +88,6 @@ I_TYPE_FORMATS = {
     # rs, label (rt field used for opcode variant)
     "blez": ["rs", "label"], "bgtz": ["rs", "label"], "bltz": ["rs", "label"], "bgez": ["rs", "label"],
     "bltzal": ["rs", "label"], "bgezal": ["rs", "label"],
-    # TODO: Add LWC1, SWC1 etc. if supporting floating point
 }
 
 # J-Type: Specify order of target
@@ -292,12 +291,181 @@ PSEUDO_HANDLERS = {
 # --- Directives Set ---
 DIRECTIVES = {
     ".data", ".text", ".globl", ".extern",
-    ".word", ".byte", ".half", ".space", ".asciiz", ".ascii", ".align" # Added .ascii
+    ".word", ".byte", ".half", ".space", ".asciiz", ".ascii", ".align", # Added .ascii
+    ".float", ".double",
 }
 
+
+# =====================================================================
+# Coprocessor 1 (FPU), Coprocessor 0 and SPECIAL2 definitions
+# =====================================================================
+import struct as _struct
+import re as _re
+
+FP_REGISTER_MAP = {f"$f{i}": i for i in range(32)}
+
+# SPECIAL2 (opcode 0x1C) instructions: name -> funct
+SPECIAL2_OPCODE = 0x1C
+SPECIAL2_FUNCT = {"mul": 0x02}
+SPECIAL2_FORMATS = {"mul": ["rd", "rs", "rt"]}
+
+# FPU load/store (I-type with an FP register in the rt field)
+FP_MEM_OPCODE = {"lwc1": 0x31, "ldc1": 0x35, "swc1": 0x39, "sdc1": 0x3D}
+FP_MEM_DOUBLE = {"ldc1", "sdc1"}
+
+COP1_OPCODE = 0x11
+COP1_FMT = {"s": 0x10, "d": 0x11, "w": 0x14}
+COP1_RS_MF = 0x00
+COP1_RS_MT = 0x04
+COP1_RS_BC = 0x08
+
+# name -> {"kind", "fmt", "funct", "ops": operand list, "double": operand names holding doubles}
+COP1_INSTRUCTIONS = {}
+for _fmt in ("s", "d"):
+    _dbl = {"fd", "fs", "ft"} if _fmt == "d" else set()
+    for _name, _funct in (("add", 0x00), ("sub", 0x01), ("mul", 0x02), ("div", 0x03)):
+        COP1_INSTRUCTIONS[f"{_name}.{_fmt}"] = {"kind": "arith", "fmt": COP1_FMT[_fmt], "funct": _funct,
+                                                "ops": ["fd", "fs", "ft"], "double": _dbl}
+    for _name, _funct in (("abs", 0x05), ("mov", 0x06), ("neg", 0x07)):
+        COP1_INSTRUCTIONS[f"{_name}.{_fmt}"] = {"kind": "arith", "fmt": COP1_FMT[_fmt], "funct": _funct,
+                                                "ops": ["fd", "fs"], "double": _dbl}
+    for _name, _funct in (("eq", 0x32), ("lt", 0x3C), ("le", 0x3E)):
+        COP1_INSTRUCTIONS[f"c.{_name}.{_fmt}"] = {"kind": "compare", "fmt": COP1_FMT[_fmt], "funct": _funct,
+                                                  "ops": ["fs", "ft"], "double": _dbl}
+# cvt.<dest>.<src>: the fmt field holds the SOURCE format, funct selects the destination format
+for _dst, _funct in (("s", 0x20), ("d", 0x21), ("w", 0x24)):
+    for _src in ("s", "d", "w"):
+        if _src == _dst:
+            continue
+        _dbl = set()
+        if _dst == "d":
+            _dbl.add("fd")
+        if _src == "d":
+            _dbl.add("fs")
+        COP1_INSTRUCTIONS[f"cvt.{_dst}.{_src}"] = {"kind": "arith", "fmt": COP1_FMT[_src], "funct": _funct,
+                                                   "ops": ["fd", "fs"], "double": _dbl}
+COP1_INSTRUCTIONS["mfc1"] = {"kind": "move", "rs": COP1_RS_MF, "ops": ["rt", "fs"], "double": set()}
+COP1_INSTRUCTIONS["mtc1"] = {"kind": "move", "rs": COP1_RS_MT, "ops": ["rt", "fs"], "double": set()}
+COP1_INSTRUCTIONS["bc1f"] = {"kind": "branch", "tf": 0, "ops": ["label"], "double": set()}
+COP1_INSTRUCTIONS["bc1t"] = {"kind": "branch", "tf": 1, "ops": ["label"], "double": set()}
+
+COP0_OPCODE = 0x10
+COP0_INSTRUCTIONS = {"mfc0": 0x00, "mtc0": 0x04, "eret": None}
+ERET_WORD = 0x42000018
+
+# Reverse maps for the disassembler
+COP1_REV = {}
+for _n, _d in COP1_INSTRUCTIONS.items():
+    if "fmt" in _d:
+        COP1_REV[(_d["fmt"], _d["funct"])] = _n
+FP_MEM_OPCODE_REV = {v: k for k, v in FP_MEM_OPCODE.items()}
+SPECIAL2_FUNCT_REV = {v: k for k, v in SPECIAL2_FUNCT.items()}
+
+
+def float_to_bits32(value):
+    """IEEE-754 single bit pattern of a Python float (overflow rounds to +/-inf)."""
+    try:
+        return _struct.unpack('<I', _struct.pack('<f', value))[0]
+    except OverflowError:
+        return 0x7F800000 if value > 0 else 0xFF800000
+
+
+def double_to_bits64(value):
+    return _struct.unpack('<Q', _struct.pack('<d', value))[0]
+
+
+def _resolve_address_operand(target, symbol_table):
+    """Resolves 'label', 'label+N', 'label-N' or an absolute integer address. Returns int or None."""
+    target = target.strip()
+    m = _re.match(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:([+-])\s*(0x[0-9a-fA-F]+|\d+))?$', target)
+    if m and m.group(1) in symbol_table:
+        addr = symbol_table[m.group(1)]
+        if m.group(2):
+            off = int(m.group(3), 0)
+            addr = addr + off if m.group(2) == '+' else addr - off
+        return addr & 0xFFFFFFFF
+    try:
+        return int(target, 0) & 0xFFFFFFFF
+    except ValueError:
+        return None
+
+
+def _make_fp_mem_pseudo(base_instr):
+    """l.s / s.s / l.d / s.d: either 'ft, off($base)' (already split by the parser) or 'ft, label'."""
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        if len(ops) == 3:
+            return [{"instruction": base_instr, "operands": list(ops)}]
+        if len(ops) != 2:
+            return None
+        ft, target = ops
+        addr = _resolve_address_operand(target, symbol_table)
+        if addr is None:
+            return None
+        lo = addr & 0xFFFF
+        lo_signed = lo - 0x10000 if lo & 0x8000 else lo
+        hi = ((addr - lo_signed) >> 16) & 0xFFFF
+        return [{"instruction": "lui", "operands": ["$at", str(hi)]},
+                {"instruction": base_instr, "operands": [ft, str(lo_signed), "$at"]}]
+    return handler
+
+
+def _load_word_into_fpr(bits, fpr_name):
+    """Materialises a 32-bit pattern in $at and moves it into an FP register."""
+    bits &= 0xFFFFFFFF
+    if bits == 0:
+        return [{"instruction": "mtc1", "operands": ["$zero", fpr_name]}]
+    upper, lower = bits >> 16, bits & 0xFFFF
+    seq = []
+    if upper:
+        seq.append({"instruction": "lui", "operands": ["$at", str(upper)]})
+    if lower:
+        seq.append({"instruction": "ori", "operands": ["$at", "$at" if upper else "$zero", str(lower)]})
+    seq.append({"instruction": "mtc1", "operands": ["$at", fpr_name]})
+    return seq
+
+
+def _expand_li_s(parsed_line, symbol_table, current_address):
+    ops = parsed_line["operands"]
+    if len(ops) != 2 or ops[0].lower() not in FP_REGISTER_MAP:
+        return None
+    try:
+        value = float(ops[1])
+    except ValueError:
+        return None
+    return _load_word_into_fpr(float_to_bits32(value), ops[0])
+
+
+def _expand_li_d(parsed_line, symbol_table, current_address):
+    ops = parsed_line["operands"]
+    if len(ops) != 2 or ops[0].lower() not in FP_REGISTER_MAP:
+        return None
+    reg = FP_REGISTER_MAP[ops[0].lower()]
+    if reg % 2 != 0:
+        return None
+    try:
+        value = float(ops[1])
+    except ValueError:
+        return None
+    bits = double_to_bits64(value)
+    return (_load_word_into_fpr(bits & 0xFFFFFFFF, f"$f{reg}") +
+            _load_word_into_fpr(bits >> 32, f"$f{reg + 1}"))
+
+
+PSEUDO_INSTRUCTIONS.update({
+    "l.s": "_expand_l_s", "s.s": "_expand_s_s", "l.d": "_expand_l_d", "s.d": "_expand_s_d",
+    "li.s": "_expand_li_s", "li.d": "_expand_li_d",
+})
+PSEUDO_HANDLERS.update({
+    "_expand_l_s": _make_fp_mem_pseudo("lwc1"), "_expand_s_s": _make_fp_mem_pseudo("swc1"),
+    "_expand_l_d": _make_fp_mem_pseudo("ldc1"), "_expand_s_d": _make_fp_mem_pseudo("sdc1"),
+    "_expand_li_s": _expand_li_s, "_expand_li_d": _expand_li_d,
+})
 
 # Size (in instructions) assumed in pass 1 when a pseudo-instruction cannot be expanded yet
 # (e.g. a forward-referenced label). Pass 1 is iterated until label addresses are stable.
 PSEUDO_SIZE_ESTIMATE = {
     "_expand_li": 2, "_expand_la": 2, "_expand_blt": 2, "_expand_bgt": 2, "_expand_ble": 2, "_expand_bge": 2,
+    "_expand_l_s": 2, "_expand_s_s": 2, "_expand_l_d": 2, "_expand_s_d": 2,
+    "_expand_li_s": 3, "_expand_li_d": 6,
 }
