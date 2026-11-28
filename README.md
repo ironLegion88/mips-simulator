@@ -67,8 +67,8 @@ It's a web app built for people learning computer architecture on their own: a P
 | Pseudo-instructions | `move` `clear` `nop` `li` `la` `blt` `bgt` `ble` `bge` `l.s` `s.s` `l.d` `s.d` `li.s` `li.d` |
 | Directives | `.data` `.text` `.globl` `.extern` `.word` `.half` `.byte` `.space` `.ascii` `.asciiz` `.align` `.float` `.double` |
 | Macros | `%macro name(args)` … `%end_macro`; multi-file assembly through the API |
-| Syscalls | 1–17 in the MARS/SPIM numbering: print and read for int, float, double, string and char; `sbrk`; `exit` and `exit2`; file `open`/`read`/`write`/`close` on a sandboxed in-memory file system |
-| Memory-mapped I/O | Keyboard and display registers at `0xFFFF0000` |
+| Syscalls | 1–17 in the MARS/SPIM numbering: print and read for int, float, double, string and char; `sbrk`; `exit` and `exit2`. File `open`/`read`/`write`/`close` run against a sandboxed in-memory file system, but written data isn't kept yet |
+| Memory-mapped I/O | A keyboard receiver at `0xFFFF0000` in the simulator; nothing in the UI drives it yet, and there is no display register |
 | Timing model | Trace-driven, in-order five-stage pipeline; forwarding on or off; branches resolved in ID; the four predictors above; LRU, write-allocate L1 instruction and data caches (latency is reported but not added to CPI) |
 
 As in MARS's default mode, branch delay slots are not simulated, so `jal` links to PC + 4.
