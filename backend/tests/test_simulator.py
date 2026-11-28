@@ -449,7 +449,7 @@ def test_step_jal(simulator):
     sim = load_test_code(simulator, ["0x0c100003", "0", "0", "0"])
     state = sim.step()
     assert state["pc"] == TEXT_START + 12 and state["state"] == "paused"
-    assert state["registers"][31] == TEXT_START + 8, "$ra check failed" # PC + 8
+    assert state["registers"][31] == TEXT_START + 4, "$ra check failed" # PC + 4 (no delay slots, as in MARS)
 
 def test_step_jr(simulator):
     """Tests the JR (Jump Register) instruction."""
@@ -478,7 +478,7 @@ def test_step_jalr(simulator):
     sim.registers[8] = target_pc # $t0 (target address)
     state = sim.step()
     assert state["pc"] == target_pc and state["state"] == "paused"
-    assert state["registers"][9] == TEXT_START + 8, "$t1 (rd) should be PC+8"
+    assert state["registers"][9] == TEXT_START + 4, "$t1 (rd) should be PC+4 (no delay slots)"
 
 def test_step_jalr_default_ra(simulator):
     """Tests JALR using default $ra for return address."""
@@ -488,7 +488,7 @@ def test_step_jalr_default_ra(simulator):
     sim.registers[8] = target_pc
     state = sim.step()
     assert state["pc"] == target_pc and state["state"] == "paused"
-    assert state["registers"][31] == TEXT_START + 8, "$ra should be PC+8"
+    assert state["registers"][31] == TEXT_START + 4, "$ra should be PC+4 (no delay slots)"
 
 
 # --- Test Syscalls (Including Input/Output) ---
