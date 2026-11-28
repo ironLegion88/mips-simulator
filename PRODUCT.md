@@ -70,7 +70,7 @@ Open:
 
 - Product and requirements documents:
   - `README.md`
-  - `Project Proposal_ Interactive MIPS Assembly Converter and Simulator.md`
+  - `docs/archive/project-proposal.md` (archived original proposal)
   - `docs/requirements_specifications.md` (v2.0)
   - `docs/updated_informal_requirements.md`
   - `docs/prelim_ui_ux_spec.md`
