@@ -1,6 +1,7 @@
 # backend/mips_disassembler.py
 from backend.mips_consts import (
-    REGISTER_MAP_REV, OPCODE_MAP_REV, FUNCT_MAP_REV, REGIMM_RT_MAP_REV, J_TYPE_OPCODE
+    REGISTER_MAP_REV, OPCODE_MAP_REV, FUNCT_MAP_REV, REGIMM_RT_MAP_REV, J_TYPE_OPCODE,
+    COP1_REV, FP_MEM_OPCODE_REV, SPECIAL2_FUNCT_REV, ERET_WORD,
 )
 import logging
 
@@ -88,6 +89,47 @@ class MipsDisassembler:
             else:
                 # Unrecognized funct code
                 return f"Unknown R-type (funct=0x{funct:02x})"
+
+        # --- SPECIAL2 (opcode 0x1C): mul ---
+        elif opcode == 0x1C:
+            mnemonic = SPECIAL2_FUNCT_REV.get(funct)
+            if mnemonic:
+                return f"{mnemonic} {rd_name}, {rs_name}, {rt_name}"
+            return f"Unknown SPECIAL2 instruction (funct=0x{funct:02x})"
+
+        # --- FPU loads/stores ---
+        elif opcode in FP_MEM_OPCODE_REV:
+            return f"{FP_MEM_OPCODE_REV[opcode]} $f{rt}, {signed_imm}({rs_name})"
+
+        # --- Coprocessor 1 ---
+        elif opcode == 0x11:
+            fmt = rs
+            if fmt == 0x00:
+                return f"mfc1 {rt_name}, $f{rd}"
+            if fmt == 0x04:
+                return f"mtc1 {rt_name}, $f{rd}"
+            if fmt == 0x08:
+                branch_target = pc + 4 + (signed_imm * 4)
+                return f"{'bc1t' if rt & 1 else 'bc1f'} 0x{branch_target:08x}"
+            mnemonic = COP1_REV.get((fmt, funct))
+            if mnemonic is None:
+                return f"Unknown COP1 instruction (fmt=0x{fmt:02x}, funct=0x{funct:02x})"
+            fd = shamt
+            if mnemonic.startswith("c."):
+                return f"{mnemonic} $f{rd}, $f{rt}"
+            if mnemonic.split('.')[0] in ("add", "sub", "mul", "div"):
+                return f"{mnemonic} $f{fd}, $f{rd}, $f{rt}"
+            return f"{mnemonic} $f{fd}, $f{rd}"
+
+        # --- Coprocessor 0 ---
+        elif opcode == 0x10:
+            if machine_code_int == ERET_WORD:
+                return "eret"
+            if rs == 0x00:
+                return f"mfc0 {rt_name}, ${rd}"
+            if rs == 0x04:
+                return f"mtc0 {rt_name}, ${rd}"
+            return f"Unknown COP0 instruction (rs=0x{rs:02x})"
 
         # --- J-type (opcode 2 or 3) ---
         elif opcode in J_TYPE_OPCODE.values(): # j, jal
