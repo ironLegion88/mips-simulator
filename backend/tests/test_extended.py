@@ -1,0 +1,813 @@
+# backend/tests/test_extended.py
+"""Tests for the FPU, CP0, mul, link-address fix, timing model (pipeline + caches),
+step_backward exactness, the state JSON contract and the new REST endpoints."""
+import json
+
+import pytest
+
+from backend.mips_assembler import MipsAssembler
+from backend.mips_disassembler import MipsDisassembler
+from backend.mips_simulator import MipsSimulator, TEXT_START, DATA_START
+from backend.mips_consts import float_to_bits32, double_to_bits64
+from backend.timing_model import ConfigError, default_config
+
+
+def build(src, config=None):
+    result = MipsAssembler().assemble(src)
+    assert not result["errors"], result["errors"]
+    sim = MipsSimulator()
+    if config:
+        sim.apply_config(config)
+    assert sim.load_program([m["hex"] for m in result["machine_code"]], result["data_segment"])
+    return sim
+
+
+def assemble_hex(src):
+    result = MipsAssembler().assemble(src)
+    assert not result["errors"], result["errors"]
+    return [m["hex"] for m in result["machine_code"]]
+
+
+# --------------------------------------------------------------------------- FPU
+
+def test_fpu_float_directive_li_s_add_s_print_float():
+    sim = build("""
+    .data
+    a: .float 1.5
+    .text
+    li.s $f1, 2.25
+    l.s $f2, a
+    add.s $f12, $f1, $f2
+    li $v0, 2
+    syscall
+    """)
+    state = sim.run()
+    assert state["output"] == "3.75"
+    assert state["fpu"]["registers"][12] == float_to_bits32(3.75) == 0x40700000
+    assert state["fpu"]["registers"][1] == 0x40100000
+    assert state["stats"]["mix"]["fp"] == 2      # mtc1 (from li.s) + add.s
+    assert state["stats"]["mix"]["load"] == 1    # lwc1 (from l.s)
+
+
+def test_fpu_double_ops_cvt_compare_and_print_double():
+    sim = build("""
+    .data
+    d1: .double 1.5
+    .text
+        l.d $f2, d1
+        li.d $f4, 2.25
+        mul.d $f12, $f2, $f4      # 3.375
+        li $v0, 3
+        syscall
+        li $v0, 11
+        li $a0, 32
+        syscall
+        cvt.s.d $f0, $f12
+        cvt.w.s $f6, $f0          # round-to-nearest(3.375) = 3
+        mfc1 $a0, $f6
+        li $v0, 1
+        syscall
+        neg.d $f8, $f12
+        abs.d $f10, $f8
+        c.eq.d $f10, $f12
+        bc1t ok
+        li $a0, 0
+        j done
+    ok: li $a0, 1
+    done:
+        li $v0, 1
+        syscall
+    """)
+    state = sim.run()
+    assert state["state"] == "finished"
+    assert state["output"] == "3.375 31"
+    regs = state["fpu"]["registers"]
+    bits = double_to_bits64(-3.375)
+    assert regs[8] == bits & 0xFFFFFFFF and regs[9] == bits >> 32
+    assert state["fpu"]["fcc"] is True
+
+
+def test_fpu_single_arith_cvt_and_bc1f():
+    sim = build("""
+        li.s $f0, 7.0
+        li.s $f1, 2.0
+        div.s $f2, $f0, $f1      # 3.5
+        sub.s $f3, $f0, $f1      # 5.0
+        mov.s $f4, $f3
+        li $t0, -3
+        mtc1 $t0, $f5
+        cvt.s.w $f6, $f5         # -3.0
+        cvt.d.w $f8, $f5         # -3.0 (double)
+        cvt.d.s $f10, $f2        # 3.5 (double)
+        cvt.s.d $f12, $f10       # 3.5
+        c.lt.s $f0, $f1          # 7 < 2 -> false
+        bc1f notless
+        li $s0, 1
+    notless:
+        c.le.s $f1, $f0          # 2 <= 7 -> true
+    """)
+    state = sim.run()
+    regs = state["fpu"]["registers"]
+    assert regs[2] == float_to_bits32(3.5)
+    assert regs[3] == float_to_bits32(5.0) == regs[4]
+    assert regs[6] == float_to_bits32(-3.0)
+    assert regs[8] | (regs[9] << 32) == double_to_bits64(-3.0)
+    assert regs[10] | (regs[11] << 32) == double_to_bits64(3.5)
+    assert regs[12] == float_to_bits32(3.5)
+    assert state["registers"][16] == 0           # bc1f was taken over 'li $s0, 1'
+    assert state["fpu"]["fcc"] is True
+
+
+def test_fpu_encodings_and_disassembly():
+    words = assemble_hex("""
+    add.s $f12, $f1, $f2
+    c.lt.s $f1, $f2
+    mtc1 $at, $f1
+    mfc1 $t2, $f1
+    lwc1 $f2, 4($at)
+    sdc1 $f10, 16($at)
+    cvt.w.s $f0, $f1
+    """)
+    assert words == ["0x46020b00", "0x4602083c", "0x44810800", "0x440a0800",
+                     "0xc4220004", "0xf42a0010", "0x46000824"]
+    dis = MipsDisassembler().disassemble(words)["assembly_code"].splitlines()
+    assert dis == ["add.s $f12, $f1, $f2", "c.lt.s $f1, $f2", "mtc1 $at, $f1", "mfc1 $t2, $f1",
+                   "lwc1 $f2, 4($at)", "sdc1 $f10, 16($at)", "cvt.w.s $f0, $f1"]
+
+
+def test_fpu_double_requires_even_register():
+    result = MipsAssembler().assemble("add.d $f1, $f2, $f4")
+    assert any("even" in e["message"] for e in result["errors"])
+
+
+def test_float_double_directives_are_aligned():
+    result = MipsAssembler().assemble("""
+    .data
+    s: .asciiz "ab"
+    f: .float 1.5, 2.5
+    d: .double 3.0
+    .text
+    la $t0, d
+    """)
+    assert not result["errors"]
+    data = bytes.fromhex(result["data_segment"])
+    assert data[4:12] == bytes.fromhex("0000c03f00002040")   # .float aligned to 4
+    assert data[12:16] == bytes(4)                            # padding
+    assert data[16:24] == bytes.fromhex("0000000000000840")  # .double aligned to 8
+    # la $t0, d -> lui $at, 0x1001 ; ori $t0, $at, 0x10
+    assert [m["hex"] for m in result["machine_code"]] == ["0x3c011001", "0x34280010"]
+
+
+def test_read_float_and_read_double_via_input_wait_and_undo():
+    sim = build("""
+        li $v0, 6
+        syscall
+        mov.s $f12, $f0
+        li $v0, 7
+        syscall
+    """)
+    sim.step()
+    state = sim.step()
+    assert state["state"] == "input_wait" and state["input_kind"] == "float"
+    assert sim.provide_input("2.5")
+    state = sim.get_state()
+    assert state["state"] == "paused" and state["input_kind"] is None
+    assert state["fpu"]["registers"][0] == float_to_bits32(2.5)
+    assert state["last_change"]["fpu"] == [0]
+    assert state["pc"] == TEXT_START + 8
+
+    # Undo the syscall (including the provided input)
+    state = sim.step_backward()
+    assert state["fpu"]["registers"][0] == 0
+    assert state["pc"] == TEXT_START + 4 and state["state"] == "paused"
+    assert state["input_needed"] is False
+    sim.step()
+    assert sim.provide_input("2.5")
+    sim.step(); sim.step()
+    state = sim.step()
+    assert state["input_kind"] == "double"
+    assert not sim.provide_input("abc")           # invalid -> still waiting
+    assert sim.get_state()["state"] == "input_wait"
+    assert sim.provide_input("-0.125")
+    regs = sim.get_state()["fpu"]["registers"]
+    assert regs[0] | (regs[1] << 32) == double_to_bits64(-0.125)
+
+
+# --------------------------------------------------------------------------- CP0, mul, link address
+
+def test_cp0_count_mfc0_mtc0_eret():
+    sim = build("""
+        la $t0, target
+        mtc0 $t0, $14
+        mfc0 $t1, $9
+        eret
+        li $v0, 99
+    target:
+        li $v0, 10
+        syscall
+    """)
+    state = sim.run()
+    assert state["state"] == "finished"
+    assert state["registers"][9] == 4                 # Count read by the 4th instruction
+    assert state["registers"][2] == 10                # 'li $v0, 99' skipped by eret
+    assert state["cp0"]["count"] == state["steps"] == 7
+    assert state["cp0"]["epc"] == TEXT_START + 0x18
+    assert state["cp0"]["status"] & 0x2 == 0
+    assert state["stats"]["mix"]["jump"] == 1         # eret
+
+
+def test_exception_sets_cp0_registers_and_exl():
+    sim = build("""
+        li $t1, 0
+        div $t0, $t1
+    """)
+    sim.step()
+    state = sim.step()
+    assert state["pc"] == 0x80000180
+    assert (state["cp0"]["cause"] >> 2) & 0x1F == 12
+    assert state["cp0"]["epc"] == TEXT_START + 4
+    assert state["cp0"]["status"] & 0x2
+    state = sim.step_backward()
+    assert state["cp0"]["epc"] == 0 and state["cp0"]["status"] == 0 and state["cp0"]["count"] == 1
+
+
+def test_mul_special2_assemble_execute_disassemble():
+    assert assemble_hex("mul $t2, $t0, $t1") == ["0x71095002"]
+    assert MipsDisassembler().disassemble(["0x71095002"])["assembly_code"] == "mul $t2, $t0, $t1"
+    sim = build("mul $t2, $t0, $t1")
+    sim.registers[8] = (-7) & 0xFFFFFFFF
+    sim.registers[9] = 6
+    sim.hi, sim.lo = 0x1234, 0x5678
+    state = sim.step()
+    assert state["registers"][10] == (-42) & 0xFFFFFFFF
+    assert state["hi"] == 0x1234 and state["lo"] == 0x5678
+    assert state["stats"]["mix"]["muldiv"] == 1
+
+
+def test_recursive_factorial_returns_to_instruction_after_jal():
+    sim = build("""
+    main:
+        li $a0, 5
+        jal fact
+        move $a0, $v0
+        li $v0, 1
+        syscall
+        li $v0, 10
+        syscall
+    fact:
+        addi $sp, $sp, -8
+        sw $ra, 4($sp)
+        sw $a0, 0($sp)
+        slti $t0, $a0, 2
+        beq $t0, $zero, recurse
+        li $v0, 1
+        addi $sp, $sp, 8
+        jr $ra
+    recurse:
+        addi $a0, $a0, -1
+        jal fact
+        lw $a0, 0($sp)
+        lw $ra, 4($sp)
+        addi $sp, $sp, 8
+        mul $v0, $a0, $v0
+        jr $ra
+    """)
+    state = sim.run()
+    assert state["state"] == "finished", state["error"]
+    assert state["output"] == "120"
+    assert state["exit_code"] == 0
+
+
+def test_branch_and_link_returns_to_pc_plus_4():
+    sim = build("""
+        li $t0, 1
+        bgezal $t0, target
+        nop
+    target:
+        nop
+    """)
+    sim.step()
+    state = sim.step()
+    assert state["registers"][31] == TEXT_START + 8
+    assert state["pc"] == TEXT_START + 12
+
+
+def test_div_remainder_has_sign_of_dividend():
+    sim = build("div $t0, $t1")
+    sim.registers[8] = (-7) & 0xFFFFFFFF
+    sim.registers[9] = 2
+    state = sim.step()
+    assert state["lo"] == (-3) & 0xFFFFFFFF and state["hi"] == (-1) & 0xFFFFFFFF
+    assert state["last_change"]["hi"] and state["last_change"]["lo"]
+
+
+def test_store_negative_word_and_byte():
+    sim = build("""
+        li $t0, -2
+        sw $t0, 0($sp)
+        sb $t0, 4($sp)
+        lw $t1, 0($sp)
+        lbu $t2, 4($sp)
+    """)
+    state = sim.run()
+    assert state["registers"][9] == 0xFFFFFFFE
+    assert state["registers"][10] == 0xFE
+
+
+# --------------------------------------------------------------------------- assembler sizing
+
+def test_labels_after_single_instruction_li_and_forward_la():
+    # 'li' that fits 16 bits and 'la' of a forward label with zero low half are 1 instruction each;
+    # labels after them must not be shifted.
+    assert assemble_hex("""
+        li $t0, 3
+    loop: addi $t0, $t0, -1
+        bne $t0, $zero, loop
+    """)[2] == "0x1500fffe"
+    words = assemble_hex("""
+    .text
+        la $t1, val
+        j end
+        nop
+    end: nop
+    .data
+    val: .word 7
+    """)
+    assert words == ["0x3c091001", "0x08100003", "0x00000000", "0x00000000"]
+
+
+# --------------------------------------------------------------------------- timing model
+
+LOAD_USE = """
+.data
+x: .word 5
+.text
+    la $t1, x
+    lw $t0, 0($t1)
+    add $t2, $t0, $t0
+    nop
+"""
+
+
+def test_load_use_stall_with_forwarding():
+    sim = build(LOAD_USE)
+    for _ in range(4):
+        state = sim.step()
+    pipe = state["pipeline"]
+    assert pipe["hazard"]["kind"] == "load-use" and pipe["hazard"]["reg"] == 8
+    assert pipe["stages"]["ID"]["pc"] == TEXT_START + 8      # add waits in ID
+    assert pipe["stages"]["EX"]["pc"] == TEXT_START + 4      # lw in EX
+    state = sim.run()
+    assert state["stats"]["stalls"] == 1
+    add = [t for t in state["pipeline"]["trace"] if t["pc"] == TEXT_START + 8][0]
+    assert add["stall"] == 1 and add["ex"] - add["id"] == 2
+
+
+def test_raw_stalls_without_forwarding():
+    sim = build(LOAD_USE, {"forwarding": False})
+    state = sim.run()
+    # lui -> lw ($t1) stalls 2, lw -> add ($t0) stalls 2
+    assert state["stats"]["stalls"] == 4
+    assert state["config"]["forwarding"] is False
+
+
+def test_forwarding_paths_reported():
+    sim = build("""
+        addi $t0, $zero, 1
+        addi $t1, $t0, 1
+        nop
+        nop
+    """)
+    for _ in range(4):
+        state = sim.step()
+    assert state["pipeline"]["cycle"] == 4
+    assert state["pipeline"]["forwarding"] == [{"from": "EX/MEM", "to": "A", "reg": 8}]
+    sim = build("""
+        addi $t0, $zero, 1
+        nop
+        addi $t1, $t0, 1
+        nop
+        nop
+    """)
+    for _ in range(5):
+        state = sim.step()
+    assert state["pipeline"]["forwarding"] == [{"from": "MEM/WB", "to": "A", "reg": 8}]
+    assert state["stats"]["stalls"] == 0
+
+
+LOOP3 = """
+    li $t0, 3
+loop:
+    addi $t0, $t0, -1
+    bne $t0, $zero, loop
+"""
+
+
+@pytest.mark.parametrize("predictor,mispredicts", [("not-taken", 2), ("taken", 1), ("1bit", 2), ("2bit", 2)])
+def test_taken_branch_flush_counts(predictor, mispredicts):
+    sim = build(LOOP3, {"predictor": predictor})
+    state = sim.run()
+    stats = state["stats"]
+    assert stats["branches"] == 3 and stats["taken"] == 2
+    assert stats["mispredicts"] == mispredicts
+    assert stats["flushes"] == mispredicts
+    # addi -> bne: the branch compares in ID, so even with forwarding each bne stalls 1 cycle
+    assert stats["stalls"] == 3
+    flushed = [t for t in state["pipeline"]["trace"] if t["flushed"]]
+    assert len(flushed) == mispredicts
+    assert all(t["id"] is None and t["wb"] is None for t in flushed)
+
+
+def test_mispredict_snapshot_shows_flush_bubble():
+    sim = build(LOOP3)
+    for _ in range(4):
+        state = sim.step()
+    pipe = state["pipeline"]
+    assert pipe["hazard"]["kind"] == "mispredict"
+    assert pipe["stages"]["ID"] == {"pc": TEXT_START + 12, "word": 0, "bubble": True, "reason": "flush"}
+    assert pipe["stages"]["EX"]["pc"] == TEXT_START + 8
+    assert pipe["stages"]["MEM"]["bubble"] is True and pipe["stages"]["MEM"]["reason"] == "stall"
+    assert pipe["stages"]["IF"]["pc"] == TEXT_START + 4
+
+
+def test_jump_always_flushes_one_cycle():
+    sim = build("""
+        j skip
+        nop
+    skip:
+        nop
+    """)
+    state = sim.run()
+    assert state["stats"]["flushes"] == 1 and state["stats"]["mispredicts"] == 0
+    assert state["stats"]["mix"]["jump"] == 1
+    assert state["pipeline"]["hazard"]["kind"] == "jump"
+    assert [t["flushed"] for t in state["pipeline"]["trace"]] == [False, True, False]
+    assert state["stats"]["cycles"] == 7 and state["stats"]["cpi"] == 3.5
+
+
+CACHE_LOOP = """
+.data
+arr: .word 1, 2, 3, 4, 5, 6, 7, 8
+.text
+    la $t1, arr
+    li $t2, 8
+    li $t3, 0
+loop:
+    lw $t4, 0($t1)
+    add $t3, $t3, $t4
+    addi $t1, $t1, 4
+    addi $t2, $t2, -1
+    bne $t2, $zero, loop
+"""
+
+
+def test_cache_hit_miss_counts_for_small_loop():
+    sim = build(CACHE_LOOP)
+    state = sim.run()
+    assert state["registers"][11] == 36
+    l1d = state["cache"]["l1d"]
+    assert l1d["stats"]["accesses"] == 8
+    assert l1d["stats"]["read_misses"] == 2 and l1d["stats"]["read_hits"] == 6
+    assert l1d["stats"]["misses"] == 2 and l1d["stats"]["hits"] == 6
+    assert l1d["recent"] == [False, True, True, True, False, True, True, True]
+    assert [s["index"] for s in l1d["sets"]] == [0, 1]
+    assert l1d["last"] == {"addr": DATA_START + 28, "kind": "read", "hit": True, "set": 1,
+                           "tag": DATA_START >> 11, "offset": 12, "evicted": False}
+    l1i = state["cache"]["l1i"]
+    # 43 executed fetches + 7 squashed wrong-path fetches (bne mispredicted as not taken)
+    assert l1i["stats"]["accesses"] == 50
+    assert l1i["stats"]["misses"] == 3
+    assert l1i["last"]["kind"] == "fetch"
+
+
+def test_cache_write_back_marks_dirty_and_write_through_does_not():
+    src = """
+        li $t0, 5
+        sw $t0, -8($sp)
+        sw $t0, -4($sp)
+    """
+    state = build(src).run()
+    l1d = state["cache"]["l1d"]
+    assert l1d["stats"]["write_misses"] == 1 and l1d["stats"]["write_hits"] == 1
+    way = [w for w in l1d["sets"][0]["ways"] if w["valid"]][0]
+    assert way["dirty"] is True and way["lru"] == 0
+    state = build(src, {"l1d": {"write_policy": "write-through"}}).run()
+    way = [w for w in state["cache"]["l1d"]["sets"][0]["ways"] if w["valid"]][0]
+    assert way["dirty"] is False
+
+
+# --------------------------------------------------------------------------- undo exactness
+
+UNDO_PROG = """
+.data
+arr: .word 1, 2, 3, 4
+f:   .float 0.5
+.text
+    la $t1, arr
+    l.s $f2, f
+    li $t2, 4
+loop:
+    lw $t3, 0($t1)
+    sw $t3, 32($t1)
+    add.s $f2, $f2, $f2
+    mult $t3, $t2
+    addi $t1, $t1, 4
+    addi $t2, $t2, -1
+    bne $t2, $zero, loop
+    j end
+end:
+    li $v0, 10
+    syscall
+"""
+
+
+@pytest.mark.parametrize("config", [None, {"forwarding": False, "predictor": "2bit",
+                                           "l1d": {"size": 64, "block": 16, "assoc": 1}}])
+def test_step_backward_restores_stats_cache_fpu_exactly(config):
+    sim = build(UNDO_PROG, config)
+    snapshots = [sim.get_state()]
+    while sim.state not in ("finished", "error"):
+        snapshots.append(sim.step())
+    assert sim.state == "finished"
+    assert snapshots[-1]["stats"]["instructions"] == len(snapshots) - 1
+    # Walk all the way back, comparing the complete state JSON at every point
+    for expected in reversed(snapshots[:-1]):
+        assert sim.step_backward() == expected
+    assert sim.get_state()["history_depth"] == 0
+    # ...and forward again reproduces the same states
+    for expected in snapshots[1:]:
+        assert sim.step() == expected
+
+
+def test_config_change_replays_trace_and_keeps_undo_consistent():
+    target_cfg = {"forwarding": False, "predictor": "1bit", "l1d": {"assoc": 1}, "l1i": {"block": 32}}
+    sim = build(UNDO_PROG)
+    for _ in range(15):
+        sim.step()
+    result = sim.apply_config(target_cfg)
+    assert result["replayed"] is True
+    fresh = build(UNDO_PROG, target_cfg)
+    for _ in range(15):
+        fresh.step()
+    keys = ("pipeline", "stats", "cache", "config")
+    assert {k: sim.get_state()[k] for k in keys} == {k: fresh.get_state()[k] for k in keys}
+    for _ in range(3):
+        a, b = sim.step_backward(), fresh.step_backward()
+        assert {k: a[k] for k in keys} == {k: b[k] for k in keys}
+
+
+def test_config_validation():
+    sim = MipsSimulator()
+    for bad in ({"l1d": {"size": 3000}}, {"l1d": {"assoc": 3}}, {"l1i": {"block": 2}},
+                {"predictor": "oracle"}, {"forwarding": "yes"}, {"bogus": 1},
+                {"l1i": {"write_policy": "write-back"}}, {"l1d": {"block": 8192}}):
+        with pytest.raises(ConfigError):
+            sim.apply_config(bad)
+    assert sim.config == default_config()
+
+
+# --------------------------------------------------------------------------- state JSON contract
+
+TOP_KEYS = {"pc", "registers", "hi", "lo", "state", "error", "exit_code", "output", "input_needed",
+            "memory_view", "steps", "history_depth", "input_kind", "last_change", "cp0", "fpu",
+            "pipeline", "stats", "cache", "config"}
+CACHE_STAT_KEYS = {"accesses", "hits", "misses", "evictions", "read_hits", "read_misses",
+                   "write_hits", "write_misses"}
+
+
+def check_contract(state):
+    assert TOP_KEYS <= set(state)
+    json.dumps(state)
+    assert set(state["last_change"]) == {"pc_from", "registers", "old_registers", "fpu", "hi", "lo", "memory"}
+    assert set(state["cp0"]) == {"status", "cause", "epc", "badvaddr", "count", "compare"}
+    assert len(state["fpu"]["registers"]) == 32 and isinstance(state["fpu"]["fcc"], bool)
+    pipe = state["pipeline"]
+    assert set(pipe) == {"cycle", "stages", "forwarding", "hazard", "trace"}
+    assert set(pipe["stages"]) == {"IF", "ID", "EX", "MEM", "WB"}
+    for slot in pipe["stages"].values():
+        assert slot is None or set(slot) == {"pc", "word", "bubble", "reason"}
+    assert set(pipe["hazard"]) == {"kind", "reg", "text"}
+    assert pipe["hazard"]["kind"] in (None, "load-use", "raw", "branch", "jump", "mispredict")
+    for fw in pipe["forwarding"]:
+        assert set(fw) == {"from", "to", "reg"}
+    assert len(pipe["trace"]) <= 12
+    for t in pipe["trace"]:
+        assert set(t) == {"seq", "pc", "word", "flushed", "if", "id", "ex", "mem", "wb", "stall"}
+    stats = state["stats"]
+    assert set(stats) == {"instructions", "cycles", "cpi", "stalls", "flushes", "branches", "taken",
+                          "mispredicts", "mix", "hot"}
+    assert set(stats["mix"]) == {"alu", "load", "store", "branch", "jump", "muldiv", "fp", "syscall", "other"}
+    assert len(stats["hot"]) <= 10
+    for h in stats["hot"]:
+        assert set(h) == {"pc", "count", "cycles", "stall"}
+    for name in ("l1d", "l1i"):
+        cache = state["cache"][name]
+        assert set(cache) == {"stats", "sets", "last", "recent"}
+        assert set(cache["stats"]) == CACHE_STAT_KEYS
+        assert len(cache["sets"]) <= 64 and len(cache["recent"]) <= 64
+        for s in cache["sets"]:
+            assert set(s) == {"index", "ways"}
+            for w in s["ways"]:
+                assert set(w) == {"valid", "dirty", "tag", "lru"}
+        if cache["last"] is not None:
+            assert set(cache["last"]) == {"addr", "kind", "hit", "set", "tag", "offset", "evicted"}
+    cfg = state["config"]
+    assert set(cfg) == {"forwarding", "predictor", "l1d", "l1i"}
+    assert set(cfg["l1d"]) == {"size", "block", "assoc", "write_policy"}
+    assert set(cfg["l1i"]) == {"size", "block", "assoc"}
+
+
+def test_state_contract_before_load():
+    state = MipsSimulator().get_state()
+    check_contract(state)
+    assert state["state"] == "idle" and state["steps"] == 0 and state["history_depth"] == 0
+    assert state["input_kind"] is None
+    assert state["last_change"] == {"pc_from": None, "registers": [], "old_registers": {}, "fpu": [],
+                                    "hi": False, "lo": False, "memory": []}
+    assert state["pipeline"]["cycle"] == 0 and state["pipeline"]["trace"] == []
+    assert all(v is None for v in state["pipeline"]["stages"].values())
+    assert state["stats"]["cpi"] is None and state["stats"]["instructions"] == 0
+    assert state["cache"]["l1d"]["sets"] == [] and state["cache"]["l1d"]["last"] is None
+
+
+def test_state_contract_after_execution():
+    sim = build(UNDO_PROG)
+    for _ in range(12):
+        state = sim.step()
+        check_contract(state)
+    assert state["steps"] == 12 and state["history_depth"] == 12
+    sim = build("""
+        li $t0, 7
+        sw $t0, 0($sp)
+    """)
+    sim.step()
+    state = sim.step()
+    lc = state["last_change"]
+    assert lc["pc_from"] == TEXT_START + 4
+    assert lc["memory"] == [{"addr": 0x7FFFFFFC, "size": 4, "old": 0, "new": 7}]
+    state = sim.step_backward()
+    assert state["last_change"]["registers"] == [8] and state["last_change"]["old_registers"] == {"8": 0}
+
+
+# --------------------------------------------------------------------------- run streaming
+
+class FakeClock:
+    def __init__(self, tick=0.001):
+        self.t, self.tick = 0.0, tick
+
+    def __call__(self):
+        self.t += self.tick
+        return self.t
+
+
+INFINITE = """
+    li $t0, 0
+loop:
+    addi $t0, $t0, 1
+    j loop
+"""
+
+
+def test_throttled_run_emits_at_most_every_interval_and_final_state():
+    sim = build(INFINITE)
+    states = list(sim.yield_state(5000, min_interval=0.05, clock=FakeClock()))
+    # 5000 steps at 1 ms each = 5 s -> at most ~100 intermediate states plus the final one
+    assert 50 <= len(states) <= 102
+    assert all(s["state"] == "running" for s in states[:-1])
+    assert states[-1]["state"] == "paused" and "Maximum simulation steps" in states[-1]["error"]
+
+
+def test_throttled_run_always_emits_final_state():
+    frozen = lambda: 0.0
+    sim = build("li $v0, 10\nsyscall")
+    assert [s["state"] for s in sim.yield_state(min_interval=0.05, clock=frozen)] == ["finished"]
+    sim = build("li $v0, 5\nsyscall")
+    states = list(sim.yield_state(min_interval=0.05, clock=frozen))
+    assert [s["state"] for s in states] == ["input_wait"] and states[0]["input_kind"] == "int"
+    sim = build("li $t0, 1\naddu $t0, $t0, $t0\nbreak")
+    assert [s["state"] for s in sim.yield_state(min_interval=0.05, clock=frozen)] == ["error"]
+
+
+def test_throttled_run_stops_at_breakpoint_and_on_pause():
+    sim = build(INFINITE)
+    sim.breakpoints = {TEXT_START + 8}
+    states = list(sim.yield_state(10000, min_interval=0.05, clock=lambda: 0.0))
+    assert len(states) == 1 and states[0]["state"] == "paused" and states[0]["pc"] == TEXT_START + 8
+    sim.breakpoints = set()
+
+    sim = build(INFINITE)
+    calls = []
+
+    def on_idle():
+        calls.append(1)
+        if len(calls) == 3:
+            sim.request_pause()
+
+    states = list(sim.yield_state(100000, min_interval=10.0, clock=FakeClock(), on_idle=on_idle,
+                                  idle_interval=0.005))
+    assert states[-1]["state"] == "paused" and states[-1]["error"] is None
+    assert len(calls) == 3 and sim.steps_executed < 100
+
+
+# --------------------------------------------------------------------------- REST endpoints
+
+@pytest.fixture
+def client():
+    from backend import app as app_module
+    app_module.simulator.reset()
+    app_module.simulator.config = default_config()
+    app_module.simulator.reset()
+    app_module.simulator.breakpoints = set()
+    with app_module.app.test_client() as c:
+        yield c
+    app_module.simulator.config = default_config()
+    app_module.simulator.reset()
+
+
+def load_via_api(client, src):
+    asm = client.post("/api/assemble", json={"assembly": src}).get_json()
+    assert not asm["errors"], asm["errors"]
+    resp = client.post("/api/simulate/load", json={"machine_code": asm["machine_code"],
+                                                    "data_segment": asm["data_segment"]})
+    assert resp.status_code == 200
+    return resp.get_json()
+
+
+def test_cors_allows_both_frontend_origins(client):
+    for origin in ("http://localhost:3000", "http://127.0.0.1:3000"):
+        resp = client.get("/api/ping", headers={"Origin": origin})
+        assert resp.headers.get("Access-Control-Allow-Origin") == origin
+    resp = client.get("/api/ping", headers={"Origin": "http://example.com"})
+    assert "Access-Control-Allow-Origin" not in resp.headers
+
+
+def test_config_endpoint_get_post_and_validation(client):
+    assert client.get("/api/simulate/config").get_json() == default_config()
+    load_via_api(client, LOOP3)
+    client.post("/api/simulate/step", json={})
+    client.post("/api/simulate/step", json={})
+    resp = client.post("/api/simulate/config", json={"predictor": "taken", "l1d": {"assoc": 4}})
+    body = resp.get_json()
+    assert resp.status_code == 200
+    assert body["replayed"] is True and "replayed 2" in body["message"]
+    assert body["config"]["predictor"] == "taken" and body["config"]["l1d"]["assoc"] == 4
+    assert body["config"]["l1d"]["size"] == 4096           # untouched fields kept
+    assert body["stats"]["instructions"] == 2 and body["state"] == "paused"
+    assert client.get("/api/simulate/config").get_json()["predictor"] == "taken"
+    # wrapped form is accepted too
+    resp = client.post("/api/simulate/config", json={"config": {"forwarding": False}})
+    assert resp.status_code == 200 and resp.get_json()["config"]["forwarding"] is False
+    for bad in ({"l1d": {"size": 1000}}, {"l1i": {"assoc": 3}}, {"predictor": "x"}, {"nope": True},
+                {"forwarding": 1}):
+        resp = client.post("/api/simulate/config", json=bad)
+        assert resp.status_code == 400 and "error" in resp.get_json()
+    assert client.get("/api/simulate/config").get_json()["forwarding"] is False
+
+
+def test_memory_window_endpoint(client):
+    load_via_api(client, """
+    .data
+    w: .word 0x11223344, -1, 7
+    .text
+    nop
+    """)
+    body = client.get("/api/simulate/memory?addr=0x10010002&words=3").get_json()
+    assert body == {"base": DATA_START, "words": [0x11223344, 0xFFFFFFFF, 7]}
+    body = client.get(f"/api/simulate/memory?addr={DATA_START + 4}&words=1").get_json()
+    assert body == {"base": DATA_START + 4, "words": [0xFFFFFFFF]}
+    assert len(client.get("/api/simulate/memory?addr=0&words=256").get_json()["words"]) == 256
+    for query in ("addr=zz&words=4", "addr=0&words=0", "addr=0&words=257", "addr=-4&words=1", "words=4"):
+        assert client.get(f"/api/simulate/memory?{query}").status_code == 400
+
+
+def test_run_endpoint_streams_throttled_updates_and_final_state(client):
+    import time
+    from backend import app as app_module
+    sock = app_module.socketio.test_client(app_module.app)
+    try:
+        load_via_api(client, INFINITE)
+        sock.get_received()
+        start = time.monotonic()
+        assert client.post("/api/simulate/run", json={}).status_code == 200
+        assert client.get("/api/simulate/state").get_json()["state"] == "running"
+        app_module.socketio.sleep(0.6)
+        client.post("/api/simulate/pause", json={})
+        app_module.socketio.sleep(0.2)
+        elapsed = time.monotonic() - start
+        updates = [e["args"][0] for e in sock.get_received() if e["name"] == "state_update"]
+        assert 2 <= len(updates) <= elapsed / 0.05 + 3
+        assert updates[-1]["state"] == "paused" and updates[-1]["steps"] > 0
+        assert all(u["state"] == "running" for u in updates[:-1])
+        check_contract(updates[-1])
+    finally:
+        sock.disconnect()
+
+
+def test_state_endpoint_matches_contract(client):
+    check_contract(client.get("/api/simulate/state").get_json())
+    load_via_api(client, UNDO_PROG)
+    for _ in range(5):
+        state = client.post("/api/simulate/step", json={}).get_json()
+    check_contract(state)
+    back = client.post("/api/simulate/step_backward", json={}).get_json()
+    assert back["steps"] == 4 and back["history_depth"] == 4
