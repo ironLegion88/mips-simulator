@@ -8,6 +8,7 @@ import os # For environment variables potentially
 from backend.mips_assembler import MipsAssembler
 from backend.mips_disassembler import MipsDisassembler
 from backend.mips_simulator import MipsSimulator, MAX_STEPS
+from backend.timing_model import ConfigError
 
 # Configure logging
 # Use environment variable for log level, default to INFO
@@ -24,11 +25,18 @@ simulator = MipsSimulator() # Instantiate the MIPS simulator
 app = Flask(__name__)
 
 # Configure CORS (Cross-Origin Resource Sharing)
-CORS(app, resources={r"/api/*": {"origins": "http://localhost:3000"}})
+CORS(app, resources={r"/api/*": {"origins": ["http://localhost:3000", "http://127.0.0.1:3000"]}})
 
 # Configure SocketIO
 from flask_socketio import SocketIO, emit
 socketio = SocketIO(app, cors_allowed_origins="*")
+
+# Run streaming: at most one state_update per RUN_EMIT_INTERVAL seconds while running
+# (the final state is always emitted), and yield to the server about every
+# RUN_IDLE_INTERVAL seconds so pause/state requests are served during a run.
+RUN_EMIT_INTERVAL = 0.05
+RUN_IDLE_INTERVAL = 0.005
+MEMORY_WINDOW_MAX_WORDS = 256
 
 # --- Basic Routes ---
 
@@ -180,6 +188,8 @@ def handle_simulate_step():
 def handle_simulate_step_backward():
     """Reverts one step in the simulator."""
     try:
+        if simulator.state == "running":
+            return jsonify({"error": "Pause the running simulation before stepping backward."}), 400
         logger.debug("Executing simulator step_backward...")
         state = simulator.step_backward()
         logger.debug(f"Step backward completed. New state: {state.get('state')}, PC: 0x{state.get('pc'):08x}")
@@ -212,13 +222,27 @@ def handle_simulate_run():
                  pass
 
         logger.info(f"Executing simulator run (limit: {step_limit} steps)...")
-        
-        # Wrap the generator in a background task so HTTP request can return immediately
+
+        # Switch to 'running' synchronously so a /state or /pause right after this call sees it
+        if not simulator.prepare_run():
+            return jsonify({"error": f"Simulator not in a state that can run (state={simulator.state})."}), 400
+
+        # Run in a background task so the HTTP request returns immediately. States are
+        # throttled to ~20/s; the final state (paused/finished/error/input_wait/breakpoint)
+        # is always emitted.
         def run_sim():
-            for state in simulator.yield_state(step_limit):
-                socketio.emit('state_update', state)
-                socketio.sleep(0.01) # Add small delay to prevent blocking the event loop and allow streaming
-        
+            try:
+                for state in simulator.yield_state(step_limit, min_interval=RUN_EMIT_INTERVAL,
+                                                   on_idle=lambda: socketio.sleep(0),
+                                                   idle_interval=RUN_IDLE_INTERVAL, prepared=True):
+                    socketio.emit('state_update', state)
+                    socketio.sleep(0)
+            except Exception as run_error:
+                logger.error(f"Error during simulation run: {run_error}", exc_info=True)
+                simulator.state = "error"
+                simulator.error_message = f"Internal error during run: {run_error}"
+                socketio.emit('state_update', simulator.get_state())
+
         socketio.start_background_task(run_sim)
         return jsonify({"message": "Simulation run started. State updates will stream via WebSocket."})
 
@@ -230,13 +254,23 @@ def handle_simulate_run():
 def handle_set_breakpoints():
     """Sets breakpoints and watchpoints for the simulator."""
     try:
-        data = request.get_json()
-        if 'breakpoints' in data:
-            simulator.breakpoints = set(data['breakpoints'])
-            logger.info(f"Breakpoints updated: {simulator.breakpoints}")
-        if 'watchpoints' in data:
-            simulator.watchpoints = set(data['watchpoints'])
-            logger.info(f"Watchpoints updated: {simulator.watchpoints}")
+        data = request.get_json(silent=True) or {}
+
+        def to_int_set(values):
+            out = set()
+            for v in values or []:
+                out.add(int(v, 0) if isinstance(v, str) else int(v))
+            return out
+
+        try:
+            if 'breakpoints' in data:
+                simulator.breakpoints = to_int_set(data['breakpoints'])
+                logger.info(f"Breakpoints updated: {simulator.breakpoints}")
+            if 'watchpoints' in data:
+                simulator.watchpoints = to_int_set(data['watchpoints'])
+                logger.info(f"Watchpoints updated: {simulator.watchpoints}")
+        except (TypeError, ValueError) as e:
+            return jsonify({"error": f"Breakpoints/watchpoints must be integer addresses: {e}"}), 400
             
         return jsonify({"message": "Breakpoints updated", "breakpoints": list(simulator.breakpoints), "watchpoints": list(simulator.watchpoints)})
     except Exception as e:
@@ -333,6 +367,52 @@ def handle_simulate_reset():
      except Exception as e:
         logger.error(f"Unexpected error during simulation reset: {e}", exc_info=True)
         return jsonify({"error": f"Internal server error during simulation reset: {e}"}), 500
+
+@app.route('/api/simulate/config', methods=['GET', 'POST'])
+def handle_simulate_config():
+    """GET: current timing-model config. POST: apply any subset of it (validated), rebuild the
+    timing model and replay the executed instructions so stats/pipeline/caches reflect it."""
+    if request.method == 'GET':
+        return jsonify(simulator.config)
+    try:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Request body must be a JSON object with config fields."}), 400
+        # Accept either the config fields directly or wrapped as {"config": {...}}
+        patch = data["config"] if set(data.keys()) == {"config"} and isinstance(data["config"], dict) else data
+        if simulator.state == "running":
+            return jsonify({"error": "Pause the running simulation before changing the configuration."}), 409
+        result = simulator.apply_config(patch)
+        state = simulator.get_state()
+        state.update({"message": result["message"], "replayed": result["replayed"], "pending": result["pending"]})
+        return jsonify(state)
+    except ConfigError as e:
+        return jsonify({"error": str(e), "config": simulator.config}), 400
+    except Exception as e:
+        logger.error(f"Unexpected error updating config: {e}", exc_info=True)
+        return jsonify({"error": f"Internal server error updating config: {e}"}), 500
+
+
+@app.route('/api/simulate/memory', methods=['GET'])
+def handle_simulate_memory():
+    """Returns `words` aligned 32-bit words starting at `addr` rounded down to a multiple of 4."""
+    addr_raw = request.args.get('addr', '').strip()
+    words_raw = request.args.get('words', '64').strip()
+    try:
+        addr = int(addr_raw, 0)
+    except ValueError:
+        return jsonify({"error": f"Invalid 'addr': '{addr_raw}' (use a decimal or 0x-prefixed hex integer)."}), 400
+    try:
+        words = int(words_raw, 0)
+    except ValueError:
+        return jsonify({"error": f"Invalid 'words': '{words_raw}'."}), 400
+    if not (0 <= addr <= 0xFFFFFFFF):
+        return jsonify({"error": "'addr' must be a 32-bit unsigned address."}), 400
+    if not (1 <= words <= MEMORY_WINDOW_MAX_WORDS):
+        return jsonify({"error": f"'words' must be between 1 and {MEMORY_WINDOW_MAX_WORDS}."}), 400
+    base, values = simulator.read_memory_window(addr, words)
+    return jsonify({"base": base, "words": values})
+
 
 @app.route('/api/simulate/state', methods=['GET'])
 def handle_simulate_get_state():
