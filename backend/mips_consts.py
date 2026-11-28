@@ -294,3 +294,10 @@ DIRECTIVES = {
     ".data", ".text", ".globl", ".extern",
     ".word", ".byte", ".half", ".space", ".asciiz", ".ascii", ".align" # Added .ascii
 }
+
+
+# Size (in instructions) assumed in pass 1 when a pseudo-instruction cannot be expanded yet
+# (e.g. a forward-referenced label). Pass 1 is iterated until label addresses are stable.
+PSEUDO_SIZE_ESTIMATE = {
+    "_expand_li": 2, "_expand_la": 2, "_expand_blt": 2, "_expand_bgt": 2, "_expand_ble": 2, "_expand_bge": 2,
+}

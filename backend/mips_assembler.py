@@ -6,7 +6,8 @@ import codecs # Import codecs module for unescaping
 from backend.mips_consts import (
     REGISTER_MAP, REGISTER_MAP_REV, R_TYPE_FUNCT, I_TYPE_OPCODE, J_TYPE_OPCODE,
     PSEUDO_INSTRUCTIONS, R_TYPE_FORMATS, I_TYPE_FORMATS, J_TYPE_FORMATS,
-    PSEUDO_HANDLERS, DIRECTIVES # Assuming PSEUDO_HANDLERS dict is added to mips_consts for expansion logic functions
+    PSEUDO_HANDLERS, DIRECTIVES, # Assuming PSEUDO_HANDLERS dict is added to mips_consts for expansion logic functions
+    PSEUDO_SIZE_ESTIMATE,
 )
 
 logger = logging.getLogger(__name__)
@@ -186,8 +187,24 @@ class MipsAssembler:
             "original_text": original_line
         }
 
-    def first_pass(self, lines_data):
-        """ Pass 1: Build symbol table, parse lines, handle basic directives for address calculation. """
+    def _pseudo_size(self, parsed, known_symbols):
+        """Exact size in bytes of a pseudo-instruction, using the best symbol table available."""
+        handler_key = PSEUDO_INSTRUCTIONS[parsed["instruction"]]
+        handler_func = PSEUDO_HANDLERS.get(handler_key)
+        symbols = known_symbols if known_symbols is not None else self.symbol_table
+        expanded = None
+        if handler_func:
+            try:
+                expanded = handler_func(dict(parsed), symbols, self.current_address)
+            except Exception:
+                expanded = None
+        if expanded:
+            return 4 * (len(expanded) if isinstance(expanded, list) else 1)
+        return 4 * PSEUDO_SIZE_ESTIMATE.get(handler_key, 1)
+
+    def first_pass(self, lines_data, known_symbols=None):
+        """ Pass 1: Build symbol table, parse lines, handle basic directives for address calculation.
+        known_symbols: symbol table from a previous iteration, used to size pseudo-instructions exactly. """
         self.symbol_table = {}
         self.parsed_lines = []
         self.errors = []
@@ -310,13 +327,8 @@ class MipsAssembler:
                      instr_name = parsed["instruction"]
                      estimated_increment = 4
                      if instr_name in PSEUDO_INSTRUCTIONS:
-                         handler_key = PSEUDO_INSTRUCTIONS[instr_name]
-                         # Refine estimate based on known expansions
-                         if handler_key in ['_expand_li', '_expand_la', '_expand_blt', '_expand_bgt', '_expand_ble', '_expand_bge']:
-                             estimated_increment = 8 # These often expand to 2 instructions
-                         elif handler_key == '_expand_nop':
-                              estimated_increment = 4 # Nop is 1 instruction
-                         # Add estimates for other complex pseudo-ops if necessary
+                         # Size the expansion exactly (li/la can be 1 or 2 instructions)
+                         estimated_increment = self._pseudo_size(parsed, known_symbols)
                      self.current_address += estimated_increment
                      logger.debug(f"Pass 1: Instruction '{instr_name}' at 0x{parsed['address']:08x}, estimated increment {estimated_increment}, next addr 0x{self.current_address:08x}")
 
@@ -779,15 +791,20 @@ class MipsAssembler:
             files = payload
             
         processed_lines = preprocessor.preprocess(files)
-        if preprocessor.errors:
-            for err in preprocessor.errors:
-                self.errors.append({"line": 0, "message": err["message"], "text": ""})
+        preprocessor_errors = [{"line": 0, "message": err["message"], "text": ""} for err in preprocessor.errors]
 
         # Run Passes
         try:
-            self.first_pass(processed_lines)
+            # Pass 1 is repeated with the previous symbol table so that pseudo-instructions whose
+            # size depends on a (possibly forward-referenced) label are sized exactly.
+            known_symbols = None
+            for _ in range(6):
+                self.first_pass(processed_lines, known_symbols)
+                if known_symbols is not None and self.symbol_table == known_symbols:
+                    break
+                known_symbols = dict(self.symbol_table)
+            self.errors = preprocessor_errors + self.errors
             # Don't stop completely on first pass errors, Pass 2 might find more useful context
-            # if self.errors: return {"machine_code": [], "errors": self.errors, "data_segment": ""}
 
             self.second_pass()
             # Errors might have occurred in Pass 1 or Pass 2
