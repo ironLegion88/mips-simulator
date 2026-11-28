@@ -1,125 +1,167 @@
-/* Keep existing Next.js global styles if needed */
+@import "tailwindcss";
 
-/* Add these styles */
-body {
-  font-family: sans-serif;
-  padding: 0;
-  margin: 0;
-  background-color: #f0f2f5; /* Light background for the page */
-  color: #333;
+/* ---------- Faces (self-hosted, variable) ---------- */
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("/fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("/fonts/atkinson-hyperlegible-next-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Atkinson Hyperlegible Mono"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("/fonts/atkinson-hyperlegible-mono-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Atkinson Hyperlegible Mono"; font-style: normal; font-weight: 200 800; font-display: swap; src: url("/fonts/atkinson-hyperlegible-mono-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Source Serif 4"; font-style: normal; font-weight: 200 900; font-display: swap; src: url("/fonts/source-serif-4-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Source Serif 4"; font-style: normal; font-weight: 200 900; font-display: swap; src: url("/fonts/source-serif-4-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Source Serif 4"; font-style: italic; font-weight: 200 900; font-display: swap; src: url("/fonts/source-serif-4-italic-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Source Serif 4"; font-style: italic; font-weight: 200 900; font-display: swap; src: url("/fonts/source-serif-4-italic-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+/* ---------- Tokens: the printed page ---------- */
+:root {
+  color-scheme: light;
+  --paper: #F6F7F5;
+  --sheet: #FCFCFB;
+  --ink: #1B1F24;
+  --ink-2: #454C57;
+  --ink-3: #656C77;
+  --rule: #DCE0E5;
+  --rule-2: #C3CAD3;
+  --figure: #E6EAEF;
+  --figure-ink: #656C77; /* idle labels keep 4.9:1; idleness reads from wire weight, not faded text */
+  --plate: #23408E;
+  --plate-2: #1C3474;
+  --plate-ink: #E9EEF9;
+  --plate-ink-2: #B9C6E6;
+  --control: #2B59C3;
+  --control-tint: rgba(43, 89, 195, 0.09);
+  --highlight: #FFE45C;
+  --highlight-line: rgba(255, 228, 92, 0.72);
+  --correction: #C8372A;
+  --correction-tint: rgba(200, 55, 42, 0.09);
+  --wire-idle: #BEC5CE;
+  --focus: #2B59C3;
+  --settle: rgba(43, 89, 195, 0.28);
 }
 
-main.container {
-  display: flex;
-  flex-direction: column;
-  padding: 20px;
-  gap: 20px;
-  max-width: 1200px; /* Limit max width */
-  margin: 20px auto; /* Center the main content */
-  background-color: #fff; /* White background for content area */
-  border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #14171C;
+  --sheet: #181C22;
+  --ink: #E6E9EE;
+  --ink-2: #B4BBC6;
+  --ink-3: #8C94A1;
+  --rule: #2A3038;
+  --rule-2: #3A424D;
+  --figure: #20252D;
+  --figure-ink: #8C94A1;
+  --plate: #192C5E;
+  --plate-2: #13234C;
+  --plate-ink: #DCE4F7;
+  --plate-ink-2: #9FB0D8;
+  --control: #82A4F2;
+  --control-tint: rgba(130, 164, 242, 0.12);
+  --highlight: #FFD94A;
+  --highlight-line: rgba(255, 217, 74, 0.22);
+  --correction: #FF7D6E;
+  --correction-tint: rgba(255, 125, 110, 0.12);
+  --wire-idle: #3E4652;
+  --focus: #82A4F2;
+  --settle: rgba(130, 164, 242, 0.3);
 }
 
-.errorBox {
-  border: 1px solid #f5c6cb; /* Softer red border */
-  border-radius: 4px;
-  padding: 10px 15px;
-  background-color: #f8d7da; /* Light red background */
-  color: #721c24; /* Darker red text */
-  margin-bottom: 15px;
-  max-height: 150px;
-  overflow-y: auto;
+@theme inline {
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-rule: var(--rule);
+  --color-rule-2: var(--rule-2);
+  --color-figure: var(--figure);
+  --color-plate: var(--plate);
+  --color-plate-2: var(--plate-2);
+  --color-plate-ink: var(--plate-ink);
+  --color-plate-ink-2: var(--plate-ink-2);
+  --color-control: var(--control);
+  --color-control-tint: var(--control-tint);
+  --color-highlight: var(--highlight);
+  --color-correction: var(--correction);
+  --color-correction-tint: var(--correction-tint);
+  --font-sans: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --font-serif: "Source Serif 4", "Iowan Old Style", Georgia, serif;
 }
 
-.errorBox strong {
-   color: #721c24;
-   display: block;
-   margin-bottom: 5px;
+/* ---------- Base (layered, so utilities always win) ---------- */
+@layer base {
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection { background: var(--control-tint); color: var(--ink); }
+  input, textarea, select { caret-color: var(--control); }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  a { color: var(--control); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+
+  * { scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--rule-2); border-radius: 10px; border: 3px solid var(--paper); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--ink-3); }
 }
 
-.errorBox ul {
-  margin: 5px 0 0 20px;
-  padding: 0;
-  list-style: disc;
-}
- .errorBox li {
-   margin-bottom: 3px;
- }
+@layer components {
+  .mono { font-family: var(--font-mono); font-variant-ligatures: none; font-variant-numeric: tabular-nums; }
+  .serif { font-family: var(--font-serif); }
 
+  /* The textbook's caption voice */
+  .caption { font-family: var(--font-serif); font-size: 14px; line-height: 1.5; color: var(--ink-2); text-wrap: pretty; }
+  .caption b { font-family: var(--font-sans); font-weight: 700; color: var(--ink); letter-spacing: 0.01em; }
 
-.sectionContainer {
-  display: flex;
-  flex-direction: row;
-  gap: 30px;
-  flex-wrap: wrap; /* Allow wrapping on smaller screens */
+  /* Struck-through old value: nothing disappears, it cancels */
+  .was { color: var(--ink-3); text-decoration: line-through; text-decoration-thickness: 1px; font-weight: 400; }
 }
 
-.section {
-  flex: 1 1 45%; /* Flex properties for side-by-side layout */
-  min-width: 350px; /* Minimum width before wrapping */
-  display: flex;
-  flex-direction: column;
-  gap: 15px; /* Space between elements within a section */
+/* ---------- Figure (the live datapath plate) ---------- */
+.fig .unit { fill: var(--figure); stroke: var(--ink); stroke-width: 1.6; transition: fill 200ms ease-out, stroke 200ms ease-out; }
+.fig .unit.idle { fill: var(--paper); stroke: var(--wire-idle); }
+.fig .unit.ctl { fill: var(--control-tint); stroke: var(--control); }
+.fig .ulabel { fill: var(--ink); font-family: var(--font-sans); font-size: 14px; font-weight: 600; }
+.fig .ulabel.idle { fill: var(--figure-ink); }
+.fig .ulabel.ctl { fill: var(--control); }
+.fig .ulabel.sm { font-size: 11.5px; font-weight: 400; }
+.fig.compact .ulabel { font-size: 20px; }
+.fig.compact .ulabel.sm { font-size: 16.5px; font-weight: 600; }
+.fig.compact .wire { stroke-width: 2; }
+.fig.compact .wire.on { stroke-width: 3.4; }
+.fig.compact .unit { stroke-width: 2; }
+.fig .wire { fill: none; stroke: var(--wire-idle); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; transition: stroke 200ms ease-out; }
+.fig .wire.on { stroke: var(--ink); stroke-width: 2.6; }
+.fig .wire.on.ink-in { stroke-dasharray: 1; stroke-dashoffset: 1; animation: ink-in 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.fig .stub { fill: none; stroke: var(--wire-idle); stroke-width: 1.5; }
+.fig .stub.on { stroke: var(--control); stroke-width: 2; }
+.fig .sig { font-family: var(--font-mono); font-size: 11px; fill: var(--figure-ink); }
+.fig .sig.on { fill: var(--control); font-weight: 600; }
+.fig .val { font-family: var(--font-mono); font-size: 11.5px; fill: var(--ink); paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
+.fig .dot { fill: var(--ink); }
+@keyframes ink-in { to { stroke-dashoffset: 0; } }
+
+/* Fresh value settling: the highlighter swipe that fades */
+@keyframes settle { from { background-color: var(--settle); } to { background-color: var(--control-tint); } }
+.settle { animation: settle 900ms cubic-bezier(0.16, 1, 0.3, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fig .wire.on.ink-in { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
+  .settle { animation: none; }
+  * { transition-duration: 0ms !important; }
 }
 
-.section h2 {
-  margin-bottom: 5px; /* Reduce space below headings */
-  font-size: 1.3em;
-  color: #1a237e; /* Dark blue heading */
-}
-.section h3 {
-    margin-bottom: 5px;
-    font-size: 1.1em;
-     color: #555;
-}
-
-
-.editorWrapper {
-   border: 1px solid #ccc;
-   border-radius: 4px;
-   overflow: hidden; /* Ensures Monaco borders fit */
-   height: 40vh; /* Set height here */
-}
-
-.button {
-  margin-top: 0; /* Remove margin top if gap handles spacing */
-  padding: 8px 15px;
-  cursor: pointer;
-  background-color: #1976d2; /* Blue background */
-  color: white;
-  border: none;
-  border-radius: 4px;
-  font-size: 1em;
-  transition: background-color 0.2s ease;
-  align-self: flex-start; /* Align button to the start of flex container */
-}
-
-.button:hover {
-    background-color: #1565c0; /* Darker blue on hover */
-}
-
-.textArea {
-  width: 100%;
-  box-sizing: border-box;
-  font-family: monospace;
-  border: 1px solid #ccc;
-  border-radius: 4px;
-  padding: 8px;
-  min-height: calc(40vh + 10px); /* Match editor height approx */
-}
-
-.outputPre {
-  background: #f5f5f5;
-  border: 1px solid #eee;
-  border-radius: 4px;
-  padding: 10px;
-  min-height: 100px;
-  max-height: 200px; /* Limit height */
-  overflow-y: auto;
-  white-space: pre-wrap; /* Wrap long lines */
-  word-break: break-all; /* Break long words/hex codes */
-  font-family: monospace;
-  font-size: 0.9em;
-  color: #333;
-}
+/* ---------- Monaco: same paper, same ink ---------- */
+.monaco-editor .pc-line { background: var(--highlight-line); }
+.monaco-editor .pc-glyph::before { content: ""; display: block; width: 0; height: 0; margin: 6px 0 0 6px; border-left: 8px solid var(--ink); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+.monaco-editor .bp-glyph::before { content: ""; display: block; width: 10px; height: 10px; border-radius: 50%; background: var(--correction); margin: 5px 0 0 4px; }
+.monaco-editor .bp-glyph.pc-glyph::before { border: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--correction); box-shadow: 0 0 0 2px var(--highlight); }
+.monaco-editor .bp-hint::before { content: ""; display: block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--correction); opacity: 0.45; margin: 5px 0 0 4px; }
+.monaco-editor .changed-line { background: var(--control-tint); }
