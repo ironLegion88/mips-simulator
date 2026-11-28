@@ -1,0 +1,202 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useMemo, useRef } from 'react';
+import {
+  BookOpen, ArrowRightLeft, CodeXml, Cpu, Gauge, MemoryStick, Moon, Pause, Play, RotateCcw,
+  StepBack, StepForward, Sun, X, CircleAlert, Info, FilePlus,
+} from 'lucide-react';
+import { useStudio, lineForAddress } from '@/lib/store';
+import { EXAMPLES } from '@/lib/examples';
+
+const MODES = [
+  { href: '/', label: 'Code', icon: CodeXml },
+  { href: '/datapath', label: 'Datapath', icon: Cpu },
+  { href: '/memory', label: 'Memory', icon: MemoryStick },
+  { href: '/profile', label: 'Profile', icon: Gauge },
+  { href: '/convert', label: 'Convert', icon: ArrowRightLeft },
+  { href: '/learn', label: 'Learn', icon: BookOpen },
+];
+
+export function AluMark({ size = 28, className = '' }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true" className={className}>
+      <path d="M5 3 L23 9 V19 L5 25 V16.5 L9 14 L5 11.5 Z" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function useStatus() {
+  const sim = useStudio((s) => s.sim);
+  const assembled = useStudio((s) => s.assembled);
+  const loadedFor = useStudio((s) => s.loadedFor);
+  const source = useStudio((s) => s.source);
+  const connected = useStudio((s) => s.connected);
+  const problems = useStudio((s) => s.problems);
+  return useMemo(() => {
+    if (connected === false) return { tone: 'error' as const, text: 'Simulator offline' };
+    if (problems.length) return { tone: 'error' as const, text: `${problems.length} assembly ${problems.length === 1 ? 'error' : 'errors'}` };
+    const words = assembled?.machine_code.length ?? 0;
+    if (!sim || sim.state === 'idle' || loadedFor !== source) return { tone: 'quiet' as const, text: words ? `Ready · ${words} instructions` : 'Ready' };
+    const line = lineForAddress(assembled, sim.pc);
+    const where = line ? `line ${line}` : `PC ${sim.pc.toString(16)}`;
+    const steps = sim.steps !== undefined ? ` · step ${sim.steps}` : '';
+    switch (sim.state) {
+      case 'loaded': return { tone: 'quiet' as const, text: `Loaded · stopped before ${where}` };
+      case 'running': return { tone: 'live' as const, text: 'Running…' };
+      case 'paused': return { tone: 'now' as const, text: `Paused at ${where}${steps}` };
+      case 'input_wait': return { tone: 'live' as const, text: `Waiting for ${sim.input_kind ?? 'input'} in the console` };
+      case 'finished': return { tone: 'quiet' as const, text: `Finished${sim.exit_code !== null && sim.exit_code !== undefined ? `, exit ${sim.exit_code}` : ''}${steps}` };
+      case 'error': return { tone: 'error' as const, text: `Stopped with an error at ${where}` };
+      default: return { tone: 'quiet' as const, text: sim.state };
+    }
+  }, [sim, assembled, loadedFor, source, connected, problems]);
+}
+
+function Transport({ compact = false }: { compact?: boolean }) {
+  const sim = useStudio((s) => s.sim);
+  const busy = useStudio((s) => s.busy);
+  const { step, stepBack, run, pause, reset } = useStudio.getState();
+  const running = sim?.state === 'running';
+  const canBack = (sim?.history_depth ?? (sim && sim.state !== 'idle' && sim.state !== 'loaded' ? 1 : 0)) > 0 && !running;
+  const primary = running ? 'Pause' : sim?.state === 'paused' || sim?.state === 'input_wait' ? 'Continue' : sim?.state === 'finished' || sim?.state === 'error' ? 'Run again' : 'Run';
+  const btn = 'h-9 min-w-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-rule-2 bg-sheet text-ink text-[13px] hover:border-ink-3 hover:bg-paper disabled:opacity-40 disabled:hover:border-rule-2 transition-colors';
+  return (
+    <div className="flex items-center gap-1.5" role="toolbar" aria-label="Run controls">
+      <button className={btn} onClick={() => void stepBack()} disabled={!canBack || busy} title="Step back (Shift+F10)" aria-label="Step back">
+        <StepBack size={17} strokeWidth={1.8} />{!compact && <span className="hidden xl:inline">Back</span>}
+      </button>
+      <button
+        className="h-9 px-4 inline-flex items-center gap-2 rounded-lg bg-plate text-plate-ink font-semibold text-[13.5px] hover:bg-plate-2 disabled:opacity-50 transition-colors"
+        onClick={() => void (running ? pause() : run())}
+        disabled={busy && !running}
+        title={`${primary} (F5)`}
+      >
+        {running ? <Pause size={16} strokeWidth={2.2} /> : <Play size={16} strokeWidth={2.2} />}
+        <span>{primary}</span>
+      </button>
+      <button className={btn} onClick={() => void step()} disabled={running || busy} title="Step one instruction (F10)" aria-label="Step">
+        <StepForward size={17} strokeWidth={1.8} />{!compact && <span className="hidden xl:inline">Step</span>}
+      </button>
+      <button className={btn} onClick={() => void reset()} disabled={busy} title="Reset to the first instruction (Shift+F5)" aria-label="Reset">
+        <RotateCcw size={16} strokeWidth={1.8} />
+      </button>
+    </div>
+  );
+}
+
+export default function AppShell({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  const started = useRef(false);
+  const fileName = useStudio((s) => s.fileName);
+  const exampleId = useStudio((s) => s.exampleId);
+  const notice = useStudio((s) => s.notice);
+  const theme = useStudio((s) => s.theme);
+  const status = useStatus();
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    useStudio.getState().init();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = useStudio.getState();
+      if (e.key === 'F5') { e.preventDefault(); if (e.shiftKey) void s.reset(); else void (s.sim?.state === 'running' ? s.pause() : s.run()); }
+      else if (e.key === 'F10') { e.preventDefault(); void (e.shiftKey ? s.stepBack() : s.step()); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const tone = { quiet: 'text-ink-2', live: 'text-control', now: 'text-ink', error: 'text-correction' }[status.tone];
+  const showTransport = path !== '/learn';
+
+  return (
+    <div className="h-dvh grid grid-cols-1 md:grid-cols-[76px_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[auto_minmax(0,1fr)]">
+      <nav aria-label="Modes" className="hidden md:flex row-span-2 flex-col items-center gap-1 bg-plate text-plate-ink py-3">
+        <Link href="/" className="mb-3 grid place-items-center w-11 h-11 rounded-xl text-plate-ink hover:bg-plate-2" aria-label="MIPS Studio home">
+          <AluMark />
+        </Link>
+        {MODES.map((m) => {
+          const on = m.href === '/' ? path === '/' : path.startsWith(m.href);
+          const Icon = m.icon;
+          return (
+            <Link key={m.href} href={m.href} aria-current={on ? 'page' : undefined}
+              className={`w-[62px] py-2 flex flex-col items-center gap-1 rounded-xl text-[11.5px] font-semibold transition-colors ${on ? 'bg-paper text-control' : 'text-plate-ink-2 hover:text-plate-ink hover:bg-plate-2'}`}>
+              <Icon size={20} strokeWidth={1.8} />
+              {m.label}
+            </Link>
+          );
+        })}
+        <span className="flex-1" />
+        <button onClick={() => useStudio.getState().setTheme(theme === 'light' ? 'dark' : 'light')}
+          className="w-11 h-11 grid place-items-center rounded-xl text-plate-ink-2 hover:text-plate-ink hover:bg-plate-2"
+          aria-label={theme === 'light' ? 'Switch to the night plate' : 'Switch to the paper plate'} title={theme === 'light' ? 'Night plate' : 'Paper plate'}>
+          {theme === 'light' ? <Moon size={19} strokeWidth={1.8} /> : <Sun size={19} strokeWidth={1.8} />}
+        </button>
+      </nav>
+
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 md:px-5 py-2.5 border-b border-rule bg-paper min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link href="/" className="md:hidden text-plate" aria-label="MIPS Studio home"><AluMark size={24} /></Link>
+          <span className="font-bold text-[15px] tracking-[-0.01em] hidden sm:inline">MIPS Studio</span>
+          <span className="text-rule-2 hidden sm:inline" aria-hidden="true">/</span>
+          <label className="relative flex items-center">
+            <span className="sr-only">Open an example program</span>
+            <select
+              value={exampleId ?? ''}
+              onChange={(e) => e.target.value && useStudio.getState().openExample(e.target.value)}
+              className="appearance-none h-9 pl-3 pr-8 rounded-lg border border-transparent hover:border-rule-2 bg-transparent mono text-[13px] text-ink cursor-pointer max-w-[46vw]"
+            >
+              {!exampleId && <option value="">{fileName}</option>}
+              {EXAMPLES.map((x) => <option key={x.id} value={x.id}>{x.file}  ·  {x.title}</option>)}
+            </select>
+            <span aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 left-0 right-7 flex items-center pl-3 mono text-[13px] text-ink bg-paper rounded-lg truncate">{fileName}</span>
+            <svg className="pointer-events-none absolute right-2.5 text-ink-3" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+          </label>
+          <button onClick={() => useStudio.getState().newFile()} className="h-9 w-9 grid place-items-center rounded-lg text-ink-2 hover:bg-figure hover:text-ink" title="New empty program" aria-label="New empty program">
+            <FilePlus size={17} strokeWidth={1.8} />
+          </button>
+        </div>
+        {showTransport && <div className="flex-1 min-w-0 flex justify-center order-3 md:order-none basis-full md:basis-auto"><Transport /></div>}
+        {!showTransport && <span className="flex-1" />}
+        <p role="status" aria-live="polite" className={`text-[13px] ${tone} flex items-center gap-2 min-w-0 truncate`}>
+          {status.tone === 'live' && <span className="w-2 h-2 rounded-full bg-control motion-safe:animate-pulse" aria-hidden="true" />}
+          {status.tone === 'now' && <span className="w-2 h-2 rounded-full bg-ink" aria-hidden="true" />}
+          {status.text}
+        </p>
+        <button onClick={() => useStudio.getState().setTheme(theme === 'light' ? 'dark' : 'light')}
+          className="md:hidden h-9 w-9 grid place-items-center rounded-lg text-ink-2" aria-label="Toggle theme">
+          {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
+        </button>
+      </header>
+
+      <main className="min-h-0 min-w-0 flex flex-col bg-paper">
+        {notice && (
+          <div role="alert" className={`flex items-start gap-3 px-5 py-2.5 border-b text-[13.5px] ${notice.kind === 'error' ? 'bg-correction-tint border-correction/30 text-ink' : 'bg-control-tint border-control/25 text-ink'}`}>
+            {notice.kind === 'error' ? <CircleAlert size={17} className="text-correction mt-0.5 shrink-0" /> : <Info size={17} className="text-control mt-0.5 shrink-0" />}
+            <p className="flex-1">{notice.text}</p>
+            <button onClick={() => useStudio.getState().dismissNotice()} aria-label="Dismiss" className="text-ink-3 hover:text-ink"><X size={16} /></button>
+          </div>
+        )}
+        <div className="flex-1 min-h-0 min-w-0">{children}</div>
+      </main>
+
+      <nav aria-label="Modes" className="md:hidden grid grid-cols-6 border-t border-rule bg-plate text-plate-ink">
+        {MODES.map((m) => {
+          const on = m.href === '/' ? path === '/' : path.startsWith(m.href);
+          const Icon = m.icon;
+          return (
+            <Link key={m.href} href={m.href} aria-current={on ? 'page' : undefined}
+              className={`min-h-14 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold ${on ? 'bg-paper text-control' : 'text-plate-ink-2'}`}>
+              <Icon size={19} strokeWidth={1.8} />{m.label}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}
