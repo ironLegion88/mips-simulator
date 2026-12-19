@@ -272,6 +272,104 @@ def test_rejected_input_is_described_in_plain_words(program, value, message):
     assert state["state"] == "input_wait" and state["error"] == message
 
 
+# --------------------------------------------------------------------------- exceptions (MARS model)
+
+def cause_code(state):
+    return (state["cp0"]["cause"] >> 2) & 0x1F
+
+
+def test_div_by_zero_does_not_trap_and_leaves_hi_lo():
+    sim = build("""
+        li $t0, 7
+        mthi $t0
+        li $t1, 9
+        mtlo $t1
+        div $t0, $zero
+        divu $t0, $zero
+        li $v0, 10
+        syscall
+    """)
+    state = sim.run()
+    assert state["state"] == "finished", state["error"]
+    assert state["hi"] == 7 and state["lo"] == 9
+    assert state["cp0"]["cause"] == 0
+
+
+@pytest.mark.parametrize("op", ["add $t2, $t0, $t1", "sub $t2, $t0, $t3", "addi $t2, $t0, 1"])
+def test_overflow_stops_with_the_mars_message_and_records_cp0(op):
+    sim = build(f"""
+        li $t0, 0x7fffffff
+        li $t1, 1
+        li $t3, -1
+        {op}
+    """)
+    state = sim.run()
+    at = TEXT_START + 16                                  # li 0x7fffffff is two instructions
+    assert state["state"] == "error" and state["error"] == f"Runtime exception at 0x{at:08x}: arithmetic overflow"
+    assert state["pc"] == at and state["registers"][10] == 0
+    assert cause_code(state) == 12 and state["cp0"]["epc"] == at and state["cp0"]["status"] & 0x2
+
+
+def test_break_raises_the_breakpoint_exception():
+    state = build("break").run()
+    assert state["error"] == "Runtime exception at 0x00400000: break instruction executed; no code given."
+    assert cause_code(state) == 9
+    sim = MipsSimulator()
+    assert sim.load_program([f"{(7 << 6) | 0x0d:08x}"], "")       # break 7
+    state = sim.run()
+    assert state["error"] == "Runtime exception at 0x00400000: break instruction executed; code = 7."
+
+
+def test_unknown_syscall_raises_the_syscall_exception():
+    state = build("li $v0, 99\nsyscall").run()
+    assert state["state"] == "error"
+    assert state["error"] == "Runtime exception at 0x00400004: invalid or unimplemented syscall service: 99"
+    assert cause_code(state) == 8 and state["pc"] == TEXT_START + 4
+
+
+@pytest.mark.parametrize("src, message, code, bad", [
+    ("lw $t0, 0($zero)", "address out of range 0x00000000", 4, 0),
+    ("li $t1, 5\nsw $t1, 4($zero)", "store address out of range 0x00000004", 5, 4),
+    ("li $a0, 0\nli $v0, 4\nsyscall", "address out of range 0x00000000", 4, 0),
+    (".data\nw: .word 1, 2\n.text\nla $t0, w\nlw $t1, 1($t0)", "address not aligned on word boundary 0x10010001", 4, 0x10010001),
+    (".data\nw: .word 1, 2\n.text\nla $t0, w\nsh $t1, 3($t0)", "store address not aligned on halfword boundary 0x10010003", 5, 0x10010003),
+])
+def test_address_errors_stop_with_the_mars_message(src, message, code, bad):
+    state = build(src).run()
+    assert state["state"] == "error" and state["error"].endswith(": " + message), state["error"]
+    assert state["error"] == f"Runtime exception at 0x{state['pc']:08x}: {message}"
+    assert cause_code(state) == code and state["cp0"]["badvaddr"] == bad
+
+
+def test_jump_outside_the_text_segment_is_an_invalid_program_counter():
+    sim = build("jr $ra")                                   # $ra is 0
+    state = sim.step()
+    assert state["state"] == "paused" and state["pc"] == 0
+    state = sim.step()
+    assert state["state"] == "error" and state["error"] == "invalid program counter value: 0x00000000"
+    assert cause_code(state) == 4 and state["cp0"]["badvaddr"] == 0
+    state = sim.step_backward()                             # undoes the jr
+    assert state["state"] == "loaded" and state["pc"] == TEXT_START and state["cp0"]["cause"] == 0
+
+
+def test_running_past_the_last_instruction_is_still_a_normal_finish():
+    state = build("li $t0, 1\nj after\nnop\nafter: nop").run()
+    assert state["state"] == "finished" and state["termination_reason"] == "Execution ran off the end of the program."
+
+
+def test_exception_continues_at_the_handler_when_one_is_loaded():
+    # Load the program at the exception vector itself, so a handler exists there.
+    result = MipsAssembler().assemble("li $t0, 0x7fffffff\naddi $t0, $t0, 1\nnop")
+    assert not result["errors"], result["errors"]
+    sim = MipsSimulator()
+    assert sim.load_program([m["hex"] for m in result["machine_code"]], result["data_segment"], base_text=0x80000180)
+    for _ in range(3):
+        state = sim.step()
+    assert state["state"] == "paused" and state["error"] is None
+    assert state["pc"] == 0x80000180
+    assert cause_code(state) == 12 and state["cp0"]["epc"] == 0x80000188 and state["cp0"]["status"] & 0x2
+
+
 # --------------------------------------------------------------------------- CP0, mul, link address
 
 def test_cp0_count_mfc0_mtc0_eret():
@@ -297,17 +395,18 @@ def test_cp0_count_mfc0_mtc0_eret():
 
 def test_exception_sets_cp0_registers_and_exl():
     sim = build("""
-        li $t1, 0
-        div $t0, $t1
+        li $t1, 0x7fffffff
+        addi $t0, $t1, 1
     """)
-    sim.step()
-    state = sim.step()
-    assert state["pc"] == 0x80000180
+    state = sim.run()
+    assert state["state"] == "error" and state["error"] == "Runtime exception at 0x00400008: arithmetic overflow"
+    assert state["pc"] == TEXT_START + 8                 # stays on the addi
     assert (state["cp0"]["cause"] >> 2) & 0x1F == 12
-    assert state["cp0"]["epc"] == TEXT_START + 4
+    assert state["cp0"]["epc"] == TEXT_START + 8
     assert state["cp0"]["status"] & 0x2
     state = sim.step_backward()
-    assert state["cp0"]["epc"] == 0 and state["cp0"]["status"] == 0 and state["cp0"]["count"] == 1
+    assert state["state"] == "paused" and state["error"] is None
+    assert state["cp0"]["epc"] == 0 and state["cp0"]["status"] == 0 and state["cp0"]["count"] == 2
 
 
 def test_mul_special2_assemble_execute_disassemble():
