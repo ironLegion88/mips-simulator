@@ -1,36 +1,38 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MIPS Studio frontend
 
-## Getting Started
+The Next.js app for MIPS Studio. The [root README](../README.md) explains what the project does and how to run the backend it talks to.
 
-First, run the development server:
+## Run it
+
+Start the backend first (see the root README), then:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev -- --port 3000     # serves http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`npm run dev` and `npm run build` first copy the Monaco editor from `node_modules` into `public/monaco` (`scripts/copy-monaco.mjs`), so the editor loads from the app itself rather than a CDN. Fonts are self-hosted too, in `public/fonts`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+The app calls the backend at `http://127.0.0.1:5001` unless `NEXT_PUBLIC_API_URL` is set. The backend accepts requests only from `localhost:3000` and `127.0.0.1:3000`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Check it
 
-## Learn More
+```bash
+npx tsc --noEmit
+npm run lint
+npm run build
+```
 
-To learn more about Next.js, take a look at the following resources:
+`npm run build` skips type checking and linting (see `next.config.ts`), so run the first two commands as well.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Layout
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `src/app/`: one route per view: `/` (Code), `/datapath`, `/memory`, `/profile`, `/convert` and `/learn`
+- `src/components/`: the shell and navigation, the code editor, the datapath and pipeline figures, and the inspector panels
+- `src/lib/api.ts`: every HTTP and Socket.IO call to the backend
+- `src/lib/store.ts`: the zustand store that holds the editor buffer, machine state and settings
+- `src/lib/types.ts`: TypeScript types for the state the backend returns
+- `src/lib/useMachine.ts`: the hook components use to read data derived from that state
+- `src/lib/mips.ts`, `format.ts`, `examples.ts`, `reference.ts`: instruction decoding and the datapath model, number formatting, the example programs, and the instruction and syscall reference
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Colours, type and spacing follow [`DESIGN.md`](../DESIGN.md); the tokens live in `src/app/globals.css`.

@@ -1,4 +1,8 @@
-Here is a comprehensive UI/UX design specification for the web-based **MIPS32 Assembler, Disassembler, & Visual Simulator**.
+# Preliminary UI/UX specification
+
+> The first UI/UX design for the web-based MIPS32 assembler, disassembler and visual simulator, written before the frontend was built. The current interface follows [`DESIGN.md`](../DESIGN.md) instead, which replaces this document's dark-first palette, glows and animated panels; it is kept for the requirements it set out.
+
+This specification covers the web-based **MIPS32 Assembler, Disassembler, & Visual Simulator**.
 
 This design minimizes UI clutter by utilizing a **4-Mode Modular Workspace Shell** powered by resizable panes, deep dark-mode aesthetic styling (popular in modern IDEs like VS Code and Figma), and interactive visual micro-animations.
 
