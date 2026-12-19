@@ -18,8 +18,8 @@ MEMORY_OPS = {'lw', 'sw', 'lb', 'sb', 'lh', 'sh', 'lbu', 'lhu', 'lwl', 'lwr', 's
               'lwc1', 'swc1', 'ldc1', 'sdc1'}
 # FP load/store pseudo-ops: accept either 'offset($base)' or a label
 FP_MEM_PSEUDO_OPS = {'l.s', 's.s', 'l.d', 's.d'}
-# Data directives that are automatically aligned to their natural size
-AUTO_ALIGN_DIRECTIVES = {'.float': 4, '.double': 8}
+# Data directives that are automatically aligned to their natural size (MARS turns this off with .align 0)
+AUTO_ALIGN_DIRECTIVES = {'.half': 2, '.word': 4, '.float': 4, '.double': 8}
 
 logger = logging.getLogger(__name__)
 # Basic configuration if running standalone for debugging
@@ -45,6 +45,20 @@ class MipsAssembler:
         self.section_address = {"text": self.base_text_address, "data": self.base_data_address}
         self.current_address = self.base_text_address
         self.in_data_segment = False
+        self.auto_align = True
+
+    def _align_data(self, boundary):
+        """Advances the data address to a multiple of boundary. Labels at the unaligned address
+        move with it, so a label on (or just before) an aligned directive names the data rather
+        than the padding, as in MARS."""
+        misalign = self.current_address % boundary
+        if not misalign:
+            return
+        aligned = self.current_address + boundary - misalign
+        for label, address in self.symbol_table.items():
+            if address == self.current_address:
+                self.symbol_table[label] = aligned
+        self.current_address = aligned
 
     def _enter_section(self, data):
         """Makes .data (data=True) or .text the current section. Each section keeps its own
@@ -251,13 +265,10 @@ class MipsAssembler:
             
             parsed['filename'] = line_obj['filename']
 
-            # .float/.double are aligned to their natural size; the label points at the aligned address
-            if (parsed["type"] == "directive" and self.in_data_segment
+            # .half/.word/.float/.double are aligned to their natural size; labels move with them
+            if (parsed["type"] == "directive" and self.in_data_segment and self.auto_align
                     and parsed["directive"] in AUTO_ALIGN_DIRECTIVES):
-                alignment = AUTO_ALIGN_DIRECTIVES[parsed["directive"]]
-                misalign = self.current_address % alignment
-                if misalign:
-                    self.current_address += alignment - misalign
+                self._align_data(AUTO_ALIGN_DIRECTIVES[parsed["directive"]])
 
             # Assign current address *before* potentially modifying it for the current item
             parsed["address"] = self.current_address
@@ -275,6 +286,8 @@ class MipsAssembler:
             # Handle section switching first
             if parsed["type"] == "directive" and parsed["directive"] in (".data", ".text"):
                 self._enter_section(parsed["directive"] == ".data")
+                if parsed["directive"] == ".data":
+                    self.auto_align = True # Every .data undoes an earlier .align 0, as in MARS
                 logger.debug(f"Pass 1: In {parsed['directive']} at 0x{self.current_address:08x}")
                 # Store the parsed line even if it's just the directive
                 self.parsed_lines.append(parsed)
@@ -329,9 +342,11 @@ class MipsAssembler:
                          try:
                              n = int(args[0])
                              if n < 0 or (1 << n) > 16384: raise ValueError("Alignment must be power of 2 (0-14)")
-                             alignment = 1 << n
-                             offset = self.current_address % alignment
-                             if offset != 0: increment = alignment - offset
+                             if n == 0:
+                                 # .align 0 turns off automatic alignment until the next .data, as in MARS
+                                 self.auto_align = False
+                             else:
+                                 self._align_data(1 << n)
                          except ValueError: self._add_error(line_num, f"Invalid alignment value for .align: {args[0]} (must be 0-14)", original_text)
                      else: self._add_error(line_num, ".align expects one argument (power of 2 exponent)", original_text)
                  elif directive not in DIRECTIVES:

@@ -158,6 +158,22 @@ def test_float_double_directives_are_aligned():
     assert [m["hex"] for m in result["machine_code"]] == ["0x3c011001", "0x34280010"]
 
 
+def test_word_after_string_can_be_loaded():
+    sim = build("""
+    .data
+    s: .asciiz "hi"
+    n: .word 5
+    .text
+    la $t0, n
+    lw $t1, 0($t0)
+    li $v0, 10
+    syscall
+    """)
+    state = sim.run(step_limit=100)
+    assert state["state"] == "finished", state["error"]
+    assert state["registers"][9] == 5
+
+
 def test_read_float_and_read_double_via_input_wait_and_undo():
     sim = build("""
         li $v0, 6
