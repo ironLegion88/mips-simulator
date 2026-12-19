@@ -135,7 +135,9 @@ def handle_simulate_load():
 
         # Call the simulator's load method
         # TODO: Add options for base addresses if needed in future
-        success = simulator.load_program(machine_code_hex, data_segment_hex)
+        entry_point = data.get('entry_point')
+        success = simulator.load_program(machine_code_hex, data_segment_hex,
+                                         entry_point=int(entry_point) if entry_point is not None else None)
 
         if success:
             logger.info("Program loaded into simulator successfully.")
