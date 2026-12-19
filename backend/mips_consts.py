@@ -216,7 +216,7 @@ def _expand_la(parsed_line, symbol_table, current_address):
     term, reg = _split_address(operand)
     if not term:                                                # la $dst, ($reg)
         return [_ins("addi", dst, reg, "0")] if reg else None
-    found = _address_value(term, symbol_table)
+    found = address_value(term, symbol_table)
     if isinstance(found, str):
         return found
     value, is_label = found
@@ -529,7 +529,7 @@ def _split_address(text):
     return (m.group(1).strip(), m.group(2)) if m else (text.strip(), None)
 
 
-def _address_value(text, symbol_table):
+def address_value(text, symbol_table):
     """The value of a constant, label or label+N address term: (value, is_label), or an error string."""
     try:
         value = _signed32(parse_int(text))
@@ -565,7 +565,7 @@ def _make_memory_op(base, form):
         term, reg = _split_address(operand)
         if not term:                                            # ($reg)
             return [_ins(base, rt, "0", reg)]
-        found = _address_value(term, symbol_table)
+        found = address_value(term, symbol_table)
         if isinstance(found, str):
             return found
         value, is_label = found

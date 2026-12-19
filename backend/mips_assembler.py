@@ -9,12 +9,21 @@ from backend.mips_consts import (
     PSEUDO_HANDLERS, DIRECTIVES, # Assuming PSEUDO_HANDLERS dict is added to mips_consts for expansion logic functions
     FP_REGISTER_MAP, FP_MEM_OPCODE, FP_MEM_DOUBLE, COP1_INSTRUCTIONS, COP1_OPCODE, COP1_RS_BC,
     COP0_INSTRUCTIONS, COP0_OPCODE, ERET_WORD, SPECIAL2_OPCODE, SPECIAL2_FUNCT, SPECIAL2_FORMATS,
-    PSEUDO_SIZE_ESTIMATE, parse_int, split_operands,
+    PSEUDO_SIZE_ESTIMATE, parse_int, split_operands, address_value,
 )
 import struct
 
 # Data directives that are automatically aligned to their natural size (MARS turns this off with .align 0)
 AUTO_ALIGN_DIRECTIVES = {'.half': 2, '.word': 4, '.float': 4, '.double': 8}
+# Bytes per value of the directives that take a list of values
+DATA_VALUE_SIZE = {'.byte': 1, '.half': 2, '.word': 4, '.float': 4, '.double': 8}
+_REPEAT_RE = re.compile(r'^(.*\S)\s*:\s*(0[xX][0-9a-fA-F]+|\d+)$')
+
+
+def _repeated(arg):
+    """A data value written 'value:count', as in '.word 0:100', is (value, count); any other is (arg, 1)."""
+    m = _REPEAT_RE.match(arg.strip())
+    return (m.group(1), int(m.group(2), 0)) if m else (arg, 1)
 
 logger = logging.getLogger(__name__)
 # Basic configuration if running standalone for debugging
@@ -137,6 +146,37 @@ class MipsAssembler:
                  self._add_error(line_num, f"Immediate '{imm_str}' out of range for {bits}-bit unsigned value ({min_val} to {max_val})", instruction_text)
                  return None
             return val # Already positive and within range
+
+    def _encode_data_value(self, directive, val_str, line_num, original_text):
+        """The little-endian bytes of one .byte/.half/.word/.float/.double value, or None after
+        adding an error. A .word may name a label, whose address it stores. .byte and .half take
+        a signed or an unsigned value of their width, as MARS stores both."""
+        size = DATA_VALUE_SIZE[directive]
+        if directive in (".float", ".double"):
+            try:
+                return struct.pack('<f' if directive == ".float" else '<d', float(val_str))
+            except ValueError:
+                self._add_error(line_num, f"Invalid value for {directive}: '{val_str}'", original_text)
+            except OverflowError:
+                self._add_error(line_num, f"Value '{val_str}' out of range for {directive}", original_text)
+            return None
+        try:
+            val = parse_int(val_str)
+        except ValueError:
+            if directive != ".word":
+                self._add_error(line_num, f"Invalid value for {directive}: '{val_str}'", original_text)
+                return None
+            found = address_value(val_str.strip(), self.symbol_table)
+            if isinstance(found, str):
+                self._add_error(line_num, found if found.startswith("Undefined label")
+                                else f"Invalid value for .word: '{val_str}'", original_text)
+                return None
+            val = found[0]
+        bits = 8 * size
+        if not -(1 << (bits - 1)) <= val < (1 << bits):
+            self._add_error(line_num, f"Value '{val_str}' out of range for {directive}", original_text)
+            return None
+        return (val & ((1 << bits) - 1)).to_bytes(size, byteorder='little')
 
     def _parse_string_list(self, args_str, directive, line_num, original_line):
         """Operands of .ascii/.asciiz: one or more double-quoted strings separated by commas
@@ -310,16 +350,8 @@ class MipsAssembler:
                       self.parsed_lines.append(parsed) # Store parsed line anyway
                       continue
 
-                 elif directive == ".word":
-                     increment = len(args) * 4
-                 elif directive == ".byte":
-                     increment = len(args) * 1
-                 elif directive == ".half":
-                     increment = len(args) * 2
-                 elif directive == ".float":
-                     increment = len(args) * 4
-                 elif directive == ".double":
-                     increment = len(args) * 8
+                 elif directive in DATA_VALUE_SIZE:
+                     increment = DATA_VALUE_SIZE[directive] * sum(_repeated(a)[1] for a in args)
                  elif directive == ".space":
                      if len(args) == 1:
                          try: increment = int(args[0])
@@ -469,45 +501,11 @@ class MipsAssembler:
                       continue # Skip processing this directive
 
                  # Append data based on directive type
-                 if directive == ".word":
-                    for val_str in args:
-                        try:
-                            val = parse_int(val_str)
-                            # --- FIX ---
-                            # Check if the value fits in 32 bits unsigned
-                            if not (0 <= val <= 0xFFFFFFFF):
-                                # If negative, check signed 32-bit range
-                                if not (-(1 << 31) <= val < (1 << 31)):
-                                    raise OverflowError("Value out of 32-bit range")
-                            # Convert to bytes - treat as unsigned for storage range check,
-                            # but the byte pattern will be interpreted correctly later.
-                            self.data_segment.extend((val & 0xFFFFFFFF).to_bytes(4, byteorder='little', signed=False))
-                            # --- END FIX ---
-                        except ValueError: self._add_error(line_num, f"Invalid value for .word: '{val_str}'", original_text)
-                        except OverflowError: self._add_error(line_num, f"Value '{val_str}' out of 32-bit range for .word", original_text)
-                 elif directive == ".byte":
-                      for val_str in args:
-                         try:
-                             val = parse_int(val_str)
-                             # MIPS bytes are often treated signed range (-128 to 127)
-                             self.data_segment.extend(val.to_bytes(1, byteorder='little', signed=True))
-                         except ValueError: self._add_error(line_num, f"Invalid value for .byte: '{val_str}'", original_text)
-                         except OverflowError: self._add_error(line_num, f"Value '{val_str}' out of range for .byte", original_text)
-                 elif directive == ".half":
-                      for val_str in args:
-                         try:
-                             val = parse_int(val_str)
-                             self.data_segment.extend(val.to_bytes(2, byteorder='little', signed=True))
-                         except ValueError: self._add_error(line_num, f"Invalid value for .half: '{val_str}'", original_text)
-                         except OverflowError: self._add_error(line_num, f"Value '{val_str}' out of range for .half", original_text)
-
-                 elif directive in (".float", ".double"):
-                      fmt = '<f' if directive == ".float" else '<d'
-                      for val_str in args:
-                         try:
-                             self.data_segment.extend(struct.pack(fmt, float(val_str)))
-                         except ValueError: self._add_error(line_num, f"Invalid value for {directive}: '{val_str}'", original_text)
-                         except OverflowError: self._add_error(line_num, f"Value '{val_str}' out of range for {directive}", original_text)
+                 if directive in DATA_VALUE_SIZE:
+                     for val_str, count in map(_repeated, args):
+                         encoded = self._encode_data_value(directive, val_str, line_num, original_text)
+                         if encoded is not None:
+                             self.data_segment.extend(encoded * count)
 
                  elif directive in (".asciiz", ".ascii"):
                      for text in args:
