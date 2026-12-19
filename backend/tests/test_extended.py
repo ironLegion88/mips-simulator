@@ -1284,3 +1284,40 @@ def test_read_string_stores_like_mars(length, line, stored):
     assert state["state"] == "finished", state["error"]
     assert bytes(sim.memory.get(DATA_START + i, 0) for i in range(12)) == stored + b"\xff" * (12 - len(stored))
     assert state["output"].endswith(line + "\n")      # the console echo ends the line
+
+
+def test_constant_operands_set_and_rotate_compute_what_mars_does():
+    # Expected values are what MARS 4.5 prints for the same program
+    state = build("""
+        li   $t2, -7
+        li   $t3, 0x12345678
+        add  $s0, $t2, 1
+        addu $s1, $t2, -1
+        sub  $s2, $t2, 100000
+        subu $s3, $t2, 40000
+        mul  $s4, $t2, 4
+        mul  $s5, $t2, 100000
+        mulu $s6, $t2, 3
+        andi $s7, $t3, 0xFFFF0000
+        move $t4, $t3
+        ori  $t4, 0xFF
+        xori $t5, $t3, -1
+        addi $t6, $t2, 40000
+        subi $t7, $t2, 3
+        seq  $t8, $t2, -7
+        sne  $t9, $t2, -7
+        sge  $a1, $t2, -8
+        sgeu $a2, $t2, 5
+        sgt  $a3, $t2, $t3
+        sgtu $v1, $t2, $t3
+        sle  $k0, $t2, -7
+        sleu $k1, $t3, 0x12345678
+        rol  $gp, $t3, 4
+        li   $t0, 8
+        ror  $fp, $t3, $t0
+    """).run()
+    assert state["state"] == "finished", state["error"]
+    regs = [16, 17, 18, 19, 20, 21, 22, 23, 12, 13, 14, 15, 24, 25, 5, 6, 7, 3, 26, 27, 28, 30]
+    got = [state["registers"][r] - (1 << 32) if state["registers"][r] & 0x80000000 else state["registers"][r] for r in regs]
+    assert got == [-6, -8, -100007, -40007, -28, -700000, -21, 305397760, 305420031, -305419897, 39993, -10,
+                   1, 0, 1, 1, 0, 1, 1, 1, 591751041, 2014458966]

@@ -262,6 +262,11 @@ def _load_at(value):
     return [_ins("lui", "$at", str(value >> 16)), _ins("ori", "$at", "$at", str(value & 0xFFFF))]
 
 
+def _load_at_any(value):
+    """$at <- a constant: addi for a signed 16-bit value, otherwise lui then ori, as MARS loads one."""
+    return [_ins("addi", "$at", "$zero", str(value))] if _fits16(value) else _load_at(value)
+
+
 def _bne_at(label): return _ins("bne", "$at", "$zero", label)
 def _beq_at(label): return _ins("beq", "$at", "$zero", label)
 
@@ -352,8 +357,95 @@ def _make_divide(base, result):
         value = _imm32(rt)
         if value is None:
             return None
-        load = [_ins("addi", "$at", "$zero", str(value))] if _fits16(value) else _load_at(value)
-        return load + [_ins(base, rs, "$at"), _ins(result, rd)]
+        return _load_at_any(value) + [_ins(base, rs, "$at"), _ins(result, rd)]
+    return handler
+
+
+def _logic_constant(immediate_form, register_form):
+    """andi/ori/xori (and and/or/xor) with a constant: the I-type form for 0 to 65535, otherwise through $at."""
+    return lambda d, s, v: ([_ins(immediate_form, d, s, str(v))] if 0 <= v <= 0xFFFF
+                            else _load_at(v) + [_ins(register_form, d, s, "$at")])
+
+
+# How an arithmetic or logic instruction with a constant last operand expands, as in MARS.
+# addu, subu and subiu always load the constant with lui and ori, even a small one.
+_ALU_CONSTANT = {
+    "add": lambda d, s, v: [_ins("addi", d, s, str(v))] if _fits16(v) else _load_at(v) + [_ins("add", d, s, "$at")],
+    "addiu": lambda d, s, v: [_ins("addiu", d, s, str(v))] if _fits16(v) else _load_at(v) + [_ins("addu", d, s, "$at")],
+    "addu": lambda d, s, v: _load_at(v) + [_ins("addu", d, s, "$at")],
+    "sub": lambda d, s, v: _load_at_any(v) + [_ins("sub", d, s, "$at")],
+    "subu": lambda d, s, v: _load_at(v) + [_ins("subu", d, s, "$at")],
+    "mul": lambda d, s, v: _load_at_any(v) + [_ins("mul", d, s, "$at")],
+    "mulu": lambda d, s, v: _load_at_any(v) + [_ins("multu", s, "$at"), _ins("mflo", d)],
+    "andi": _logic_constant("andi", "and"), "ori": _logic_constant("ori", "or"), "xori": _logic_constant("xori", "xor"),
+}
+_ALU_CONSTANT.update(addi=_ALU_CONSTANT["add"], subi=_ALU_CONSTANT["sub"], subiu=_ALU_CONSTANT["subu"],
+                     **{"and": _ALU_CONSTANT["andi"], "or": _ALU_CONSTANT["ori"], "xor": _ALU_CONSTANT["xori"]})
+# These also take 'rd, constant', meaning 'rd, rd, constant'
+_ALU_TWO_OPERAND = {"and", "or", "xor", "andi", "ori", "xori"}
+_BASE_ALU = {"add", "addu", "sub", "subu", "and", "or", "xor", "mul", "addi", "addiu", "andi", "ori", "xori"}
+
+
+def _make_alu(name):
+    """name rd, rs, rt|constant. A form with a register, or that fits the instruction's own field,
+    is the base instruction; the base instruction also reports any operand error."""
+    def handler(parsed_line, symbol_table, current_address):
+        ops = list(parsed_line["operands"])
+        if len(ops) == 2 and name in _ALU_TWO_OPERAND and not _is_register(ops[1]):
+            ops = [ops[0], ops[0], ops[1]]
+        if len(ops) == 3 and not _is_register(ops[2]):
+            value = _imm32(ops[2])
+            if value is not None:
+                return _ALU_CONSTANT[name](ops[0], ops[1], value)
+        if name == "mulu":
+            return [_ins("multu", ops[1], ops[2]), _ins("mflo", ops[0])] if len(ops) == 3 else None
+        return [_ins(name, *parsed_line["operands"])] if name in _BASE_ALU else None
+    return handler
+
+
+# Set-on-condition: rd <- 1 if the comparison holds, else 0. A constant is loaded into $at first.
+_SET_FORMS = {
+    "seq": lambda d, s, t: [_ins("subu", d, s, t), _ins("ori", "$at", "$zero", "1"), _ins("sltu", d, d, "$at")],
+    "sne": lambda d, s, t: [_ins("subu", d, s, t), _ins("sltu", d, "$zero", d)],
+    "sge": lambda d, s, t: [_ins("slt", d, s, t), _ins("ori", "$at", "$zero", "1"), _ins("subu", d, "$at", d)],
+    "sgeu": lambda d, s, t: [_ins("sltu", d, s, t), _ins("ori", "$at", "$zero", "1"), _ins("subu", d, "$at", d)],
+    "sgt": lambda d, s, t: [_ins("slt", d, t, s)],
+    "sgtu": lambda d, s, t: [_ins("sltu", d, t, s)],
+    "sle": lambda d, s, t: [_ins("slt", d, t, s), _ins("ori", "$at", "$zero", "1"), _ins("subu", d, "$at", d)],
+    "sleu": lambda d, s, t: [_ins("sltu", d, t, s), _ins("ori", "$at", "$zero", "1"), _ins("subu", d, "$at", d)],
+}
+
+
+def _make_set(name):
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        if len(ops) != 3:
+            return None
+        if _is_register(ops[2]):
+            return _SET_FORMS[name](*ops)
+        value = _imm32(ops[2])
+        return None if value is None else _load_at_any(value) + _SET_FORMS[name](ops[0], ops[1], "$at")
+    return handler
+
+
+def _make_rotate(name):
+    """rol/ror rd, rs, rt|n: the two shifts of rs, ORed together, as MARS expands them."""
+    toward, away = ("sll", "srl") if name == "rol" else ("srl", "sll")
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        if len(ops) != 3:
+            return None
+        d, s, t = ops
+        if _is_register(t):
+            return [_ins("subu", "$at", "$zero", t), _ins(away + "v", "$at", s, "$at"),
+                    _ins(toward + "v", d, s, t), _ins("or", d, d, "$at")]
+        try:
+            n = parse_int(t)
+        except ValueError:
+            return None
+        if not 0 <= n <= 31:
+            return None
+        return [_ins(away, "$at", s, str((32 - n) & 31)), _ins(toward, d, s, str(n)), _ins("or", d, d, "$at")]
     return handler
 
 
@@ -364,6 +456,9 @@ PSEUDO_INSTRUCTIONS = {
     "b": "_expand_b", "beqz": "_expand_beqz", "bnez": "_expand_bnez",
     "neg": "_expand_neg", "negu": "_expand_negu", "not": "_expand_not", "abs": "_expand_abs",
     "div": "_expand_div", "divu": "_expand_divu", "rem": "_expand_rem", "remu": "_expand_remu",
+    **{name: f"_expand_{name}" for name in _ALU_CONSTANT},
+    **{name: f"_expand_{name}" for name in _SET_FORMS},
+    "rol": "_expand_rol", "ror": "_expand_ror",
 }
 
 # Map handler keys to actual functions (defined above or within MipsAssembler)
@@ -381,6 +476,9 @@ PSEUDO_HANDLERS = {
                                              _ins("subu", d, d, "$at")]),
     "_expand_div": _make_divide("div", "mflo"), "_expand_divu": _make_divide("divu", "mflo"),
     "_expand_rem": _make_divide("div", "mfhi"), "_expand_remu": _make_divide("divu", "mfhi"),
+    **{f"_expand_{name}": _make_alu(name) for name in _ALU_CONSTANT},
+    **{f"_expand_{name}": _make_set(name) for name in _SET_FORMS},
+    "_expand_rol": _make_rotate("rol"), "_expand_ror": _make_rotate("ror"),
 }
 
 # --- Directives Set ---
