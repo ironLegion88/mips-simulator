@@ -236,17 +236,22 @@ def test_assemble_data_directives(assembler):
     assert not result["errors"], f"Expected no errors, got: {result['errors']}"
     assert not result["machine_code"] # No instructions generated
 
-    # Expected data segment content (little-endian):
-    # valB: byte 10=0a, byte -2=fe, byte 0xa=0a
-    # valH: half 0x100=00 01, half -1=ff ff
-    # valA: asciiz "Hi!" = 48 69 21 00
-    # valS: ascii "OK" = 4f 4b
-    # align 2: current offset = 3+4+2 = 9 bytes. Need 3 bytes padding (9 -> c) = 00 00 00
-    # valW: word 0xdeadbeef = ef be ad de
-    # bigS: space 5 = 00 00 00 00 00
-    # cont: word 0x12345678 = 78 56 34 12
-    expected_data_hex = "0afe0a0001ffff486921004f4b000000efbeadde000000000078563412"
+    # Expected data segment content (little-endian), with .half and .word aligned as in MARS:
+    # valB: byte 10=0a, byte -2=fe, byte 0xa=0a (offsets 0-2)
+    # valH: aligned to 2 -> 1 byte of padding, then half 0x100=00 01, half -1=ff ff (offsets 4-7)
+    # valA: asciiz "Hi!" = 48 69 21 00 (offsets 8-11)
+    # valS: ascii "OK" = 4f 4b (offsets 12-13)
+    # align 2: 2 bytes of padding (14 -> 16)
+    # valW: word 0xdeadbeef = ef be ad de (offsets 16-19)
+    # bigS: space 5 = 00 00 00 00 00 (offsets 20-24)
+    # cont: aligned to 4 -> 3 bytes of padding, then word 0x12345678 = 78 56 34 12 (offsets 28-31)
+    expected_data_hex = (
+        "0afe0a" + "00" + "0001ffff" + "48692100" + "4f4b" + "0000"
+        + "efbeadde" + "0000000000" + "000000" + "78563412"
+    )
     assert result["data_segment"] == expected_data_hex
+    assert assembler.symbol_table["valH"] == 0x10010004
+    assert assembler.symbol_table["cont"] == 0x1001001C
 
 
 # --- Error Condition Tests ---
@@ -358,3 +363,66 @@ b: .word 2
     assert assembler.symbol_table["a"] == 0x10010000
     assert assembler.symbol_table["b"] == 0x10010004
     assert result["data_segment"] == "0100000002000000"
+
+
+# --- Data alignment ---
+
+def test_word_after_string_is_aligned_to_4(assembler):
+    code = """.data
+s: .asciiz "hi"
+n: .word 5
+"""
+    result = assembler.assemble(code)
+    assert not result["errors"], f"Expected no errors, got: {result['errors']}"
+    assert assembler.symbol_table["n"] == 0x10010004
+    # "hi\0", one byte of padding, then the word
+    assert result["data_segment"] == "68690000" + "05000000"
+
+
+def test_half_after_byte_is_aligned_to_2(assembler):
+    code = """.data
+b: .byte 1
+h: .half 0x0302
+"""
+    result = assembler.assemble(code)
+    assert not result["errors"], f"Expected no errors, got: {result['errors']}"
+    assert assembler.symbol_table["h"] == 0x10010002
+    assert result["data_segment"] == "01000203"
+
+
+def test_labels_at_the_unaligned_address_move_with_the_alignment(assembler):
+    code = """.data
+s:  .asciiz "ab"
+w:
+    .word 7
+t:  .byte 1
+al: .align 3
+d:  .word 9
+"""
+    result = assembler.assemble(code)
+    assert not result["errors"], f"Expected no errors, got: {result['errors']}"
+    symbols = assembler.symbol_table
+    assert symbols["s"] == 0x10010000
+    assert symbols["w"] == 0x10010004     # label on its own line moves to the aligned .word
+    assert symbols["t"] == 0x10010008
+    assert symbols["al"] == 0x10010010    # label on .align moves to the aligned address
+    assert symbols["d"] == 0x10010010
+    assert result["data_segment"] == (
+        "61620000" + "07000000" + "01" + "00" * 7 + "09000000"
+    )
+
+
+def test_align_0_turns_off_automatic_alignment_until_next_data(assembler):
+    code = """.data
+.align 0
+b: .byte 1
+w: .word 2
+.data
+c: .byte 3
+v: .word 4
+"""
+    result = assembler.assemble(code)
+    assert not result["errors"], f"Expected no errors, got: {result['errors']}"
+    assert assembler.symbol_table["w"] == 0x10010001
+    assert assembler.symbol_table["c"] == 0x10010005
+    assert assembler.symbol_table["v"] == 0x10010008
