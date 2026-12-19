@@ -1,4 +1,6 @@
-UI and UX of a web application based MIPS32 Assembler/Dissassembler cum Simulator. I am thinking of something like this, but I want an excellent UI with an intuitive and seamless user experience.
+# Informal UI and UX requirements
+
+The UI and UX of the web-based MIPS32 assembler, disassembler and simulator. The aim is an excellent UI with an intuitive and seamless user experience.
 
 This is a frontend for an interactive web-based MIPS32 ISA Simulator and Visualizer. The frontend should have the following interactive visualization components:
 
@@ -22,5 +24,5 @@ The frontend should have the following viewing modes:
 
 - Main view: The main simulator view. It should have a code editor, the I/O console, the memory stack, all the registers (both FP and non-FP), a high level visualization with all the hardware blocks (memory, ALU, PC, FP, etc.) showing the flow of program and data throughout the execution. 
 - The converter view: It should have a code editor, and the output block with the option to select the output format (HEX, Binary, etc.), with the screen split between the two blocks.
-- Detailed Hardware View: An in-depth view detailing and tracing every step of data-flow, and control-flow of the program through all the different hardware blocks and through the different components of block. This should have the entire MIPS32 processor architecture broken down into pieces showcasing the program running througout.
+- Detailed Hardware View: An in-depth view detailing and tracing every step of data-flow, and control-flow of the program through all the different hardware blocks and through the different components of block. This should have the entire MIPS32 processor architecture broken down into pieces showcasing the program running throughout.
 - Memory View: This should have the same level of detailed views, but focusing on the memory.
