@@ -18,12 +18,32 @@ MEMORY_OPS = {'lw', 'sw', 'lb', 'sb', 'lh', 'sh', 'lbu', 'lhu', 'lwl', 'lwr', 's
               'lwc1', 'swc1', 'ldc1', 'sdc1'}
 # FP load/store pseudo-ops: accept either 'offset($base)' or a label
 FP_MEM_PSEUDO_OPS = {'l.s', 's.s', 'l.d', 's.d'}
-# Data directives that are automatically aligned to their natural size
-AUTO_ALIGN_DIRECTIVES = {'.float': 4, '.double': 8}
+# Data directives that are automatically aligned to their natural size (MARS turns this off with .align 0)
+AUTO_ALIGN_DIRECTIVES = {'.half': 2, '.word': 4, '.float': 4, '.double': 8}
 
 logger = logging.getLogger(__name__)
 # Basic configuration if running standalone for debugging
 # logging.basicConfig(level=logging.DEBUG)
+
+
+def _strip_comment(line):
+    """Returns line without its '#' comment. A '#' inside a double-quoted string or a
+    single-quoted character is text, and a backslash inside quotes escapes the next character."""
+    quote = None
+    escaped = False
+    for i, ch in enumerate(line):
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == '\\':
+                escaped = True
+            elif ch == quote:
+                quote = None
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch == '#':
+            return line[:i]
+    return line
 
 class MipsAssembler:
     def __init__(self):
@@ -36,7 +56,39 @@ class MipsAssembler:
         self.machine_code = [] # Stores generated integer machine code words
         self.errors = []
         self.in_data_segment = False
+        # Address counter of each section; the current section's counter lives in current_address
+        self.section_address = {"text": self.base_text_address, "data": self.base_data_address}
         self.address_to_line_map = {} # Map address -> original source line number
+
+    def _start_pass(self):
+        """Every pass starts in .text with both section counters at their base addresses."""
+        self.section_address = {"text": self.base_text_address, "data": self.base_data_address}
+        self.current_address = self.base_text_address
+        self.in_data_segment = False
+        self.auto_align = True
+
+    def _align_data(self, boundary):
+        """Advances the data address to a multiple of boundary. Labels at the unaligned address
+        move with it, so a label on (or just before) an aligned directive names the data rather
+        than the padding, as in MARS."""
+        misalign = self.current_address % boundary
+        if not misalign:
+            return
+        aligned = self.current_address + boundary - misalign
+        for label, address in self.symbol_table.items():
+            if address == self.current_address:
+                self.symbol_table[label] = aligned
+        self.current_address = aligned
+
+    def _enter_section(self, data):
+        """Makes .data (data=True) or .text the current section. Each section keeps its own
+        address counter, so returning to a section continues where it left off, as in MARS."""
+        if data == self.in_data_segment:
+            return
+        leaving, entering = ("data", "text") if self.in_data_segment else ("text", "data")
+        self.section_address[leaving] = self.current_address
+        self.current_address = self.section_address[entering]
+        self.in_data_segment = data
 
     def _add_error(self, line_num, message, instruction_text=""):
         """Adds an error, preventing duplicates for the same line/message."""
@@ -104,10 +156,43 @@ class MipsAssembler:
              self._add_error(line_num, f"Invalid memory operand format: '{operand_str}'. Expected 'offset($reg)' or '($reg)'.", instruction_text)
              return None, None
 
+    def _parse_string_list(self, args_str, directive, line_num, original_line):
+        """Operands of .ascii/.asciiz: one or more double-quoted strings separated by commas
+        (MARS also accepts spaces). Returns the unescaped strings; on a malformed operand, adds
+        an error and returns the strings read before it."""
+        strings = []
+        pos, n = 0, len(args_str)
+        while pos < n:
+            ch = args_str[pos]
+            if ch.isspace() or ch == ',':
+                pos += 1
+                continue
+            if ch != '"':
+                token = re.match(r'[^\s,]+', args_str[pos:]).group(0)
+                self._add_error(line_num, f"{directive} expects double-quoted strings separated by commas, got {token}", original_line)
+                return strings
+            end = pos + 1
+            while end < n and args_str[end] != '"':
+                end += 2 if args_str[end] == '\\' else 1 # \" does not end the string
+            if end >= n:
+                self._add_error(line_num, f"Unterminated string for {directive}: {args_str[pos:]}", original_line)
+                return strings
+            raw_string = args_str[pos + 1:end]
+            try:
+                # 'unicode_escape' handles \n, \t, \\, \" and the other C-style escapes
+                strings.append(codecs.decode(raw_string, 'unicode_escape'))
+            except Exception as e:
+                self._add_error(line_num, f"Error decoding string literal for {directive}: {e}", original_line)
+                strings.append(raw_string) # Fallback to raw string on error
+            pos = end + 1
+        if not strings:
+            self._add_error(line_num, f"{directive} expects at least one double-quoted string", original_line)
+        return strings
+
     def _parse_line(self, line, line_num):
         """ Parses a raw line into its components (label, directive, instruction, operands). """
         original_line = line
-        line = line.split('#')[0].strip()
+        line = _strip_comment(line).strip()
         if not line:
             return None # Skip empty/comment lines
 
@@ -127,28 +212,9 @@ class MipsAssembler:
             directive = parts[0].lower()
             args_str = parts[1] if len(parts) > 1 else ""
             args = []
-            # Special handling for string arguments with escape sequence processing
+            # String directives take a list of quoted strings, with escape sequences
             if directive in ['.asciiz', '.ascii']:
-                 # Match string within double quotes
-                 match_str = re.match(r'"(.*)"', args_str) # Basic quoted string
-                 if match_str:
-                     raw_string = match_str.group(1)
-                     # --- FIX: Unescape C-style escapes ---
-                     try:
-                         # Use 'unicode_escape' for common escapes like \n, \t, \\, \"
-                         # Note: This might interpret octal/hex escapes too if present.
-                         # For strict ASCII + \n/\t, manual replacement might be safer,
-                         # but unicode_escape is convenient.
-                         unescaped_string = codecs.decode(raw_string, 'unicode_escape')
-                         args = [unescaped_string]
-                     except Exception as e:
-                          # Handle potential decoding errors if string format is bad
-                          self._add_error(line_num, f"Error decoding string literal for {directive}: {e}", original_line)
-                          args = [raw_string] # Fallback to raw string on error
-                     # --- END FIX ---
-                 else:
-                     # String didn't match the expected "..." format
-                     self._add_error(line_num, f"Invalid string format for {directive}: Expected \"...\", got {args_str}", original_line)
+                 args = self._parse_string_list(args_str, directive, line_num, original_line)
             elif args_str: # For other directives like .word, .byte, .space, .globl
                 args = [a.strip() for a in args_str.split(',')]
                 args = [a for a in args if a] # Remove empty strings
@@ -222,9 +288,7 @@ class MipsAssembler:
         self.symbol_table = {}
         self.parsed_lines = []
         self.errors = []
-        self.current_address = self.base_text_address # Start in .text
-        self.in_data_segment = False
-        current_segment_base = self.base_text_address
+        self._start_pass()
 
         logger.debug("--- Starting First Pass ---")
         for line_obj in lines_data:
@@ -235,13 +299,10 @@ class MipsAssembler:
             
             parsed['filename'] = line_obj['filename']
 
-            # .float/.double are aligned to their natural size; the label points at the aligned address
-            if (parsed["type"] == "directive" and self.in_data_segment
+            # .half/.word/.float/.double are aligned to their natural size; labels move with them
+            if (parsed["type"] == "directive" and self.in_data_segment and self.auto_align
                     and parsed["directive"] in AUTO_ALIGN_DIRECTIVES):
-                alignment = AUTO_ALIGN_DIRECTIVES[parsed["directive"]]
-                misalign = self.current_address % alignment
-                if misalign:
-                    self.current_address += alignment - misalign
+                self._align_data(AUTO_ALIGN_DIRECTIVES[parsed["directive"]])
 
             # Assign current address *before* potentially modifying it for the current item
             parsed["address"] = self.current_address
@@ -256,30 +317,15 @@ class MipsAssembler:
                     self.symbol_table[label] = self.current_address
                     logger.debug(f"Pass 1: Label '{label}' defined at address 0x{self.current_address:08x}")
 
-            # Handle segment switching first
-            if parsed["type"] == "directive":
-                directive = parsed["directive"]
-                if directive == ".data":
-                    if not self.in_data_segment:
-                        self.in_data_segment = True
-                        # Align data segment start? Often defaults to 0x10010000
-                        self.current_address = self.base_data_address
-                        current_segment_base = self.base_data_address
-                        logger.debug(f"Pass 1: Switched to .data segment at 0x{self.current_address:08x}")
-                    # Store the parsed line even if it's just the directive
-                    self.parsed_lines.append(parsed)
-                    continue # Directive itself takes no space
-
-                elif directive == ".text":
-                     if self.in_data_segment:
-                        self.in_data_segment = False
-                        # Align text segment start? Often defaults to 0x00400000
-                        self.current_address = self.base_text_address
-                        current_segment_base = self.base_text_address
-                        logger.debug(f"Pass 1: Switched to .text segment at 0x{self.current_address:08x}")
-                     # Store the parsed line even if it's just the directive
-                     self.parsed_lines.append(parsed)
-                     continue # Directive itself takes no space
+            # Handle section switching first
+            if parsed["type"] == "directive" and parsed["directive"] in (".data", ".text"):
+                self._enter_section(parsed["directive"] == ".data")
+                if parsed["directive"] == ".data":
+                    self.auto_align = True # Every .data undoes an earlier .align 0, as in MARS
+                logger.debug(f"Pass 1: In {parsed['directive']} at 0x{self.current_address:08x}")
+                # Store the parsed line even if it's just the directive
+                self.parsed_lines.append(parsed)
+                continue # Directive itself takes no space
 
             # Handle directives that allocate space/data OR declare symbols
             if parsed["type"] == "directive":
@@ -319,20 +365,21 @@ class MipsAssembler:
                          try: increment = int(args[0])
                          except ValueError: self._add_error(line_num, f"Invalid size for .space: {args[0]}", original_text)
                      else: self._add_error(line_num, ".space expects one argument (size in bytes)", original_text)
-                 elif directive == ".asciiz":
-                     if len(args) == 1: increment = len(args[0].encode('ascii', 'ignore')) + 1 # String length + null terminator
-                     else: self._add_error(line_num, ".asciiz expects one string argument", original_text)
-                 elif directive == ".ascii": # Not null-terminated
-                     if len(args) == 1: increment = len(args[0].encode('ascii', 'ignore'))
-                     else: self._add_error(line_num, ".ascii expects one string argument", original_text)
+                 elif directive in (".asciiz", ".ascii"):
+                     # .asciiz ends each string in the list with its own NUL, as in MARS;
+                     # malformed operands were reported by _parse_string_list
+                     terminator = 1 if directive == ".asciiz" else 0
+                     increment = sum(len(s.encode('ascii', 'ignore')) + terminator for s in args)
                  elif directive == ".align":
                      if len(args) == 1:
                          try:
                              n = int(args[0])
                              if n < 0 or (1 << n) > 16384: raise ValueError("Alignment must be power of 2 (0-14)")
-                             alignment = 1 << n
-                             offset = self.current_address % alignment
-                             if offset != 0: increment = alignment - offset
+                             if n == 0:
+                                 # .align 0 turns off automatic alignment until the next .data, as in MARS
+                                 self.auto_align = False
+                             else:
+                                 self._align_data(1 << n)
                          except ValueError: self._add_error(line_num, f"Invalid alignment value for .align: {args[0]} (must be 0-14)", original_text)
                      else: self._add_error(line_num, ".align expects one argument (power of 2 exponent)", original_text)
                  elif directive not in DIRECTIVES:
@@ -369,8 +416,7 @@ class MipsAssembler:
         final_instructions = [] # List to hold only *base* instructions after expansion
         self.machine_code = [] # Reset machine code list (stores integers)
         self.data_segment = bytearray() # Reset data segment
-        self.current_address = self.base_text_address # Reset address for accurate calculation
-        self.in_data_segment = False
+        self._start_pass()
         self.address_to_line_map = {} # Reset map for this assembly run
 
         logger.debug("--- Starting Second Pass ---")
@@ -381,21 +427,11 @@ class MipsAssembler:
             line_num = parsed_line["line_num"]
             original_text = parsed_line["original_text"]
 
-            # Handle segment switching
-            if parsed_line["type"] == "directive":
-                directive = parsed_line["directive"]
-                if directive == ".data":
-                    if not self.in_data_segment:
-                        self.in_data_segment = True
-                        self.current_address = self.base_data_address
-                        logger.debug(f"Pass 2a: Switched to .data at 0x{self.current_address:08x}")
-                    continue # Directive itself takes no space
-                elif directive == ".text":
-                     if self.in_data_segment:
-                        self.in_data_segment = False
-                        self.current_address = self.base_text_address # Or last known text address? Use base for simplicity.
-                        logger.debug(f"Pass 2a: Switched to .text at 0x{self.current_address:08x}")
-                     continue # Directive itself takes no space
+            # Handle section switching
+            if parsed_line["type"] == "directive" and parsed_line["directive"] in (".data", ".text"):
+                self._enter_section(parsed_line["directive"] == ".data")
+                logger.debug(f"Pass 2a: In {parsed_line['directive']} at 0x{self.current_address:08x}")
+                continue # Directive itself takes no space
 
             # Process instructions (expand if pseudo) in .text segment
             if parsed_line["type"] == "instruction" and not self.in_data_segment:
@@ -510,19 +546,15 @@ class MipsAssembler:
                          except ValueError: self._add_error(line_num, f"Invalid value for {directive}: '{val_str}'", original_text)
                          except OverflowError: self._add_error(line_num, f"Value '{val_str}' out of range for {directive}", original_text)
 
-                 elif directive == ".asciiz":
-                     if args:
+                 elif directive in (".asciiz", ".ascii"):
+                     for text in args:
                          try:
-                             encoded_string = args[0].encode('ascii') # Basic ASCII encoding
-                             self.data_segment.extend(encoded_string)
-                             self.data_segment.append(0) # Null terminator
-                         except UnicodeEncodeError: self._add_error(line_num, f"Non-ASCII character in .asciiz string: {args[0]}", original_text)
-                 elif directive == ".ascii":
-                      if args:
-                         try:
-                             encoded_string = args[0].encode('ascii')
-                             self.data_segment.extend(encoded_string)
-                         except UnicodeEncodeError: self._add_error(line_num, f"Non-ASCII character in .ascii string: {args[0]}", original_text)
+                             self.data_segment.extend(text.encode('ascii'))
+                         except UnicodeEncodeError:
+                             self._add_error(line_num, f"Non-ASCII character in {directive} string: {text}", original_text)
+                             continue
+                         if directive == ".asciiz":
+                             self.data_segment.append(0) # Each string gets its own terminator
 
                  elif directive == ".space": # Already handled by address increment in Pass 1, just ensure padding
                       try:

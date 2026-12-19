@@ -4,6 +4,7 @@
 
 **Write, run and look inside MIPS32 programs: the datapath, the pipeline, memory and caches, one step at a time.**
 
+[![CI](https://github.com/ironLegion88/mips-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/ironLegion88/mips-simulator/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/flask-3.1-000000?logo=flask&logoColor=white)
@@ -141,9 +142,17 @@ docs/                     specifications, design notes and screenshots
 
 ## Testing
 
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs these checks on every pull request and on every push to `main` and `develop`:
+
 ```bash
-python -m pytest backend/tests      # from the repo root, with the venv active
-cd frontend && npx tsc --noEmit     # type-check the UI (next build skips type checks)
+# Backend, from the repo root with the venv active
+python -m pytest backend/tests
+
+# Frontend, from frontend/
+npm ci
+npx tsc --noEmit                    # type-check
+npm run lint
+npm run build                       # fails on type or lint errors too
 ```
 
 ## Roadmap

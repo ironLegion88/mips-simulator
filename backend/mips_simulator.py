@@ -37,6 +37,11 @@ HISTORY_DEPTH = 1000
 INPUT_SYSCALLS = {5: "int", 6: "float", 7: "double", 8: "string", 12: "char"}
 
 
+def _word_align(address):
+    """Rounds an address up to the next multiple of 4."""
+    return (address + 3) & ~3
+
+
 def _signed_bits(value, bits):
     """Low `bits` of value interpreted as a signed integer (for packing into memory)."""
     value &= (1 << bits) - 1
@@ -347,7 +352,8 @@ class MipsSimulator:
             current_addr = self.data_base
             for i in range(len(self.data_segment)):
                 self.memory[current_addr + i] = self.data_segment[i]
-            self.program_break = self.data_base + len(self.data_segment) # Set heap start
+            # The heap starts at the first word boundary after the data, so sbrk returns aligned addresses
+            self.program_break = _word_align(self.data_base + len(self.data_segment))
             logger.info(f"Loaded {len(self.data_segment)} bytes into data segment (0x{self.data_base:08x} - 0x{self.program_break:08x}).")
         except ValueError as e:
             self.state = "error"
@@ -940,7 +946,8 @@ class MipsSimulator:
                  amount = to_signed_32(self.registers[4])
                  logger.info(f"Syscall sbrk: Requesting {amount} bytes.")
                  allocated_address = self.program_break # Return current break
-                 self.program_break += amount # Increase break point
+                 # Round the new break up to a word boundary, as MARS does, so the next block is aligned too
+                 self.program_break = _word_align(self.program_break + amount)
                  self._set_register(2, allocated_address) # $v0 = allocated address
                  if self.program_break >= self.registers[29]: # Basic heap/stack collision check
                      self._runtime_error(f"sbrk failed: Heap collided with stack (break=0x{self.program_break:08x}, sp=0x{self.registers[29]:08x})")
@@ -1076,8 +1083,7 @@ class MipsSimulator:
         except ValueError as e: # Catch parsing errors (e.g., int("abc"))
             logger.error(f"Invalid input provided for syscall {syscall_code}: '{input_data}'. Error: {e}")
             self.error_message = f"Invalid input format for syscall {syscall_code}: {e}" # Report format error
-            if syscall_code == 5:
-                self._set_register(2, 0) # Clear $v0 on failed read_int
+            # $v0 still holds the syscall code, so the read stays pending and a retry can complete it
             self.input_needed = True # Still need input
             self.state = "input_wait" # Remain waiting
             return False # Indicate input was NOT successfully processed

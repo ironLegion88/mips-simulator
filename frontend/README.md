@@ -23,7 +23,7 @@ npm run lint
 npm run build
 ```
 
-`npm run build` skips type checking and linting (see `next.config.ts`), so run the first two commands as well.
+`npm run build` type-checks and lints as well, so it fails on anything the first two commands report. CI runs all three, after `npm ci`, on every pull request (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
 
 ## Layout
 

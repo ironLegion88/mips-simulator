@@ -158,6 +158,40 @@ def test_float_double_directives_are_aligned():
     assert [m["hex"] for m in result["machine_code"]] == ["0x3c011001", "0x34280010"]
 
 
+def test_word_after_string_can_be_loaded():
+    sim = build("""
+    .data
+    s: .asciiz "hi"
+    n: .word 5
+    .text
+    la $t0, n
+    lw $t1, 0($t0)
+    li $v0, 10
+    syscall
+    """)
+    state = sim.run(step_limit=100)
+    assert state["state"] == "finished", state["error"]
+    assert state["registers"][9] == 5
+
+
+def test_print_string_from_a_string_list_with_a_hash():
+    sim = build("""
+    .data
+    greet: .asciiz "Hi #1", "there"   # two strings, each NUL-terminated
+    .text
+    la $a0, greet
+    li $v0, 4
+    syscall
+    addiu $a0, $a0, 6
+    syscall
+    li $v0, 10
+    syscall
+    """)
+    state = sim.run(step_limit=100)
+    assert state["state"] == "finished", state["error"]
+    assert state["output"] == "Hi #1there"
+
+
 def test_read_float_and_read_double_via_input_wait_and_undo():
     sim = build("""
         li $v0, 6
@@ -191,6 +225,36 @@ def test_read_float_and_read_double_via_input_wait_and_undo():
     assert sim.provide_input("-0.125")
     regs = sim.get_state()["fpu"]["registers"]
     assert regs[0] | (regs[1] << 32) == double_to_bits64(-0.125)
+
+
+def test_read_int_stays_pending_after_rejected_input_and_retry_completes():
+    sim = build("""
+        li $v0, 5
+        syscall
+        move $t0, $v0
+    """)
+    sim.step()
+    state = sim.step()
+    assert state["state"] == "input_wait" and state["input_kind"] == "int"
+
+    assert not sim.provide_input("abc")
+    state = sim.get_state()
+    assert state["state"] == "input_wait" and state["input_kind"] == "int"
+    assert state["registers"][2] == 5             # the pending syscall code is untouched
+    assert "Invalid input format" in state["error"]
+    assert state["pc"] == TEXT_START + 4
+
+    assert sim.provide_input("42")
+    state = sim.get_state()
+    assert state["state"] == "paused" and state["error"] is None
+    assert state["registers"][2] == 42
+    assert state["pc"] == TEXT_START + 8
+    assert sim.step()["registers"][8] == 42
+
+    # Undoing back past the syscall restores $v0 to the syscall code
+    sim.step_backward()
+    state = sim.step_backward()
+    assert state["registers"][2] == 5 and state["pc"] == TEXT_START + 4
 
 
 # --------------------------------------------------------------------------- CP0, mul, link address
@@ -292,6 +356,36 @@ def test_branch_and_link_returns_to_pc_plus_4():
     assert state["pc"] == TEXT_START + 12
 
 
+def test_sbrk_returns_word_aligned_addresses():
+    sim = build("""
+    .data
+    b: .byte 1, 2, 3, 4, 5
+    .text
+    li $a0, 16
+    li $v0, 9
+    syscall
+    move $s0, $v0
+    sw $s0, 0($s0)        # a word store into the new block
+    li $a0, 3
+    li $v0, 9
+    syscall
+    move $s1, $v0
+    li $a0, 4
+    li $v0, 9
+    syscall
+    move $s2, $v0
+    li $v0, 10
+    syscall
+    """)
+    state = sim.run(step_limit=100)
+    assert state["state"] == "finished", state["error"]
+    regs = state["registers"]
+    assert regs[16] == DATA_START + 8            # the data ends at +5; the heap starts at the next word
+    assert regs[17] == DATA_START + 8 + 16
+    assert regs[18] == DATA_START + 8 + 16 + 4   # the 3-byte block was rounded up to 4
+    assert sim.program_break == DATA_START + 8 + 16 + 4 + 4
+
+
 def test_div_remainder_has_sign_of_dividend():
     sim = build("div $t0, $t1")
     sim.registers[8] = (-7) & 0xFFFFFFFF
@@ -315,6 +409,25 @@ def test_store_negative_word_and_byte():
 
 
 # --------------------------------------------------------------------------- assembler sizing
+
+def test_program_that_returns_to_text_after_data_runs_to_exit():
+    sim = build("""
+    .text
+    main: li $t0, 1
+          j done
+    .data
+    x:    .word 5
+    .text
+    done: la $t1, x
+          lw $t2, 0($t1)
+          li $v0, 10
+          syscall
+    """)
+    state = sim.run(step_limit=100)
+    assert state["state"] == "finished", state["error"]
+    assert state["registers"][8] == 1     # $t0, set before the jump
+    assert state["registers"][10] == 5    # $t2, loaded from x
+
 
 def test_labels_after_single_instruction_li_and_forward_la():
     # 'li' that fits 16 bits and 'la' of a forward label with zero low half are 1 instruction each;
@@ -811,3 +924,23 @@ def test_state_endpoint_matches_contract(client):
     check_contract(state)
     back = client.post("/api/simulate/step_backward", json={}).get_json()
     assert back["steps"] == 4 and back["history_depth"] == 4
+
+
+def test_provide_input_endpoint_accepts_a_retry_after_rejected_read_int(client):
+    load_via_api(client, """
+        li $v0, 5
+        syscall
+    """)
+    client.post("/api/simulate/step")
+    assert client.post("/api/simulate/step").get_json()["state"] == "input_wait"
+
+    resp = client.post("/api/simulate/provide_input", json={"input_data": "abc"})
+    body = resp.get_json()
+    assert body["state"] == "input_wait" and body["registers"][2] == 5
+    assert "Invalid input format" in body["error"]
+
+    resp = client.post("/api/simulate/provide_input", json={"input_data": "42"})
+    body = resp.get_json()
+    assert resp.status_code == 200
+    assert body["state"] == "paused" and body["error"] is None
+    assert body["registers"][2] == 42
