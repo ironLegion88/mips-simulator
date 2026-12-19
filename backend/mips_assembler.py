@@ -1000,7 +1000,8 @@ class MipsAssembler:
             files = payload
             
         processed_lines = preprocessor.preprocess(files)
-        preprocessor_errors = [{"line": 0, "message": err["message"], "text": ""} for err in preprocessor.errors]
+        preprocessor_errors = [{"line": err.get("line", 0), "message": err["message"], "text": err.get("text", "")}
+                               for err in preprocessor.errors]
 
         # Run Passes
         try:
