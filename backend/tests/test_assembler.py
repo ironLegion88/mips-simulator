@@ -319,3 +319,42 @@ def test_duplicate_label(assembler):
     result = assembler.assemble(code)
     assert len(result["errors"]) >= 1
     assert any("Duplicate label definition: label1" in e["message"] for e in result["errors"])
+
+# --- Sections ---
+
+def test_reentering_text_continues_its_address_counter(assembler):
+    code = """.text
+main: li $t0, 1
+      j done
+.data
+x:    .word 5
+.text
+done: li $v0, 10
+      syscall
+"""
+    result = assembler.assemble(code)
+    assert not result["errors"], f"Expected no errors, got: {result['errors']}"
+    assert assembler.symbol_table["main"] == 0x00400000
+    assert assembler.symbol_table["done"] == 0x00400008
+    assert assembler.symbol_table["x"] == 0x10010000
+    # j done -> opcode 2, target 0x00400008 >> 2
+    assert result["machine_code"][1]["hex"] == "0x08100002"
+    # Every instruction keeps its own address -> source line entry
+    assert result["address_map"] == {
+        0x00400000: 2, 0x00400004: 3, 0x00400008: 7, 0x0040000C: 8,
+    }
+
+
+def test_reentering_data_continues_its_address_counter(assembler):
+    code = """.data
+a: .word 1
+.text
+nop
+.data
+b: .word 2
+"""
+    result = assembler.assemble(code)
+    assert not result["errors"], f"Expected no errors, got: {result['errors']}"
+    assert assembler.symbol_table["a"] == 0x10010000
+    assert assembler.symbol_table["b"] == 0x10010004
+    assert result["data_segment"] == "0100000002000000"
