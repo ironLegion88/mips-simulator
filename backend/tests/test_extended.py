@@ -544,8 +544,8 @@ def test_program_that_returns_to_text_after_data_runs_to_exit():
 
 
 def test_labels_after_single_instruction_li_and_forward_la():
-    # 'li' that fits 16 bits and 'la' of a forward label with zero low half are 1 instruction each;
-    # labels after them must not be shifted.
+    # 'li' that fits 16 bits is 1 instruction and 'la' of a forward label is always 2, even with a
+    # zero low half; labels after them must not be shifted.
     assert assemble_hex("""
         li $t0, 3
     loop: addi $t0, $t0, -1
@@ -560,7 +560,7 @@ def test_labels_after_single_instruction_li_and_forward_la():
     .data
     val: .word 7
     """)
-    assert words == ["0x3c091001", "0x08100003", "0x00000000", "0x00000000"]
+    assert words == ["0x3c011001", "0x34290000", "0x08100004", "0x00000000", "0x00000000"]
 
 
 # --------------------------------------------------------------------------- timing model
@@ -569,7 +569,7 @@ LOAD_USE = """
 .data
 x: .word 5
 .text
-    la $t1, x
+    lui $t1, 0x1001
     lw $t0, 0($t1)
     add $t2, $t0, $t0
     nop
@@ -676,7 +676,7 @@ CACHE_LOOP = """
 .data
 arr: .word 1, 2, 3, 4, 5, 6, 7, 8
 .text
-    la $t1, arr
+    lui $t1, 0x1001          # arr
     li $t2, 8
     li $t3, 0
 loop:

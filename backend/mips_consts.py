@@ -172,6 +172,29 @@ def _expand_nop(parsed_line, symbol_table, current_address):
     # nop -> sll $zero, $zero, 0
     return [{"instruction": "sll", "operands": ["$zero", "$zero", "0"]}]
 
+def _signed32(value):
+    """value as MARS reads a 32-bit constant: 0x80000000 to 0xffffffff are negative.
+    None unless it fits in 32 bits."""
+    if not -(1 << 31) <= value <= 0xFFFFFFFF:
+        return None
+    return value - (1 << 32) if value > 0x7FFFFFFF else value
+
+
+def _load_constant(dst, value):
+    """li's expansion, as MARS does it: addiu for a signed 16-bit value, ori for an unsigned
+    one, otherwise lui $at then ori, always two instructions. None unless the value fits in 32 bits."""
+    value = _signed32(value)
+    if value is None:
+        return None
+    if -(1 << 15) <= value <= (1 << 15) - 1:
+        return [{"instruction": "addiu", "operands": [dst, "$zero", str(value)]}]
+    if 0 <= value <= 0xFFFF:
+        return [{"instruction": "ori", "operands": [dst, "$zero", str(value)]}]
+    value &= 0xFFFFFFFF
+    return [{"instruction": "lui", "operands": ["$at", str(value >> 16)]},
+            {"instruction": "ori", "operands": [dst, "$at", str(value & 0xFFFF)]}]
+
+
 def _expand_li(parsed_line, symbol_table, current_address):
     # li $dst, immediate
     ops = parsed_line["operands"]
@@ -180,54 +203,23 @@ def _expand_li(parsed_line, symbol_table, current_address):
     try:
         imm_val = parse_int(imm_str)
     except ValueError: return None # Error should be added by caller
+    return _load_constant(dst, imm_val)
 
-    # Check if fits in 16-bit signed immediate (for addiu)
-    if -(1 << 15) <= imm_val <= (1 << 15) - 1:
-        # addiu $dst, $zero, imm_val
-        return [{"instruction": "addiu", "operands": [dst, "$zero", str(imm_val)]}]
-    # Check if fits in 16-bit unsigned immediate (for ori) and upper bits are zero
-    elif 0 <= imm_val <= 0xFFFF:
-        # ori $dst, $zero, imm_val
-         return [{"instruction": "ori", "operands": [dst, "$zero", str(imm_val)]}]
-    # Needs lui/ori
-    else:
-        upper = (imm_val >> 16) & 0xFFFF
-        lower = imm_val & 0xFFFF
-        expanded = []
-        # lui $at, upper
-        expanded.append({"instruction": "lui", "operands": ["$at", str(upper)]})
-        # If lower is non-zero, add ori
-        if lower != 0:
-            # ori $dst, $at, lower
-            expanded.append({"instruction": "ori", "operands": [dst, "$at", str(lower)]})
-        # If lower *was* zero, the lui needs to target $dst directly
-        elif expanded: # Check if lui was added
-             expanded[0]["operands"][0] = dst # Change target of lui to $dst
-
-        return expanded
 
 def _expand_la(parsed_line, symbol_table, current_address):
-    # la $dst, label
+    # la $dst, label | label+N | constant. A label's address is always lui $at then ori, as in
+    # MARS, so the size does not depend on where the label ends up.
     ops = parsed_line["operands"]
     if len(ops) != 2: return None
-    dst, label = ops
-    if label not in symbol_table: return None # Error should be added by caller
-    addr = symbol_table[label]
-    upper = (addr >> 16) & 0xFFFF
-    lower = addr & 0xFFFF
-
-    expanded = []
-    # lui $at, upper
-    expanded.append({"instruction": "lui", "operands": ["$at", str(upper)]})
-    # If lower is non-zero, add ori
-    if lower != 0:
-        # ori $dst, $at, lower
-        expanded.append({"instruction": "ori", "operands": [dst, "$at", str(lower)]})
-    # If lower *was* zero, the lui needs to target $dst directly
-    elif expanded: # Check if lui was added
-        expanded[0]["operands"][0] = dst # Change target of lui to $dst
-
-    return expanded
+    dst, target = ops
+    try:
+        return _load_constant(dst, parse_int(target))
+    except ValueError:
+        pass
+    addr = _resolve_address_operand(target, symbol_table)
+    if addr is None: return None # Error should be added by caller
+    return [{"instruction": "lui", "operands": ["$at", str(addr >> 16)]},
+            {"instruction": "ori", "operands": [dst, "$at", str(addr & 0xFFFF)]}]
 
 # --- MARS pseudo-instructions ---
 # Each expansion below is the one MARS lists in its PseudoOps table, so programs assemble
@@ -243,12 +235,11 @@ def _is_register(op):
 
 
 def _imm32(text):
-    """An immediate operand as an int, or None unless it is an integer that fits in 32 bits."""
+    """An immediate operand as a signed int, or None unless it is an integer that fits in 32 bits."""
     try:
-        value = parse_int(text)
+        return _signed32(parse_int(text))
     except ValueError:
         return None
-    return value if -(1 << 31) <= value <= 0xFFFFFFFF else None
 
 
 def _fits16(value):
