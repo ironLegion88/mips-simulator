@@ -308,6 +308,36 @@ def test_branch_and_link_returns_to_pc_plus_4():
     assert state["pc"] == TEXT_START + 12
 
 
+def test_sbrk_returns_word_aligned_addresses():
+    sim = build("""
+    .data
+    b: .byte 1, 2, 3, 4, 5
+    .text
+    li $a0, 16
+    li $v0, 9
+    syscall
+    move $s0, $v0
+    sw $s0, 0($s0)        # a word store into the new block
+    li $a0, 3
+    li $v0, 9
+    syscall
+    move $s1, $v0
+    li $a0, 4
+    li $v0, 9
+    syscall
+    move $s2, $v0
+    li $v0, 10
+    syscall
+    """)
+    state = sim.run(step_limit=100)
+    assert state["state"] == "finished", state["error"]
+    regs = state["registers"]
+    assert regs[16] == DATA_START + 8            # the data ends at +5; the heap starts at the next word
+    assert regs[17] == DATA_START + 8 + 16
+    assert regs[18] == DATA_START + 8 + 16 + 4   # the 3-byte block was rounded up to 4
+    assert sim.program_break == DATA_START + 8 + 16 + 4 + 4
+
+
 def test_div_remainder_has_sign_of_dividend():
     sim = build("div $t0, $t1")
     sim.registers[8] = (-7) & 0xFFFFFFFF
