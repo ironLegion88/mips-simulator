@@ -206,9 +206,12 @@ class MipsSimulator:
     # --- Memory Access Methods ---
 
     def _check_address(self, address, num_bytes, is_read=True):
-        """Raises AddressError for an access not aligned to its size. Messages follow MARS."""
+        """Raises AddressError for an access MARS rejects: below the text segment (a null pointer, say)
+        or not aligned to its size. Messages follow MARS."""
         addr = address & MASK32
         store = "" if is_read else "store "
+        if addr < TEXT_START:
+            raise AddressError(addr, is_read, f"{store}address out of range 0x{addr:08x}")
         if num_bytes in (2, 4) and addr % num_bytes:
             unit = "word" if num_bytes == 4 else "halfword"
             raise AddressError(addr, is_read, f"{store}address not aligned on {unit} boundary 0x{addr:08x}")
@@ -942,6 +945,7 @@ class MipsSimulator:
                 self.persistent_output += format_double(self.fpu.registers[12] | (self.fpu.registers[13] << 32))
             elif syscall_code == 4: # print_string (address in $a0)
                  address = self.registers[4]; string_bytes = bytearray(); max_len = 1024; count = 0
+                 self._check_address(address, 1)
                  while count < max_len:
                      byte_val = self.memory[address + count];
                      if byte_val == 0: break

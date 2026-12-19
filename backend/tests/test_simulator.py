@@ -129,7 +129,7 @@ def test_memory_read_write_half(simulator):
     assert "out of range for 2 byte(s)" in simulator.error_message
 
 def test_memory_alignment_error(simulator):
-    """Tests detection of unaligned memory access for word and half-word."""
+    """Tests detection of unaligned and out-of-range memory access."""
     from backend.mips_simulator import AddressError
     import pytest
     
@@ -141,6 +141,9 @@ def test_memory_alignment_error(simulator):
     simulator.reset()
     with pytest.raises(AddressError, match="store address not aligned on halfword boundary 0x10010051"):
         simulator.write_memory(0x10010051, 200, 2) # Unaligned Write Half
+
+    with pytest.raises(AddressError, match="address out of range 0x00000000"):
+        simulator.read_memory(0, 1) # below the text segment
 
 # --- Test Arithmetic/Logical Instruction Execution ---
 
@@ -365,12 +368,13 @@ def test_step_lui_ori(simulator):
 
 def test_step_lw_sw(simulator):
     """Tests LW and SW."""
-    # sw $t0, 8($zero) -> 0xac080008
-    # lw $t1, 8($zero) -> 0x8c090008
-    sim = load_test_code(simulator, ["0xac080008", "0x8c090008"])
+    # sw $t0, 8($t2) -> 0xad480008
+    # lw $t1, 8($t2) -> 0x8d490008
+    sim = load_test_code(simulator, ["0xad480008", "0x8d490008"])
     sim.registers[8] = 999 # $t0
+    sim.registers[10] = DATA_START # $t2
     sim.step() # sw
-    assert sim.read_memory(8, 4) == 999
+    assert sim.read_memory(DATA_START + 8, 4) == 999
     assert sim.pc == TEXT_START + 4
     state = sim.step() # lw
     assert state["registers"][9] == 999 # $t1

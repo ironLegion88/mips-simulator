@@ -328,6 +328,9 @@ def test_unknown_syscall_raises_the_syscall_exception():
 
 
 @pytest.mark.parametrize("src, message, code, bad", [
+    ("lw $t0, 0($zero)", "address out of range 0x00000000", 4, 0),
+    ("li $t1, 5\nsw $t1, 4($zero)", "store address out of range 0x00000004", 5, 4),
+    ("li $a0, 0\nli $v0, 4\nsyscall", "address out of range 0x00000000", 4, 0),
     (".data\nw: .word 1, 2\n.text\nla $t0, w\nlw $t1, 1($t0)", "address not aligned on word boundary 0x10010001", 4, 0x10010001),
     (".data\nw: .word 1, 2\n.text\nla $t0, w\nsh $t1, 3($t0)", "store address not aligned on halfword boundary 0x10010003", 5, 0x10010003),
 ])
