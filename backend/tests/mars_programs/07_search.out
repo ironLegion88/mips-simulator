@@ -1,0 +1,6 @@
+key 23: linear -> 4, binary -> 5
+key 8: linear -> 2, binary -> 2
+key 50: linear -> -1, binary -> -1
+key 91: linear -> -1, binary -> 9
+key 2: linear -> -1, binary -> 0
+key 42: linear -> 0, binary -> -1
