@@ -578,6 +578,11 @@ MARS_LOAD_ENCODINGS = [
     ("li $t0, -32769", "3c01ffff 34287fff"),
     ("li $t0, 0xffffffff", "2408ffff"),
     ("li $t0, 40000", "34089c40"),
+    ("la $t1, myvar", "3c011001 34290000"),
+    ("la $t1, myvar+4", "3c011001 34290004"),
+    ("la $t1, 100", "24090064"),
+    ("la $t1, -100", "2409ff9c"),
+    ("la $t1, 0x10010008", "3c011001 34290008"),
 ]
 
 
@@ -612,7 +617,8 @@ def test_constant_wider_than_32_bits_is_an_error(assembler, source):
     assert assembler.assemble(f"{source}\nend: nop")["errors"]
 
 
-# After "myvar: .word 5" at 0x10010000, the words MARS 4.5 assembles each address form to.
+# After "myvar: .word 5" at 0x10010000 and "main:" at 0x00400000, the words MARS 4.5
+# assembles each address form to.
 MARS_ADDRESS_ENCODINGS = [
     ("lw $t0, 4($t1)", "8d280004"),
     ("lw $t0, ($t1)", "8d280000"),
@@ -647,6 +653,16 @@ MARS_ADDRESS_ENCODINGS = [
     ("lw $t0, 32767($t1)", "8d287fff"),
     ("lw $t0, 32768($t1)", "34018000 00290821 8c280000"),
     ("lw $t0, 0($t1)", "8d280000"),
+    ("la $t1, ($t2)", "21490000"),
+    ("la $t1, 100($t2)", "34010064 01414820"),
+    ("la $t1, -100($t2)", "3c01ffff 3421ff9c 01414820"),
+    ("la $t1, 0($t2)", "34010000 01414820"),
+    ("la $t1, 100000($t2)", "3c010001 342186a0 01414820"),
+    ("la $t1, myvar($t2)", "3c011001 34210000 01414820"),
+    ("la $t1, myvar+4($t2)", "3c011001 34210004 01414820"),
+    ("la $t1, 40000", "34099c40"),
+    ("la $t1, myvar", "3c011001 34290000"),
+    ("la $t1, main", "3c010040 34290000"),
 ]
 
 
@@ -662,6 +678,7 @@ def test_address_operands_assemble_to_the_same_words_as_mars(assembler, source, 
     ("sw $t0, nowhere+4($t1)", "Undefined label: 'nowhere'"),
     ("lw $t0, 4(t1)", "Invalid memory operand format: '4(t1)'"),
     ("lw $t0, 0x100000000", "does not fit in 32 bits"),
+    ("la $t0, nowhere", "Undefined label: 'nowhere'"),
     ("lw $t0", "Incorrect operand count for 'lw'. Expected 2, got 1."),
     ("l.s $f0, 4($t0), 8", "Incorrect operand count for 'l.s'. Expected 2, got 3."),
 ])

@@ -207,19 +207,29 @@ def _expand_li(parsed_line, symbol_table, current_address):
 
 
 def _expand_la(parsed_line, symbol_table, current_address):
-    # la $dst, label | label+N | constant. A label's address is always lui $at then ori, as in
-    # MARS, so the size does not depend on where the label ends up.
+    # la $dst, address: a constant, label or label+N, optionally indexed as off($reg) or ($reg).
+    # A label's address is always lui $at then ori, as in MARS, so its size does not depend on
+    # where the label ends up; an index register is added with add.
     ops = parsed_line["operands"]
     if len(ops) != 2: return None
-    dst, target = ops
-    try:
-        return _load_constant(dst, parse_int(target))
-    except ValueError:
-        pass
-    addr = _resolve_address_operand(target, symbol_table)
-    if addr is None: return None # Error should be added by caller
-    return [{"instruction": "lui", "operands": ["$at", str(addr >> 16)]},
-            {"instruction": "ori", "operands": [dst, "$at", str(addr & 0xFFFF)]}]
+    dst, operand = ops
+    term, reg = _split_address(operand)
+    if not term:                                                # la $dst, ($reg)
+        return [_ins("addi", dst, reg, "0")] if reg else None
+    found = _address_value(term, symbol_table)
+    if isinstance(found, str):
+        return found
+    value, is_label = found
+    if not reg:
+        if not is_label:
+            return _load_constant(dst, value)
+        return [_ins("lui", "$at", str(value >> 16)), _ins("ori", dst, "$at", str(value & 0xFFFF))]
+    value &= 0xFFFFFFFF
+    if not is_label and value <= 0xFFFF:
+        load = [_ins("ori", "$at", "$zero", str(value))]
+    else:
+        load = [_ins("lui", "$at", str(value >> 16)), _ins("ori", "$at", "$at", str(value & 0xFFFF))]
+    return load + [_ins("add", dst, reg, "$at")]
 
 # --- MARS pseudo-instructions ---
 # Each expansion below is the one MARS lists in its PseudoOps table, so programs assemble
