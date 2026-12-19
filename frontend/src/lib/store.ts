@@ -102,6 +102,18 @@ export const useStudio = create<Store>((set, get) => {
     try { await api.breakpoints(addrs); } catch { /* reported by the next call */ }
   };
 
+  /** Loads an assembled program. A rejected load comes back as a state with `state: 'error'`, not a thrown error. */
+  const loadProgram = async (r: AssembleResult, source: string): Promise<boolean> => {
+    const s = await api.load(r);
+    if (s.state === 'error') {
+      set({ loadedFor: null, prev: null, sim: s, changeTick: get().changeTick + 1, notice: { kind: 'error', text: s.error ?? 'The simulator could not load the program.' } });
+      return false;
+    }
+    set({ loadedFor: source, prev: null, sim: s, changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
+    await syncBreakpoints();
+    return true;
+  };
+
   return {
     fileName: 'factorial.s',
     source: EXAMPLES[0].source,
@@ -174,12 +186,7 @@ export const useStudio = create<Store>((set, get) => {
         set({ notice: { kind: 'error', text: get().problems.length ? `Fix ${get().problems.length === 1 ? 'the error' : `the ${get().problems.length} errors`} in the editor before running.` : 'The program could not be assembled.' } });
         return false;
       }
-      try {
-        const s = await api.load(r);
-        set({ loadedFor: source, prev: null, sim: s, changeTick: get().changeTick + 1, notice: null });
-        await syncBreakpoints();
-        return true;
-      } catch (e) { fail(e); return false; }
+      try { return await loadProgram(r, source); } catch (e) { fail(e); return false; }
     },
 
     step: async () => {
@@ -229,9 +236,7 @@ export const useStudio = create<Store>((set, get) => {
       try {
         const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
         if (r) {
-          const s = await api.load(r);
-          set({ loadedFor: get().source, prev: null, sim: s, changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
-          await syncBreakpoints();
+          await loadProgram(r, get().source);
         } else {
           accept(await api.reset());
         }
@@ -277,9 +282,8 @@ export const useStudio = create<Store>((set, get) => {
       const r = await get().assemble();
       if (!r) return;
       try {
-        const s = await api.load(r);
-        set({ loadedFor: ex.source, prev: null, sim: s, notice: null });
-        await syncBreakpoints();
+        if (!(await loadProgram(r, ex.source))) return;
+        const s = get().sim as SimState;
         const inputs = (p.get('input') ?? '').split(',').filter((v) => v.length);
         const steps = Math.min(5000, Math.max(0, Number(p.get('step') ?? 0) || 0));
         let cur = s;
