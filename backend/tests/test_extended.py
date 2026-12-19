@@ -1106,3 +1106,14 @@ def test_load_route_starts_at_the_entry_point(client):
     assert resp.status_code == 200 and resp.get_json()["pc"] == TEXT_START + 12
     resp = client.post("/api/simulate/load", json={"machine_code": asm["machine_code"], "data_segment": asm["data_segment"]})
     assert resp.get_json()["pc"] == TEXT_START                    # without it, the first instruction
+
+
+@pytest.mark.parametrize("imm", ["-1", "0xffff", "65535"])
+def test_sltiu_sign_extends_its_immediate_and_compares_unsigned(imm):
+    src = f"li $t1, 5\nsltiu $t0, $t1, {imm}\nsltiu $t2, $t1, 3\n"
+    assert assemble_hex(src)[1] == "0x2d28ffff"
+    assert MipsDisassembler().disassemble(["0x2d28ffff"])["assembly_code"] == "sltiu $t0, $t1, -1"
+    sim = build(src)
+    sim.run()
+    assert sim.registers[8] == 1     # 5 < 0xffffffff unsigned
+    assert sim.registers[10] == 0

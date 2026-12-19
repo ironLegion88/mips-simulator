@@ -918,9 +918,14 @@ class MipsAssembler:
                  if reg_num is None: has_error = True; break
                  vals[op_type] = reg_num
             elif op_type == "imm":
-                 # Determine if immediate should be signed based on instruction
-                 # lui, andi, ori, xori, sltiu are unsigned
-                 signed_imm = instr not in ['andi', 'ori', 'xori', 'lui', 'sltiu']
+                 # lui, andi, ori and xori zero-extend their immediate. sltiu sign-extends it like
+                 # slti (only the comparison is unsigned), and also takes the raw 16-bit pattern.
+                 signed_imm = instr not in ['andi', 'ori', 'xori', 'lui']
+                 if instr == 'sltiu':
+                     try:
+                         signed_imm = not (0x8000 <= parse_int(op_str) <= 0xFFFF)
+                     except ValueError:
+                         pass
                  imm = self._parse_immediate(op_str, line_num, original_text, bits=16, signed=signed_imm)
                  if imm is None: has_error = True; break
                  vals[op_type] = imm

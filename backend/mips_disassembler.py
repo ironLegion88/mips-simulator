@@ -157,10 +157,8 @@ class MipsDisassembler:
                  # Determine format based on mnemonic
                  if mnemonic in ["addi", "slti"]: # Signed immediate arithmetic/compare
                      return f"{mnemonic} {rt_name}, {rs_name}, {signed_imm}"
-                 elif mnemonic in ["addiu"]: # Often disassembled signed, though operation isn't trapping
+                 elif mnemonic in ["addiu", "sltiu"]: # Sign-extended immediate; sltiu only compares unsigned
                       return f"{mnemonic} {rt_name}, {rs_name}, {signed_imm}"
-                 elif mnemonic in ["sltiu"]: # Unsigned immediate compare
-                      return f"{mnemonic} {rt_name}, {rs_name}, {unsigned_imm}"
                  elif mnemonic in ["andi", "ori", "xori"]: # Logical operations with zero-extended immediate
                       # Conventionally show immediate in hex for logical ops
                       return f"{mnemonic} {rt_name}, {rs_name}, 0x{unsigned_imm:x}"
