@@ -81,13 +81,17 @@ export const useStudio = create<Store>((set, get) => {
   const accept = (s: SimState) => {
     const before = get().sim;
     const outputGrew = (s.output?.length ?? 0) > (before?.output?.length ?? 0);
+    // A paused state can carry a message too (the run's step limit); show each new one once.
+    const fresh = s.error && s.error !== before?.error ? s.error : null;
     set({
       prev: before,
       sim: s,
       changeTick: get().changeTick + 1,
       consoleUnread: get().consoleUnread || (outputGrew && get().inspector !== 'console'),
       inspector: s.state === 'input_wait' ? 'console' : get().inspector,
-      notice: s.state === 'error' && s.error ? { kind: 'error', text: s.error } : get().notice,
+      notice: s.state === 'error' && s.error ? { kind: 'error', text: s.error }
+        : s.state === 'paused' && fresh ? { kind: 'info', text: fresh }
+        : get().notice,
     });
   };
 
@@ -186,6 +190,7 @@ export const useStudio = create<Store>((set, get) => {
         const st = get().sim?.state;
         if (st === 'finished' || st === 'error') { set({ busy: false, notice: { kind: 'info', text: 'The program has ended. Reset to run it again, or step back to look around.' } }); return; }
         if (st === 'input_wait') { set({ busy: false, inspector: 'console' }); return; }
+        if (get().notice?.kind === 'info') set({ notice: null });
         accept(await api.step());
       } catch (e) { fail(e); }
       set({ busy: false });
@@ -210,7 +215,7 @@ export const useStudio = create<Store>((set, get) => {
         }
         if (get().sim?.state === 'input_wait') { set({ busy: false, inspector: 'console' }); return; }
         const s = get().sim;
-        if (s) set({ sim: { ...s, state: 'running' } });
+        if (s) set({ sim: { ...s, state: 'running', error: null }, notice: get().notice?.kind === 'info' ? null : get().notice });
         await api.run();
       } catch (e) { fail(e); }
       set({ busy: false });

@@ -18,6 +18,8 @@ export default function Console() {
   const inputRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLPreElement>(null);
   const waiting = sim?.state === 'input_wait';
+  // The backend keeps waiting after input it cannot parse and says why in `error`.
+  const rejected = waiting && !!sim?.error;
   const kind = sim?.input_kind ?? null;
   const output = sim?.output ?? '';
 
@@ -35,7 +37,7 @@ export default function Console() {
       <pre ref={logRef} aria-label="Program output" aria-live="polite"
         className="flex-1 min-h-[140px] m-0 p-3 rounded-lg border border-rule bg-sheet mono text-[13.5px] leading-6 whitespace-pre-wrap break-words overflow-auto">
         {output ? output : <span className="text-ink-3 font-sans text-[13px]">Nothing printed yet. Text from print_int, print_string, print_char and print_float appears here.</span>}
-        {sim?.state === 'finished' && <span className="block mt-2 text-ink-3 font-sans text-[12.5px]">Program finished{sim.exit_code !== null && sim.exit_code !== undefined ? ` with exit code ${sim.exit_code}` : ''}.</span>}
+        {sim?.state === 'finished' && <span className="block mt-2 text-ink-3 font-sans text-[12.5px]">{sim.termination_reason ?? `Program finished${sim.exit_code !== null && sim.exit_code !== undefined ? ` with exit code ${sim.exit_code}` : ''}.`}</span>}
         {sim?.state === 'error' && sim.error && <span className="block mt-2 text-correction font-sans text-[13px]">{sim.error}</span>}
       </pre>
       <form onSubmit={(e) => { e.preventDefault(); send(); }} className="flex items-end gap-2">
@@ -46,7 +48,9 @@ export default function Console() {
           <input ref={inputRef} value={value} onChange={(e) => setValue(e.target.value)} disabled={!waiting}
             inputMode={kind === 'int' ? 'numeric' : kind === 'float' || kind === 'double' ? 'decimal' : 'text'}
             maxLength={kind === 'char' ? 1 : undefined}
-            className={`h-10 px-3 rounded-lg border bg-sheet mono text-[14px] outline-none disabled:opacity-60 ${waiting ? 'border-control ring-2 ring-control/20' : 'border-rule-2'}`} />
+            aria-invalid={rejected ? true : undefined} aria-describedby={rejected ? 'console-input-error' : undefined}
+            className={`h-10 px-3 rounded-lg border bg-sheet mono text-[14px] outline-none disabled:opacity-60 ${rejected ? 'border-correction ring-2 ring-correction/20' : waiting ? 'border-control ring-2 ring-control/20' : 'border-rule-2'}`} />
+          {rejected && <span id="console-input-error" role="alert" className="text-[12.5px] text-correction">{sim?.error}</span>}
         </label>
         <button type="submit" disabled={!waiting} className="h-10 px-4 inline-flex items-center gap-2 rounded-lg bg-plate text-plate-ink font-semibold text-[13px] disabled:opacity-40">
           Send <CornerDownLeft size={15} />
