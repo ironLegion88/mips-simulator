@@ -5,6 +5,3 @@ frontend/.next/
 **/__pycache__/
 __pycache__/
 scratch/
-
-# Impeccable design-tool state (kept local)
-.impeccable/
