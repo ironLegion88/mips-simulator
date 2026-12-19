@@ -36,7 +36,25 @@ class MipsAssembler:
         self.machine_code = [] # Stores generated integer machine code words
         self.errors = []
         self.in_data_segment = False
+        # Address counter of each section; the current section's counter lives in current_address
+        self.section_address = {"text": self.base_text_address, "data": self.base_data_address}
         self.address_to_line_map = {} # Map address -> original source line number
+
+    def _start_pass(self):
+        """Every pass starts in .text with both section counters at their base addresses."""
+        self.section_address = {"text": self.base_text_address, "data": self.base_data_address}
+        self.current_address = self.base_text_address
+        self.in_data_segment = False
+
+    def _enter_section(self, data):
+        """Makes .data (data=True) or .text the current section. Each section keeps its own
+        address counter, so returning to a section continues where it left off, as in MARS."""
+        if data == self.in_data_segment:
+            return
+        leaving, entering = ("data", "text") if self.in_data_segment else ("text", "data")
+        self.section_address[leaving] = self.current_address
+        self.current_address = self.section_address[entering]
+        self.in_data_segment = data
 
     def _add_error(self, line_num, message, instruction_text=""):
         """Adds an error, preventing duplicates for the same line/message."""
@@ -222,9 +240,7 @@ class MipsAssembler:
         self.symbol_table = {}
         self.parsed_lines = []
         self.errors = []
-        self.current_address = self.base_text_address # Start in .text
-        self.in_data_segment = False
-        current_segment_base = self.base_text_address
+        self._start_pass()
 
         logger.debug("--- Starting First Pass ---")
         for line_obj in lines_data:
@@ -256,30 +272,13 @@ class MipsAssembler:
                     self.symbol_table[label] = self.current_address
                     logger.debug(f"Pass 1: Label '{label}' defined at address 0x{self.current_address:08x}")
 
-            # Handle segment switching first
-            if parsed["type"] == "directive":
-                directive = parsed["directive"]
-                if directive == ".data":
-                    if not self.in_data_segment:
-                        self.in_data_segment = True
-                        # Align data segment start? Often defaults to 0x10010000
-                        self.current_address = self.base_data_address
-                        current_segment_base = self.base_data_address
-                        logger.debug(f"Pass 1: Switched to .data segment at 0x{self.current_address:08x}")
-                    # Store the parsed line even if it's just the directive
-                    self.parsed_lines.append(parsed)
-                    continue # Directive itself takes no space
-
-                elif directive == ".text":
-                     if self.in_data_segment:
-                        self.in_data_segment = False
-                        # Align text segment start? Often defaults to 0x00400000
-                        self.current_address = self.base_text_address
-                        current_segment_base = self.base_text_address
-                        logger.debug(f"Pass 1: Switched to .text segment at 0x{self.current_address:08x}")
-                     # Store the parsed line even if it's just the directive
-                     self.parsed_lines.append(parsed)
-                     continue # Directive itself takes no space
+            # Handle section switching first
+            if parsed["type"] == "directive" and parsed["directive"] in (".data", ".text"):
+                self._enter_section(parsed["directive"] == ".data")
+                logger.debug(f"Pass 1: In {parsed['directive']} at 0x{self.current_address:08x}")
+                # Store the parsed line even if it's just the directive
+                self.parsed_lines.append(parsed)
+                continue # Directive itself takes no space
 
             # Handle directives that allocate space/data OR declare symbols
             if parsed["type"] == "directive":
@@ -369,8 +368,7 @@ class MipsAssembler:
         final_instructions = [] # List to hold only *base* instructions after expansion
         self.machine_code = [] # Reset machine code list (stores integers)
         self.data_segment = bytearray() # Reset data segment
-        self.current_address = self.base_text_address # Reset address for accurate calculation
-        self.in_data_segment = False
+        self._start_pass()
         self.address_to_line_map = {} # Reset map for this assembly run
 
         logger.debug("--- Starting Second Pass ---")
@@ -381,21 +379,11 @@ class MipsAssembler:
             line_num = parsed_line["line_num"]
             original_text = parsed_line["original_text"]
 
-            # Handle segment switching
-            if parsed_line["type"] == "directive":
-                directive = parsed_line["directive"]
-                if directive == ".data":
-                    if not self.in_data_segment:
-                        self.in_data_segment = True
-                        self.current_address = self.base_data_address
-                        logger.debug(f"Pass 2a: Switched to .data at 0x{self.current_address:08x}")
-                    continue # Directive itself takes no space
-                elif directive == ".text":
-                     if self.in_data_segment:
-                        self.in_data_segment = False
-                        self.current_address = self.base_text_address # Or last known text address? Use base for simplicity.
-                        logger.debug(f"Pass 2a: Switched to .text at 0x{self.current_address:08x}")
-                     continue # Directive itself takes no space
+            # Handle section switching
+            if parsed_line["type"] == "directive" and parsed_line["directive"] in (".data", ".text"):
+                self._enter_section(parsed_line["directive"] == ".data")
+                logger.debug(f"Pass 2a: In {parsed_line['directive']} at 0x{self.current_address:08x}")
+                continue # Directive itself takes no space
 
             # Process instructions (expand if pseudo) in .text segment
             if parsed_line["type"] == "instruction" and not self.in_data_segment:

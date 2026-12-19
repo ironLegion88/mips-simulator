@@ -316,6 +316,25 @@ def test_store_negative_word_and_byte():
 
 # --------------------------------------------------------------------------- assembler sizing
 
+def test_program_that_returns_to_text_after_data_runs_to_exit():
+    sim = build("""
+    .text
+    main: li $t0, 1
+          j done
+    .data
+    x:    .word 5
+    .text
+    done: la $t1, x
+          lw $t2, 0($t1)
+          li $v0, 10
+          syscall
+    """)
+    state = sim.run(step_limit=100)
+    assert state["state"] == "finished", state["error"]
+    assert state["registers"][8] == 1     # $t0, set before the jump
+    assert state["registers"][10] == 5    # $t2, loaded from x
+
+
 def test_labels_after_single_instruction_li_and_forward_la():
     # 'li' that fits 16 bits and 'la' of a forward label with zero low half are 1 instruction each;
     # labels after them must not be shifted.
