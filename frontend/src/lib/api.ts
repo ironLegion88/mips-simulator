@@ -31,7 +31,6 @@ async function call<T>(path: string, init?: RequestInit & { json?: unknown }): P
 }
 
 export const api = {
-  ping: () => call<{ message: string }>('/ping'),
   assemble: (source: string) => call<AssembleResult>('/assemble', { json: { assembly: source } }),
   disassemble: (words: string[]) => call<{ assembly_code: string; errors: { message: string; line?: number }[] }>('/disassemble', { json: { machine_code: words } }),
   load: (r: AssembleResult) => call<SimState>('/simulate/load', { json: { machine_code: r.machine_code, data_segment: r.data_segment } }),
@@ -44,9 +43,7 @@ export const api = {
   input: (value: string) => call<SimState>('/simulate/provide_input', { json: { input_data: value } }),
   breakpoints: (addresses: number[]) => call<{ breakpoints: number[] }>('/debug/breakpoints', { json: { breakpoints: addresses } }),
   memory: (addr: number, words: number) => call<{ base: number; words: number[] }>(`/simulate/memory?addr=${addr >>> 0}&words=${words}`),
-  config: () => call<SimConfig>('/simulate/config'),
   setConfig: (c: Partial<SimConfig>) => call<{ config?: SimConfig; message?: string }>('/simulate/config', { json: c }),
-  mmio: (address: number, value: number) => call<SimState>('/simulate/mmio_write', { json: { address, value } }),
 };
 
 let socket: Socket | null = null;

@@ -420,19 +420,6 @@ export function activate(d: Decoded, pc: number, regs: number[], readMem?: (addr
   return { units, wires, control, nextPc, taken, values, caption };
 }
 
-export function mixClass(d: Decoded): string {
-  switch (d.klass) {
-    case 'load': case 'fpload': return 'load';
-    case 'store': case 'fpstore': return 'store';
-    case 'branch': return 'branch';
-    case 'jump': case 'jal': case 'jr': case 'jalr': return 'jump';
-    case 'muldiv': case 'mfhilo': case 'mthilo': return 'muldiv';
-    case 'fp': return 'fp';
-    case 'syscall': return 'syscall';
-    default: return 'alu';
-  }
-}
-
 /** Resources an instruction uses, for the textbook's multi-cycle pipeline glyphs. */
 export function stageUse(d: Decoded) {
   const writes = ['rtype', 'shift', 'itype', 'lui', 'load', 'jal', 'jalr', 'mfhilo'].includes(d.klass);
