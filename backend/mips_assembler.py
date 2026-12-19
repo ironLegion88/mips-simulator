@@ -9,7 +9,7 @@ from backend.mips_consts import (
     PSEUDO_HANDLERS, DIRECTIVES, # Assuming PSEUDO_HANDLERS dict is added to mips_consts for expansion logic functions
     FP_REGISTER_MAP, FP_MEM_OPCODE, FP_MEM_DOUBLE, COP1_INSTRUCTIONS, COP1_OPCODE, COP1_RS_BC,
     COP0_INSTRUCTIONS, COP0_OPCODE, ERET_WORD, SPECIAL2_OPCODE, SPECIAL2_FUNCT, SPECIAL2_FORMATS,
-    PSEUDO_SIZE_ESTIMATE,
+    PSEUDO_SIZE_ESTIMATE, parse_int, split_operands,
 )
 import struct
 
@@ -123,7 +123,7 @@ class MipsAssembler:
              self._add_error(line_num, "Empty immediate value.", instruction_text)
              return None
         try:
-            val = int(imm_str, 0) # Automatically handles '0x' prefix
+            val = parse_int(imm_str) # decimal, 0x-hex or a character literal
         except ValueError:
             self._add_error(line_num, f"Invalid immediate value: '{imm_str}'", instruction_text)
             return None
@@ -226,8 +226,7 @@ class MipsAssembler:
             if directive in ['.asciiz', '.ascii']:
                  args = self._parse_string_list(args_str, directive, line_num, original_line)
             elif args_str: # For other directives like .word, .byte, .space, .globl
-                args = [a.strip() for a in args_str.split(',')]
-                args = [a for a in args if a] # Remove empty strings
+                args = split_operands(args_str)
 
             # Validate directive name
             if directive not in DIRECTIVES:
@@ -242,9 +241,8 @@ class MipsAssembler:
         instruction = parts[0].lower()
         operands_str = parts[1] if len(parts) > 1 else ""
 
-        # Split operands by comma, trim whitespace
-        operands = [op.strip() for op in operands_str.split(',')]
-        operands = [op for op in operands if op] # Remove empty strings
+        # Split operands by comma (not inside a quoted character), trim whitespace
+        operands = split_operands(operands_str)
 
         # Check for instructions that use memory format 'offset($reg)' and pre-parse if applicable
         is_memory_op = instruction in MEMORY_OPS
@@ -521,7 +519,7 @@ class MipsAssembler:
                  if directive == ".word":
                     for val_str in args:
                         try:
-                            val = int(val_str, 0)
+                            val = parse_int(val_str)
                             # --- FIX ---
                             # Check if the value fits in 32 bits unsigned
                             if not (0 <= val <= 0xFFFFFFFF):
@@ -537,7 +535,7 @@ class MipsAssembler:
                  elif directive == ".byte":
                       for val_str in args:
                          try:
-                             val = int(val_str, 0)
+                             val = parse_int(val_str)
                              # MIPS bytes are often treated signed range (-128 to 127)
                              self.data_segment.extend(val.to_bytes(1, byteorder='little', signed=True))
                          except ValueError: self._add_error(line_num, f"Invalid value for .byte: '{val_str}'", original_text)
@@ -545,7 +543,7 @@ class MipsAssembler:
                  elif directive == ".half":
                       for val_str in args:
                          try:
-                             val = int(val_str, 0)
+                             val = parse_int(val_str)
                              self.data_segment.extend(val.to_bytes(2, byteorder='little', signed=True))
                          except ValueError: self._add_error(line_num, f"Invalid value for .half: '{val_str}'", original_text)
                          except OverflowError: self._add_error(line_num, f"Value '{val_str}' out of range for .half", original_text)

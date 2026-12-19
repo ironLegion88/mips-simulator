@@ -178,7 +178,7 @@ def _expand_li(parsed_line, symbol_table, current_address):
     if len(ops) != 2: return None
     dst, imm_str = ops
     try:
-        imm_val = int(imm_str, 0)
+        imm_val = parse_int(imm_str)
     except ValueError: return None # Error should be added by caller
 
     # Check if fits in 16-bit signed immediate (for addiu)
@@ -301,6 +301,40 @@ DIRECTIVES = {
 # =====================================================================
 import struct as _struct
 import re as _re
+
+_CHAR_ESCAPES = {'n': 10, 't': 9, 'r': 13, '0': 0, '\\': 92, "'": 39, '"': 34}
+
+
+def parse_int(text):
+    """An integer literal as MARS accepts it: decimal, 0x-hex, or a character such as 'a' or '\\n'.
+    Raises ValueError otherwise."""
+    t = text.strip()
+    m = _re.fullmatch(r"'(\\[ntr0\\'\"]|[^\\'])'", t)
+    if m:
+        c = m.group(1)
+        return _CHAR_ESCAPES[c[1]] if len(c) == 2 else ord(c)
+    return int(t, 0)
+
+
+def split_operands(text):
+    """Splits on commas that are not inside a quoted character or string, so ',' stays one operand."""
+    parts, current, quote, escaped = [], [], None, False
+    for ch in text:
+        if quote:
+            current.append(ch)
+            if escaped: escaped = False
+            elif ch == '\\': escaped = True
+            elif ch == quote: quote = None
+        elif ch in "'\"":
+            quote = ch
+            current.append(ch)
+        elif ch == ',':
+            parts.append(''.join(current))
+            current = []
+        else:
+            current.append(ch)
+    parts.append(''.join(current))
+    return [p.strip() for p in parts if p.strip()]
 
 FP_REGISTER_MAP = {f"$f{i}": i for i in range(32)}
 

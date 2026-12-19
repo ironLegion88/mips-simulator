@@ -480,3 +480,27 @@ def test_entry_point_is_none_unless_main_is_a_global_instruction_label(assembler
     result = assembler.assemble(code)
     assert not result["errors"], result["errors"]
     assert result["entry_point"] is None
+
+
+def test_character_literals_are_immediates_and_data(assembler):
+    code = r"""
+    .data
+    chars: .byte 'A', '\n', ','
+    word:  .word 'z'
+    .text
+    li   $t0, 'a'
+    li   $t1, ','
+    addi $t2, $zero, '\''
+    ori  $t3, $zero, '#'   # a quoted hash is not a comment
+    """
+    result = assembler.assemble(code)
+    assert not result["errors"], result["errors"]
+    assert [m["hex"] for m in result["machine_code"]] == [
+        "0x24080061", "0x2409002c", "0x200a0027", "0x340b0023"]
+    assert result["data_segment"] == "410a2c00" + "7a000000"
+
+
+@pytest.mark.parametrize("literal", ["'ab'", "''", "'\\q'"])
+def test_malformed_character_literal_is_an_error(assembler, literal):
+    result = assembler.assemble(f"addi $t0, $zero, {literal}")
+    assert result["errors"]
