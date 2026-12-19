@@ -75,7 +75,6 @@ Open:
   - `docs/updated_informal_requirements.md`
   - `docs/prelim_ui_ux_spec.md`
   - `docs/implementation_plan.md`
-  - the sprint context files in `docs/`
 - Sample programs and tests: `backend/tests/mips1.asm`, `backend/tests/mips2.asm` and the pytest suites in `backend/tests/`.
 - Hardcoded example programs in `frontend/src/components/ExamplesMenu.tsx`.
 - None of the following exist; future work must not invent them: user research, testimonials, usage numbers, adoption claims, or a public deployment.
