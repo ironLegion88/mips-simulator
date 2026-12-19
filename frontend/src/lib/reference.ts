@@ -10,7 +10,7 @@ export interface RefEntry {
 const e = (mn: string, syntax: string, format: RefEntry['format'], group: RefEntry['group'], does: string, note?: string): RefEntry => ({ mn, syntax, format, group, does, note });
 
 export const REFERENCE: RefEntry[] = [
-  e('add', 'add rd, rs, rt', 'R', 'Arithmetic', 'rd ← rs + rt', 'Traps on signed overflow; addu does not.'),
+  e('add', 'add rd, rs, rt', 'R', 'Arithmetic', 'rd ← rs + rt', 'Traps on signed overflow; addu does not. rt can be a constant: the assembler uses addi, or builds the constant in $at.'),
   e('addu', 'addu rd, rs, rt', 'R', 'Arithmetic', 'rd ← rs + rt, no overflow trap'),
   e('addi', 'addi rt, rs, imm', 'I', 'Arithmetic', 'rt ← rs + sign-extended imm', 'Traps on signed overflow; addiu does not.'),
   e('addiu', 'addiu rt, rs, imm', 'I', 'Arithmetic', 'rt ← rs + sign-extended imm, no overflow trap', 'li uses this for small constants.'),
@@ -84,6 +84,14 @@ export const REFERENCE: RefEntry[] = [
   e('negu', 'negu rd, rs', 'pseudo', 'Pseudo', 'rd ← −rs, no overflow trap', 'Becomes subu rd, $zero, rs.'),
   e('abs', 'abs rd, rs', 'pseudo', 'Pseudo', 'rd ← |rs|', 'Becomes sra, xor and subu through $at, so it never traps.'),
   e('not', 'not rd, rs', 'pseudo', 'Pseudo', 'rd ← NOT rs', 'Becomes nor rd, rs, $zero.'),
+  e('seq', 'seq rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← 1 if rs = rt, else 0', 'sne, sge, sgt and sle (and sgeu, sgtu, sleu, unsigned) set rd the same way; rt can be a constant.'),
+  e('sne', 'sne rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← 1 if rs ≠ rt, else 0'),
+  e('sge', 'sge rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← 1 if rs ≥ rt, else 0'),
+  e('sgt', 'sgt rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← 1 if rs > rt, else 0', 'Becomes slt rd, rt, rs.'),
+  e('sle', 'sle rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← 1 if rs ≤ rt, else 0'),
+  e('rol', 'rol rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← rs rotated left by rt bits', 'ror rotates right. rt can be a constant from 0 to 31.'),
+  e('ror', 'ror rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← rs rotated right by rt bits'),
+  e('mulu', 'mulu rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← low 32 bits of rs × rt (unsigned)', 'Becomes multu rs, rt then mflo rd.'),
   e('rem', 'rem rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← rs mod rt, with the sign of rs', 'Runs break when rt is zero, then copies HI to rd. remu is the unsigned form.'),
   e('remu', 'remu rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← rs mod rt (unsigned)'),
   e('nop', 'nop', 'pseudo', 'Pseudo', 'Do nothing for one instruction', 'The all-zero word, sll $zero, $zero, 0.'),
