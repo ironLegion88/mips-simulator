@@ -1083,8 +1083,7 @@ class MipsSimulator:
         except ValueError as e: # Catch parsing errors (e.g., int("abc"))
             logger.error(f"Invalid input provided for syscall {syscall_code}: '{input_data}'. Error: {e}")
             self.error_message = f"Invalid input format for syscall {syscall_code}: {e}" # Report format error
-            if syscall_code == 5:
-                self._set_register(2, 0) # Clear $v0 on failed read_int
+            # $v0 still holds the syscall code, so the read stays pending and a retry can complete it
             self.input_needed = True # Still need input
             self.state = "input_wait" # Remain waiting
             return False # Indicate input was NOT successfully processed

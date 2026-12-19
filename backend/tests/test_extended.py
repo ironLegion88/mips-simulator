@@ -209,6 +209,36 @@ def test_read_float_and_read_double_via_input_wait_and_undo():
     assert regs[0] | (regs[1] << 32) == double_to_bits64(-0.125)
 
 
+def test_read_int_stays_pending_after_rejected_input_and_retry_completes():
+    sim = build("""
+        li $v0, 5
+        syscall
+        move $t0, $v0
+    """)
+    sim.step()
+    state = sim.step()
+    assert state["state"] == "input_wait" and state["input_kind"] == "int"
+
+    assert not sim.provide_input("abc")
+    state = sim.get_state()
+    assert state["state"] == "input_wait" and state["input_kind"] == "int"
+    assert state["registers"][2] == 5             # the pending syscall code is untouched
+    assert "Invalid input format" in state["error"]
+    assert state["pc"] == TEXT_START + 4
+
+    assert sim.provide_input("42")
+    state = sim.get_state()
+    assert state["state"] == "paused" and state["error"] is None
+    assert state["registers"][2] == 42
+    assert state["pc"] == TEXT_START + 8
+    assert sim.step()["registers"][8] == 42
+
+    # Undoing back past the syscall restores $v0 to the syscall code
+    sim.step_backward()
+    state = sim.step_backward()
+    assert state["registers"][2] == 5 and state["pc"] == TEXT_START + 4
+
+
 # --------------------------------------------------------------------------- CP0, mul, link address
 
 def test_cp0_count_mfc0_mtc0_eret():
@@ -876,3 +906,23 @@ def test_state_endpoint_matches_contract(client):
     check_contract(state)
     back = client.post("/api/simulate/step_backward", json={}).get_json()
     assert back["steps"] == 4 and back["history_depth"] == 4
+
+
+def test_provide_input_endpoint_accepts_a_retry_after_rejected_read_int(client):
+    load_via_api(client, """
+        li $v0, 5
+        syscall
+    """)
+    client.post("/api/simulate/step")
+    assert client.post("/api/simulate/step").get_json()["state"] == "input_wait"
+
+    resp = client.post("/api/simulate/provide_input", json={"input_data": "abc"})
+    body = resp.get_json()
+    assert body["state"] == "input_wait" and body["registers"][2] == 5
+    assert "Invalid input format" in body["error"]
+
+    resp = client.post("/api/simulate/provide_input", json={"input_data": "42"})
+    body = resp.get_json()
+    assert resp.status_code == 200
+    assert body["state"] == "paused" and body["error"] is None
+    assert body["registers"][2] == 42
