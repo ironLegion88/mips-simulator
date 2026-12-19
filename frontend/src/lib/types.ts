@@ -88,4 +88,6 @@ export interface AssembleResult {
   errors: AsmProblem[];
   data_segment: string;
   address_map: Record<string, number>;
+  /** Where execution starts: a global `main`, or null for the first instruction. */
+  entry_point?: number | null;
 }
