@@ -150,9 +150,8 @@ def test_assemble_la(assembler):
     """
     result = assembler.assemble(code)
     assert not result["errors"], f"Expected no errors, got: {result['errors']}"
-    assert len(result["machine_code"]) == 1 # Optimized la for address 0x10010000
-    # Expected: lui $t1, 0x1001 (0x3c091001) because lower 16 bits are 0
-    assert result["machine_code"][0]["hex"] == "0x3c091001"
+    # Always lui + ori, as in MARS, even though the low half of 0x10010000 is zero
+    assert [m["hex"] for m in result["machine_code"]] == ["0x3c011001", "0x34290000"]
 
 def test_assemble_la_nonzero_lower(assembler):
     code = """
@@ -480,3 +479,139 @@ def test_entry_point_is_none_unless_main_is_a_global_instruction_label(assembler
     result = assembler.assemble(code)
     assert not result["errors"], result["errors"]
     assert result["entry_point"] is None
+
+
+def test_character_literals_are_immediates_and_data(assembler):
+    code = r"""
+    .data
+    chars: .byte 'A', '\n', ','
+    word:  .word 'z'
+    .text
+    li   $t0, 'a'
+    li   $t1, ','
+    addi $t2, $zero, '\''
+    ori  $t3, $zero, '#'   # a quoted hash is not a comment
+    """
+    result = assembler.assemble(code)
+    assert not result["errors"], result["errors"]
+    assert [m["hex"] for m in result["machine_code"]] == [
+        "0x24080061", "0x2409002c", "0x200a0027", "0x340b0023"]
+    assert result["data_segment"] == "410a2c00" + "7a000000"
+
+
+@pytest.mark.parametrize("literal", ["'ab'", "''", "'\\q'"])
+def test_malformed_character_literal_is_an_error(assembler, literal):
+    result = assembler.assemble(f"addi $t0, $zero, {literal}")
+    assert result["errors"]
+
+
+# Each form followed by "end: nop", with the words MARS 4.5 assembles it to.
+MARS_PSEUDO_ENCODINGS = [
+    ("b end", "04010000"),
+    ("beqz $t0, end", "11000000"),
+    ("bnez $t1, end", "15200000"),
+    ("blt $t0, $t1, end", "0109082a 14200000"),
+    ("blt $t0, -100, end", "2901ff9c 14200000"),
+    ("blt $t0, 100000, end", "3c010001 342186a0 0101082a 14200000"),
+    ("bltu $t0, $t1, end", "0109082b 14200000"),
+    ("bltu $t0, -100, end", "2d01ff9c 14200000"),
+    ("bltu $t0, 100000, end", "3c010001 342186a0 0101082b 14200000"),
+    ("bge $t0, $t1, end", "0109082a 10200000"),
+    ("bge $t0, -100, end", "2901ff9c 10200000"),
+    ("bge $t0, 100000, end", "3c010001 342186a0 0101082a 10200000"),
+    ("bgeu $t0, $t1, end", "0109082b 10200000"),
+    ("bgeu $t0, -100, end", "2d01ff9c 10200000"),
+    ("bgeu $t0, 100000, end", "3c010001 342186a0 0101082b 10200000"),
+    ("bgt $t0, $t1, end", "0128082a 14200000"),
+    ("bgt $t0, -100, end", "2001ff9c 0028082a 14200000"),
+    ("bgt $t0, 100000, end", "3c010001 342186a1 0101082a 10200000"),
+    ("bgtu $t0, $t1, end", "0128082b 14200000"),
+    ("bgtu $t0, -100, end", "2001ff9c 0028082b 14200000"),
+    ("bgtu $t0, 100000, end", "3c010001 342186a0 0028082b 14200000"),
+    ("ble $t0, $t1, end", "0128082a 10200000"),
+    ("ble $t0, -100, end", "2101ffff 2821ff9c 14200000"),
+    ("ble $t0, 100000, end", "3c010001 342186a1 0101082a 14200000"),
+    ("bleu $t0, $t1, end", "0128082b 10200000"),
+    ("bleu $t0, -100, end", "2001ff9c 0028082b 10200000"),
+    ("bleu $t0, 100000, end", "3c010001 342186a0 0028082b 10200000"),
+    ("beq $t0, $t1, end", "11090000"),
+    ("beq $t0, -100, end", "2001ff9c 10280000"),
+    ("beq $t0, 100000, end", "3c010001 342186a0 10280000"),
+    ("bne $t0, $t1, end", "15090000"),
+    ("bne $t0, -100, end", "2001ff9c 14280000"),
+    ("bne $t0, 100000, end", "3c010001 342186a0 14280000"),
+    ("neg $t2, $t3", "000b5022"),
+    ("negu $t2, $t3", "000b5023"),
+    ("not $t2, $t3", "01605027"),
+    ("abs $t2, $t3", "000b0fc3 002b5026 01415023"),
+    ("move $t2, $t3", "000b5021"),
+    ("div $t2, $t3", "014b001a"),
+    ("divu $t2, $t3", "014b001b"),
+    ("div $t2, $t3, $t4", "15800001 0000000d 016c001a 00005012"),
+    ("div $t2, $t3, -7", "2001fff9 0161001a 00005012"),
+    ("div $t2, $t3, 100000", "3c010001 342186a0 0161001a 00005012"),
+    ("divu $t2, $t3, $t4", "15800001 0000000d 016c001b 00005012"),
+    ("divu $t2, $t3, 7", "20010007 0161001b 00005012"),
+    ("rem $t2, $t3, $t4", "15800001 0000000d 016c001a 00005010"),
+    ("rem $t2, $t3, 7", "20010007 0161001a 00005010"),
+    ("rem $t2, $t3, 100000", "3c010001 342186a0 0161001a 00005010"),
+    ("remu $t2, $t3, $t4", "15800001 0000000d 016c001b 00005010"),
+    ("remu $t2, $t3, 7", "20010007 0161001b 00005010"),
+]
+
+
+@pytest.mark.parametrize("source, words", MARS_PSEUDO_ENCODINGS)
+def test_pseudo_instruction_assembles_to_the_same_words_as_mars(assembler, source, words):
+    result = assembler.assemble(f"{source}\nend: nop")
+    assert not result["errors"], result["errors"]
+    assert [m["hex"][2:] for m in result["machine_code"][:-1]] == words.split()
+
+
+@pytest.mark.parametrize("source", ["rem $t0, $t1", "neg $t0", "b", "beqz $t0", "blt $t0, x, end", "div $t0, $t1, x"])
+def test_malformed_pseudo_instruction_is_an_error(assembler, source):
+    assert assembler.assemble(f"{source}\nend: nop")["errors"]
+
+
+# With "myvar: .word 5" at 0x10010000, the words MARS 4.5 assembles each to.
+MARS_LOAD_ENCODINGS = [
+    ("li $t0, 0x10000", "3c010001 34280000"),
+    ("li $t0, -32769", "3c01ffff 34287fff"),
+    ("li $t0, 0xffffffff", "2408ffff"),
+    ("li $t0, 40000", "34089c40"),
+    ("la $t1, myvar", "3c011001 34290000"),
+    ("la $t1, myvar+4", "3c011001 34290004"),
+    ("la $t1, 100", "24090064"),
+    ("la $t1, -100", "2409ff9c"),
+    ("la $t1, 0x10010008", "3c011001 34290008"),
+]
+
+
+@pytest.mark.parametrize("source, words", MARS_LOAD_ENCODINGS)
+def test_li_and_la_assemble_to_the_same_words_as_mars(assembler, source, words):
+    result = assembler.assemble(f".data\nmyvar: .word 5\n.text\n{source}")
+    assert not result["errors"], result["errors"]
+    assert [m["hex"][2:] for m in result["machine_code"]] == words.split()
+
+
+# MARS reads 0x80000000 to 0xffffffff, written in hex or decimal, as negative 32-bit values.
+MARS_HIGH_CONSTANT_ENCODINGS = [
+    ("blt $t0, 0xffffffff, end", "2901ffff 14200000"),
+    ("bgt $t0, 0xffffff9c, end", "2001ff9c 0028082a 14200000"),
+    ("div $t2, $t3, 0xfffffff9", "2001fff9 0161001a 00005012"),
+    ("li $t0, 0x80000000", "3c018000 34280000"),
+    ("li $t0, 0xffff8000", "24088000"),
+    ("beq $t0, 0xffff, end", "3c010000 3421ffff 10280000"),
+    ("li $t0, 4294967295", "2408ffff"),
+]
+
+
+@pytest.mark.parametrize("source, words", MARS_HIGH_CONSTANT_ENCODINGS)
+def test_constants_with_the_top_bit_set_are_negative_as_in_mars(assembler, source, words):
+    result = assembler.assemble(f"{source}\nend: nop")
+    assert not result["errors"], result["errors"]
+    assert [m["hex"][2:] for m in result["machine_code"][:-1]] == words.split()
+
+
+@pytest.mark.parametrize("source", ["li $t0, 0x100000000", "li $t0, -2147483649", "blt $t0, 0x100000000, end"])
+def test_constant_wider_than_32_bits_is_an_error(assembler, source):
+    assert assembler.assemble(f"{source}\nend: nop")["errors"]

@@ -544,8 +544,8 @@ def test_program_that_returns_to_text_after_data_runs_to_exit():
 
 
 def test_labels_after_single_instruction_li_and_forward_la():
-    # 'li' that fits 16 bits and 'la' of a forward label with zero low half are 1 instruction each;
-    # labels after them must not be shifted.
+    # 'li' that fits 16 bits is 1 instruction and 'la' of a forward label is always 2, even with a
+    # zero low half; labels after them must not be shifted.
     assert assemble_hex("""
         li $t0, 3
     loop: addi $t0, $t0, -1
@@ -560,7 +560,7 @@ def test_labels_after_single_instruction_li_and_forward_la():
     .data
     val: .word 7
     """)
-    assert words == ["0x3c091001", "0x08100003", "0x00000000", "0x00000000"]
+    assert words == ["0x3c011001", "0x34290000", "0x08100004", "0x00000000", "0x00000000"]
 
 
 # --------------------------------------------------------------------------- timing model
@@ -569,7 +569,7 @@ LOAD_USE = """
 .data
 x: .word 5
 .text
-    la $t1, x
+    lui $t1, 0x1001
     lw $t0, 0($t1)
     add $t2, $t0, $t0
     nop
@@ -676,7 +676,7 @@ CACHE_LOOP = """
 .data
 arr: .word 1, 2, 3, 4, 5, 6, 7, 8
 .text
-    la $t1, arr
+    lui $t1, 0x1001          # arr
     li $t2, 8
     li $t3, 0
 loop:
@@ -1106,3 +1106,85 @@ def test_load_route_starts_at_the_entry_point(client):
     assert resp.status_code == 200 and resp.get_json()["pc"] == TEXT_START + 12
     resp = client.post("/api/simulate/load", json={"machine_code": asm["machine_code"], "data_segment": asm["data_segment"]})
     assert resp.get_json()["pc"] == TEXT_START                    # without it, the first instruction
+
+
+@pytest.mark.parametrize("imm", ["-1", "0xffff", "65535"])
+def test_sltiu_sign_extends_its_immediate_and_compares_unsigned(imm):
+    src = f"li $t1, 5\nsltiu $t0, $t1, {imm}\nsltiu $t2, $t1, 3\n"
+    assert assemble_hex(src)[1] == "0x2d28ffff"
+    assert MipsDisassembler().disassemble(["0x2d28ffff"])["assembly_code"] == "sltiu $t0, $t1, -1"
+    sim = build(src)
+    sim.run()
+    assert sim.registers[8] == 1     # 5 < 0xffffffff unsigned
+    assert sim.registers[10] == 0
+
+
+# --------------------------------------------------------------------------- MARS pseudo-instructions
+
+def branch_taken(branch, t0):
+    """Runs one branch with $t0 = t0; the branch's target is 'yes'."""
+    state = build(f"li $t0, {t0}\n{branch}\nj done\nyes: li $t1, 1\ndone: nop\n").run()
+    assert state["state"] == "finished", state["error"]
+    return state["registers"][9] == 1
+
+
+@pytest.mark.parametrize("branch, t0, taken", [
+    ("blt $t0, 0, yes", -1, True), ("bltu $t0, 0, yes", -1, False), ("bltu $t0, -1, yes", 0, True),
+    ("bge $t0, 5, yes", 5, True), ("bgeu $t0, -100, yes", -1, True), ("bgeu $t0, -100, yes", 5, False),
+    ("bgt $t0, 100000, yes", 100001, True), ("bgt $t0, 100000, yes", 100000, False),
+    ("bgt $t0, -100, yes", -99, True), ("bgtu $t0, 100000, yes", -1, True), ("bgtu $t0, -100, yes", 7, False),
+    ("ble $t0, 100000, yes", 100000, True), ("ble $t0, 100000, yes", 100001, False),
+    ("ble $t0, -100, yes", -100, True), ("ble $t0, -100, yes", -99, False),
+    ("bleu $t0, -100, yes", 5, True), ("bleu $t0, 100000, yes", -1, False),
+    ("beq $t0, -100, yes", -100, True), ("bne $t0, 100000, yes", 100000, False),
+    ("bltu $t0, $zero, yes", 5, False), ("bgeu $t0, $zero, yes", 5, True),
+    ("beqz $t0, yes", 0, True), ("beqz $t0, yes", 3, False), ("bnez $t0, yes", 3, True), ("b yes", 0, True),
+])
+def test_pseudo_branches_compare_like_mars(branch, t0, taken):
+    assert branch_taken(branch, t0) == taken
+
+
+def test_abs_neg_negu_not():
+    state = build("""
+        li $t3, -5
+        abs $t2, $t3
+        neg $t4, $t3
+        negu $t5, $t3
+        not $t6, $t3
+        li $t3, 0x80000000
+        abs $t7, $t3
+        negu $s0, $t3
+    """).run()
+    r = state["registers"]
+    assert state["state"] == "finished", state["error"]
+    assert (r[10], r[12], r[13], r[14]) == (5, 5, 5, 4)
+    assert r[15] == r[16] == 0x80000000            # abs and negu of the most negative word do not trap
+
+
+def test_neg_of_the_most_negative_word_overflows():
+    state = build("li $t3, 0x80000000\nneg $t2, $t3").run()
+    assert state["error"].endswith("arithmetic overflow") and cause_code(state) == 12
+
+
+def test_three_operand_div_and_rem():
+    state = build("""
+        li $t3, -7
+        li $t4, 2
+        div $t2, $t3, $t4
+        rem $t5, $t3, $t4
+        divu $t6, $t3, 2
+        remu $t7, $t3, 2
+        div $s0, $t3, 100000
+        rem $s1, $t3, 100000
+    """).run()
+    r = state["registers"]
+    assert state["state"] == "finished", state["error"]
+    assert r[10] == (-3) & 0xFFFFFFFF and r[13] == (-1) & 0xFFFFFFFF
+    assert r[14] == 0x7FFFFFFC and r[15] == 1
+    assert r[16] == 0 and r[17] == (-7) & 0xFFFFFFFF
+
+
+def test_three_operand_div_by_a_zero_register_runs_break():
+    state = build("li $t3, 7\ndiv $t2, $t3, $zero\nli $v0, 10\nsyscall").run()
+    assert state["error"] == "Runtime exception at 0x00400008: break instruction executed; no code given."
+    assert cause_code(state) == 9
