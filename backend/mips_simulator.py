@@ -2,6 +2,7 @@
 import copy
 import logging
 import math
+from decimal import Decimal, ROUND_HALF_EVEN
 import struct # For packing/unpacking bytes to/from byte representations
 import time # For run loop timing/throttling
 from collections import defaultdict, deque # defaultdict for efficient sparse memory representation
@@ -77,8 +78,37 @@ def _format_special(value):
     return None
 
 
+def _java_text(value, shortest, round_trips):
+    """value laid out as Java's Float.toString/Double.toString, which MARS prints with.
+    shortest: the shortest decimal text that round-trips; round_trips(text) checks a candidate.
+    Java writes at least two significant digits, using plain notation for magnitudes from
+    1e-3 up to 1e7 and d.dddE<n> otherwise, always with a digit after the point."""
+    if value == 0:
+        return "-0.0" if math.copysign(1.0, value) < 0 else "0.0"
+    d = Decimal(shortest)
+    if len(d.normalize().as_tuple().digits) == 1:
+        # Of the two-digit decimals, Java picks the one closest to the exact value; it differs
+        # from d.0 only for the least precise subnormals (Float.MIN_VALUE prints as 1.4E-45)
+        exact = Decimal(value)
+        two = exact.quantize(Decimal(1).scaleb(exact.adjusted() - 1), rounding=ROUND_HALF_EVEN)
+        if round_trips(str(two)):
+            d = two
+    sign, digits, _ = d.normalize().as_tuple()
+    digits = "".join(map(str, digits))
+    point = d.normalize().adjusted()                   # power of ten of the first digit
+    if 1e-3 <= abs(value) < 1e7:
+        if point >= 0:
+            whole = digits[:point + 1].ljust(point + 1, "0")
+            text = f"{whole}.{digits[point + 1:] or '0'}"
+        else:
+            text = "0." + "0" * (-point - 1) + digits
+    else:
+        text = f"{digits[0]}.{digits[1:] or '0'}E{point}"
+    return ("-" if sign else "") + text
+
+
 def format_float32(bits):
-    """Shortest decimal text that round-trips to the given single-precision value."""
+    """A single-precision value as MARS prints it."""
     value = bits_to_float32(bits)
     special = _format_special(value)
     if special:
@@ -87,14 +117,15 @@ def format_float32(bits):
     for precision in range(1, 10):
         candidate = '%.*g' % (precision, value)
         if bits_to_float32(float_to_bits32(float(candidate))) == value:
-            text = repr(float(candidate))
+            text = candidate
             break
-    return text
+    return _java_text(value, text, lambda t: bits_to_float32(float_to_bits32(float(t))) == value)
 
 
 def format_double(bits64):
+    """A double-precision value as MARS prints it."""
     value = bits_to_double(bits64)
-    return _format_special(value) or repr(value)
+    return _format_special(value) or _java_text(value, repr(value), lambda t: float(t) == value)
 
 
 def _float_to_word(value):

@@ -49,6 +49,29 @@ def test_fpu_float_directive_li_s_add_s_print_float():
     assert state["stats"]["mix"]["load"] == 1    # lwc1 (from l.s)
 
 
+# What MARS 4.5 prints for each value: Java's Float.toString and Double.toString
+@pytest.mark.parametrize("bits, single, text", [
+    (0x4B189680, True, "1.0E7"), (0x4B3C614E, True, "1.2345678E7"), (0x4B18967F, True, "9999999.0"),
+    (0x3A83126F, True, "0.001"), (0x3A800000, True, "9.765625E-4"), (0x2EDBE6FF, True, "1.0E-10"),
+    (0x7F7FC99E, True, "3.4E38"), (0x3EAAAAAB, True, "0.33333334"), (0xB7D1B717, True, "-2.5E-5"),
+    (0x80000000, True, "-0.0"), (0x00000001, True, "1.4E-45"), (0x47F1205A, True, "123456.7"),
+    (0x416312D000000000, False, "1.0E7"), (0x54B249AD2594C37D, False, "1.0E100"),
+    (0x3FD3333333333334, False, "0.30000000000000004"), (0x3EE4F8B588E368F1, False, "1.0E-5"),
+    (0x0000000000000001, False, "4.9E-324"), (0xC480F0CF064DD592, False, "-1.0E22"),
+])
+def test_print_float_and_double_format_as_mars(bits, single, text):
+    sim = MipsSimulator()
+    words = ([f"{bits:08x}"] if single else [f"{bits & 0xFFFFFFFF:08x}", f"{bits >> 32:08x}"])
+    src = ("lui $t0, 0x1001\nlwc1 $f12, 0($t0)\nli $v0, 2\nsyscall" if single
+           else "lui $t0, 0x1001\nldc1 $f12, 0($t0)\nli $v0, 3\nsyscall")
+    result = MipsAssembler().assemble(src)
+    assert sim.load_program([m["hex"] for m in result["machine_code"]], "".join(
+        bytes.fromhex(w)[::-1].hex() for w in words))
+    state = sim.run()
+    assert state["state"] == "finished", state["error"]
+    assert state["output"] == text
+
+
 def test_fpu_double_ops_cvt_compare_and_print_double():
     sim = build("""
     .data
