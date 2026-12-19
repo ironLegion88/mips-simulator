@@ -590,7 +590,7 @@ def test_step_syscall_read_int(simulator):
     state_after_invalid_input = simulator.get_state() # Check state immediately after invalid input
     assert state_after_invalid_input["state"] == "input_wait" # State remains input_wait
     assert state_after_invalid_input["input_needed"] == True # Still needs input
-    assert "Invalid input format" in state_after_invalid_input["error"] # Error message set
+    assert state_after_invalid_input["error"] == '"abc" is not an integer. Enter an integer.' # Error message set
     assert state_after_invalid_input["pc"] == TEXT_START + 4 # PC still at syscall
 
 def test_step_syscall_read_string(simulator):
