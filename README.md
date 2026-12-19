@@ -64,7 +64,7 @@ It's a web app built for people learning computer architecture on their own: a P
 | :--- | :--- |
 | Integer instructions | MIPS32 arithmetic, logic, shifts, `mult`/`div` with HI/LO, byte/half/word loads and stores, branches (including `bltzal`/`bgezal`), `j`/`jal`/`jr`/`jalr`, and `mul` |
 | Floating point (COP1) | Single and double `add`/`sub`/`mul`/`div`, `abs`/`mov`/`neg`, `c.eq`/`c.lt`/`c.le`, `cvt`, `mfc1`/`mtc1`, `bc1t`/`bc1f`, `lwc1`/`swc1`/`ldc1`/`sdc1` |
-| System (CP0) | Status, Cause, EPC, BadVAddr, Count and Compare; `mfc0`/`mtc0`/`eret`; exceptions jump to `0x80000180` |
+| System (CP0) | Status, Cause, EPC, BadVAddr, Count and Compare; `mfc0`/`mtc0`/`eret`; an exception records Cause, EPC and BadVAddr and, with no handler at `0x80000180`, stops the program with a `Runtime exception at …` message, as MARS does |
 | Pseudo-instructions | `move` `clear` `nop` `li` `la` `blt` `bgt` `ble` `bge` `l.s` `s.s` `l.d` `s.d` `li.s` `li.d` |
 | Directives | `.data` `.text` `.globl` `.extern` `.word` `.half` `.byte` `.space` `.ascii` `.asciiz` `.align` `.float` `.double` |
 | Macros | `%macro name(args)` … `%end_macro`; multi-file assembly through the API |
