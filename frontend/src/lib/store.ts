@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { api, ApiError, connectSocket } from './api';
+import { api, ApiError, connectSocket, socketConnected } from './api';
 import { EXAMPLES } from './examples';
 import { TEXT_BASE } from './format';
 import type { AsmProblem, AssembleResult, SimConfig, SimState } from './types';
@@ -58,6 +58,11 @@ const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch {
 const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 
 let assembleTimer: ReturnType<typeof setTimeout> | null = null;
+/** When the last state pushed over the socket arrived; a run streams one about every 50 ms. */
+let lastPush = 0;
+/** How long a run may go without a socket update before the store asks the server directly. */
+const PUSH_SILENCE_MS = 1500;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const lineForAddress = (r: AssembleResult | null, addr: number): number | null => {
   if (!r) return null;
@@ -102,6 +107,25 @@ export const useStudio = create<Store>((set, get) => {
     try { await api.breakpoints(addrs); } catch { /* reported by the next call */ }
   };
 
+  /** Keeps a run from looking stuck: if socket updates stop (no socket, or it dropped), poll the state until the run ends. */
+  const watchRun = async () => {
+    let delay = 400;
+    let reported = false;
+    while (get().sim?.state === 'running') {
+      await sleep(delay);
+      if (get().sim?.state !== 'running') return;
+      if (socketConnected() && Date.now() - lastPush < PUSH_SILENCE_MS) continue;
+      try {
+        accept(await api.state());
+        reported = false;
+      } catch (e) {
+        if (!reported) fail(e); // say so once, then keep trying quietly
+        reported = true;
+      }
+      delay = Math.min(Math.round(delay * 1.5), 2000);
+    }
+  };
+
   /** Loads an assembled program. A rejected load comes back as a state with `state: 'error'`, not a thrown error. */
   const loadProgram = async (r: AssembleResult, source: string): Promise<boolean> => {
     const s = await api.load(r);
@@ -133,7 +157,7 @@ export const useStudio = create<Store>((set, get) => {
       }
       const theme = (document.documentElement.dataset.theme as Theme) || 'light';
       set({ theme });
-      connectSocket(accept, (c) => set({ connected: c }));
+      connectSocket((s) => { lastPush = Date.now(); accept(s); }, (c) => set({ connected: c }));
       const link = new URLSearchParams(window.location.search);
       if (link.get('example')) { void get().openLink(link); return; }
       api.state().then((s) => set({ sim: s, connected: true })).catch(() => set({ connected: false }));
@@ -223,7 +247,11 @@ export const useStudio = create<Store>((set, get) => {
         if (get().sim?.state === 'input_wait') { set({ busy: false, inspector: 'console' }); return; }
         const s = get().sim;
         if (s) set({ sim: { ...s, state: 'running', error: null }, notice: get().notice?.kind === 'info' ? null : get().notice });
-        await api.run();
+        try { await api.run(); } catch (e) {
+          if (s && get().sim?.state === 'running') set({ sim: s }); // the run never started
+          throw e;
+        }
+        void watchRun();
       } catch (e) { fail(e); }
       set({ busy: false });
     },
