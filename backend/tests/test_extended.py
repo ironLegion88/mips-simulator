@@ -1238,3 +1238,23 @@ def test_forward_referenced_data_label_after_text_keeps_later_labels_right():
     """)
     assert words[:3] == ["0x3c011001", "0x00290821", "0x8c280000"]
     assert words[3] == "0x08100005"                 # j end: end is the sixth word
+
+
+def test_jump_table_of_labels_dispatches():
+    state = build("""
+    .data
+    table: .word zero, one, two
+    .text
+        li   $t0, 2
+        sll  $t0, $t0, 2
+        lw   $t1, table($t0)
+        jr   $t1
+    zero: li $v1, 10
+        j    done
+    one:  li $v1, 11
+        j    done
+    two:  li $v1, 12
+    done: nop
+    """).run()
+    assert state["state"] == "finished", state["error"]
+    assert state["registers"][3] == 12
