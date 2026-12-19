@@ -685,3 +685,56 @@ def test_address_operands_assemble_to_the_same_words_as_mars(assembler, source, 
 def test_bad_address_operand_is_described(assembler, source, message):
     errors = assembler.assemble(source)["errors"]
     assert errors and message in errors[0]["message"]
+
+
+def data_words(result, count):
+    data = bytes.fromhex(result["data_segment"]) + bytes(4 * count)
+    return [int.from_bytes(data[i:i + 4], "little") for i in range(0, 4 * count, 4)]
+
+
+def test_word_stores_the_address_of_a_label(assembler):
+    result = assembler.assemble("""
+    .text
+    main: nop
+    .data
+    table: .word main, later, later+4
+    later: .word 1, 2
+    """)
+    assert not result["errors"], result["errors"]
+    assert data_words(result, 3) == [0x00400000, 0x1001000C, 0x10010010]
+
+
+@pytest.mark.parametrize("directive, words", [
+    (".word 7:3", [7, 7, 7]),
+    (".word -1:2", [0xFFFFFFFF, 0xFFFFFFFF]),
+    (".half 5:2", [0x00050005]),
+    (".byte 9:3", [0x00090909]),
+    (".byte ' ':4", [0x20202020]),
+    (".float 1.5:2", [0x3FC00000, 0x3FC00000]),
+])
+def test_value_count_repeats_a_data_value(assembler, directive, words):
+    result = assembler.assemble(f".data\nfirst: {directive}\nlater: .word 1")
+    assert not result["errors"], result["errors"]
+    assert data_words(result, len(words) + 1) == words + [1]
+    assert assembler.symbol_table["later"] == 0x10010000 + 4 * len(words)
+
+
+@pytest.mark.parametrize("directive, word", [
+    (".byte 255", 0xFF), (".byte 0xff, -1", 0xFFFF), (".half 65535", 0xFFFF), (".half -32768", 0x8000),
+])
+def test_byte_and_half_take_unsigned_values(assembler, directive, word):
+    result = assembler.assemble(f".data\n{directive}")
+    assert not result["errors"], result["errors"]
+    assert data_words(result, 1) == [word]
+
+
+@pytest.mark.parametrize("directive, message", [
+    (".byte 256", "Value '256' out of range for .byte"),
+    (".half -32769", "Value '-32769' out of range for .half"),
+    (".word 0x100000000", "Value '0x100000000' out of range for .word"),
+    (".word nowhere", "Undefined label: 'nowhere'"),
+    (".half later", "Invalid value for .half: 'later'"),
+])
+def test_bad_data_values_are_errors(assembler, directive, message):
+    errors = assembler.assemble(f".data\n{directive}\nlater: .word 1")["errors"]
+    assert errors and errors[0]["message"] == message
