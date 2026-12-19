@@ -241,7 +241,7 @@ def test_read_int_stays_pending_after_rejected_input_and_retry_completes():
     state = sim.get_state()
     assert state["state"] == "input_wait" and state["input_kind"] == "int"
     assert state["registers"][2] == 5             # the pending syscall code is untouched
-    assert "Invalid input format" in state["error"]
+    assert state["error"] == '"abc" is not an integer. Enter an integer.'
     assert state["pc"] == TEXT_START + 4
 
     assert sim.provide_input("42")
@@ -255,6 +255,21 @@ def test_read_int_stays_pending_after_rejected_input_and_retry_completes():
     sim.step_backward()
     state = sim.step_backward()
     assert state["registers"][2] == 5 and state["pc"] == TEXT_START + 4
+
+
+@pytest.mark.parametrize("program, value, message", [
+    ("li $v0, 5", "4294967296", "4294967296 does not fit in 32 bits. Enter an integer from -2147483648 to 2147483647."),
+    ("li $v0, 5", "   ", "Enter an integer."),
+    ("li $v0, 6", "1.5.2", '"1.5.2" is not a number. Enter a number.'),
+    ("li $v0, 12", "", "Enter a character."),
+])
+def test_rejected_input_is_described_in_plain_words(program, value, message):
+    sim = build(program + "\n syscall")
+    sim.step()
+    assert sim.step()["state"] == "input_wait"
+    assert not sim.provide_input(value)
+    state = sim.get_state()
+    assert state["state"] == "input_wait" and state["error"] == message
 
 
 # --------------------------------------------------------------------------- CP0, mul, link address
@@ -937,7 +952,7 @@ def test_provide_input_endpoint_accepts_a_retry_after_rejected_read_int(client):
     resp = client.post("/api/simulate/provide_input", json={"input_data": "abc"})
     body = resp.get_json()
     assert body["state"] == "input_wait" and body["registers"][2] == 5
-    assert "Invalid input format" in body["error"]
+    assert body["error"] == '"abc" is not an integer. Enter an integer.'
 
     resp = client.post("/api/simulate/provide_input", json={"input_data": "42"})
     body = resp.get_json()

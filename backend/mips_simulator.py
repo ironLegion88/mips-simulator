@@ -35,6 +35,12 @@ HISTORY_DEPTH = 1000
 
 # Syscall code -> kind of input the pending read syscall wants
 INPUT_SYSCALLS = {5: "int", 6: "float", 7: "double", 8: "string", 12: "char"}
+# What each read syscall accepts, for the message shown when input is rejected
+INPUT_EXPECTED = {5: "an integer", 6: "a number", 7: "a number", 12: "a character"}
+
+
+class RejectedInput(ValueError):
+    """Input a read syscall cannot accept; the message is shown to the learner as is."""
 
 
 def _word_align(address):
@@ -1037,7 +1043,8 @@ class MipsSimulator:
         try:
             if syscall_code == 5: # read_int
                 value = int(input_data.strip()) # Attempt to parse integer
-                if not (-(1 << 31) <= value < (1 << 31)): raise ValueError("Input integer out of 32-bit signed range")
+                if not (-(1 << 31) <= value < (1 << 31)):
+                    raise RejectedInput(f"{value} does not fit in 32 bits. Enter an integer from {-(1 << 31)} to {(1 << 31) - 1}.")
                 self._set_register(2, value) # Store result in $v0
                 self.persistent_output += input_data.strip() + "\n" # Echo input
                 success = True
@@ -1054,7 +1061,7 @@ class MipsSimulator:
                 success = True
             elif syscall_code == 12: # read_char -> $v0
                 if not input_data:
-                    raise ValueError("Expected a character")
+                    raise RejectedInput("Enter a character.")
                 self._set_register(2, ord(input_data[0]) & 0xFF)
                 self.persistent_output += input_data[0]
                 success = True
@@ -1082,7 +1089,11 @@ class MipsSimulator:
 
         except ValueError as e: # Catch parsing errors (e.g., int("abc"))
             logger.error(f"Invalid input provided for syscall {syscall_code}: '{input_data}'. Error: {e}")
-            self.error_message = f"Invalid input format for syscall {syscall_code}: {e}" # Report format error
+            expected = INPUT_EXPECTED.get(syscall_code, "valid input")
+            shown = input_data.strip()
+            if isinstance(e, RejectedInput): self.error_message = str(e)
+            elif shown: self.error_message = f'"{shown}" is not {expected}. Enter {expected}.'
+            else: self.error_message = f"Enter {expected}."
             # $v0 still holds the syscall code, so the read stays pending and a retry can complete it
             self.input_needed = True # Still need input
             self.state = "input_wait" # Remain waiting
