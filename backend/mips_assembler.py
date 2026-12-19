@@ -67,6 +67,16 @@ class MipsAssembler:
         self.in_data_segment = False
         self.auto_align = True
 
+    def _entry_point(self):
+        """Where execution starts: main, when the program declares it .globl and it labels an
+        instruction (MARS's "start at main"); None means the first instruction."""
+        address = self.symbol_table.get("main")
+        if "main" not in self.global_symbols or address is None:
+            return None
+        if not self.base_text_address <= address < self.base_text_address + 4 * len(self.machine_code):
+            return None
+        return address
+
     def _align_data(self, boundary):
         """Advances the data address to a multiple of boundary. Labels at the unaligned address
         move with it, so a label on (or just before) an aligned directive names the data rather
@@ -286,6 +296,7 @@ class MipsAssembler:
         """ Pass 1: Build symbol table, parse lines, handle basic directives for address calculation.
         known_symbols: symbol table from a previous iteration, used to size pseudo-instructions exactly. """
         self.symbol_table = {}
+        self.global_symbols = set()
         self.parsed_lines = []
         self.errors = []
         self._start_pass()
@@ -339,6 +350,7 @@ class MipsAssembler:
                          self._add_error(line_num, f"Directive '{directive}' requires at least one symbol argument", original_text)
                      else:
                          logger.debug(f"Pass 1: Parsed '{directive}' for symbols: {', '.join(args)}")
+                         if directive == ".globl": self.global_symbols.update(args)
                      # These directives do not take space or change the current address
                      self.parsed_lines.append(parsed) # Store parsed line
                      continue # Move to next line
@@ -1092,7 +1104,8 @@ class MipsAssembler:
             "machine_code": formatted_output,
             "errors": self.errors,
             "data_segment": hex_data,
-            "address_map": self.address_to_line_map # Add the map here
+            "address_map": self.address_to_line_map, # Add the map here
+            "entry_point": self._entry_point() if not self.errors else None,
         }
         # --- END FIX ---
 

@@ -331,8 +331,10 @@ class MipsSimulator:
 
     # --- Program Loading ---
 
-    def load_program(self, machine_code_hex, data_segment_hex, base_text=TEXT_START, base_data=DATA_START):
-        """Loads assembled code (list of hex strings) and data (hex string) into the simulator."""
+    def load_program(self, machine_code_hex, data_segment_hex, base_text=TEXT_START, base_data=DATA_START, entry_point=None):
+        """Loads assembled code (list of hex strings) and data (hex string) into the simulator.
+        entry_point: the address to start at (the assembler's entry_point, i.e. a global main);
+        None starts at the first instruction."""
         self.reset() # Ensure clean state
         self.text_base = base_text
         self.data_base = base_data
@@ -377,6 +379,14 @@ class MipsSimulator:
             self.error_message = f"Invalid data segment hex format during load: '{e}'"
             logger.error(self.error_message)
             return False
+
+        if entry_point is not None:
+            if (entry_point & MASK32) not in self.instruction_map:
+                self.state = "error"
+                self.error_message = f"Entry point 0x{entry_point & MASK32:08x} is not the address of a loaded instruction"
+                logger.error(self.error_message)
+                return False
+            self.pc = entry_point & MASK32
 
         # Initialize stack pointer
         self.registers[29] = STACK_START # $sp

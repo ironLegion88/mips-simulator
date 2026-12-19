@@ -463,3 +463,20 @@ q: .asciiz "say \"#1\"", "#"
 def test_string_list_rejects_an_unquoted_item(assembler):
     result = assembler.assemble('.data\ns: .asciiz "ab", cd\n')
     assert any("string" in e["message"] for e in result["errors"]), result["errors"]
+
+
+def test_entry_point_is_a_global_main(assembler):
+    result = assembler.assemble(".text\n.globl main\nhelper: jr $ra\nmain: jal helper\nli $v0, 10\nsyscall\n")
+    assert not result["errors"], result["errors"]
+    assert result["entry_point"] == 0x00400004
+
+
+@pytest.mark.parametrize("code", [
+    "helper: jr $ra\nmain: li $v0, 10\nsyscall\n",                          # main is not global
+    ".globl main\nli $v0, 10\nsyscall\n",                                   # no main label
+    ".globl main\n.data\nmain: .word 1\n.text\nli $v0, 10\nsyscall\n",       # main is data
+])
+def test_entry_point_is_none_unless_main_is_a_global_instruction_label(assembler, code):
+    result = assembler.assemble(code)
+    assert not result["errors"], result["errors"]
+    assert result["entry_point"] is None

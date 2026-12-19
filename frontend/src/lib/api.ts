@@ -33,7 +33,7 @@ async function call<T>(path: string, init?: RequestInit & { json?: unknown }): P
 export const api = {
   assemble: (source: string) => call<AssembleResult>('/assemble', { json: { assembly: source } }),
   disassemble: (words: string[]) => call<{ assembly_code: string; errors: { message: string; line?: number }[] }>('/disassemble', { json: { machine_code: words } }),
-  load: (r: AssembleResult) => call<SimState>('/simulate/load', { json: { machine_code: r.machine_code, data_segment: r.data_segment } }),
+  load: (r: AssembleResult) => call<SimState>('/simulate/load', { json: { machine_code: r.machine_code, data_segment: r.data_segment, entry_point: r.entry_point ?? null } }),
   step: () => call<SimState>('/simulate/step', { json: {} }),
   stepBack: () => call<SimState>('/simulate/step_backward', { json: {} }),
   run: () => call<{ message: string }>('/simulate/run', { json: {} }),

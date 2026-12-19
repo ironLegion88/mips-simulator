@@ -79,7 +79,7 @@ function Transport({ compact = false }: { compact?: boolean }) {
       <button className={btn} onClick={() => void step()} disabled={running || busy} title="Step one instruction (F10)" aria-label="Step">
         <StepForward size={17} strokeWidth={1.8} />{!compact && <span className="hidden xl:inline">Step</span>}
       </button>
-      <button className={btn} onClick={() => void reset()} disabled={busy} title="Reset to the first instruction (Shift+F5)" aria-label="Reset">
+      <button className={btn} onClick={() => void reset()} disabled={busy} title="Reset to the start (Shift+F5)" aria-label="Reset">
         <RotateCcw size={16} strokeWidth={1.8} />
       </button>
     </div>

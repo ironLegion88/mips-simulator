@@ -1058,3 +1058,51 @@ def test_provide_input_endpoint_accepts_a_retry_after_rejected_read_int(client):
     assert resp.status_code == 200
     assert body["state"] == "paused" and body["error"] is None
     assert body["registers"][2] == 42
+
+
+HELPER_ABOVE_MAIN = """
+    .data
+    msg: .asciiz "main ran"
+    .text
+    .globl main
+    helper:
+        li $v0, 4
+        syscall
+        jr $ra
+    main:
+        la $a0, msg
+        jal helper
+        li $v0, 10
+        syscall
+"""
+
+
+def test_execution_starts_at_a_global_main():
+    result = MipsAssembler().assemble(HELPER_ABOVE_MAIN)
+    assert not result["errors"], result["errors"]
+    main = result["entry_point"]
+    assert main == TEXT_START + 12
+    sim = MipsSimulator()
+    assert sim.load_program([m["hex"] for m in result["machine_code"]], result["data_segment"], entry_point=main)
+    assert sim.get_state()["pc"] == main
+    state = sim.run()
+    assert state["state"] == "finished" and state["output"] == "main ran", state["error"]
+    while sim.history:
+        state = sim.step_backward()
+    assert state["pc"] == main                                  # back at main, not the first instruction
+
+
+def test_load_rejects_an_entry_point_that_is_not_an_instruction():
+    sim = MipsSimulator()
+    assert not sim.load_program(["0x00000000"], "", entry_point=TEXT_START + 4)
+    assert sim.state == "error" and "0x00400004" in sim.error_message
+
+
+def test_load_route_starts_at_the_entry_point(client):
+    asm = client.post("/api/assemble", json={"assembly": HELPER_ABOVE_MAIN}).get_json()
+    assert asm["entry_point"] == TEXT_START + 12
+    resp = client.post("/api/simulate/load", json={"machine_code": asm["machine_code"], "data_segment": asm["data_segment"],
+                                                    "entry_point": asm["entry_point"]})
+    assert resp.status_code == 200 and resp.get_json()["pc"] == TEXT_START + 12
+    resp = client.post("/api/simulate/load", json={"machine_code": asm["machine_code"], "data_segment": asm["data_segment"]})
+    assert resp.get_json()["pc"] == TEXT_START                    # without it, the first instruction
