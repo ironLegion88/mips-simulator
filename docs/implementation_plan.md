@@ -1,20 +1,23 @@
 # MIPS32 Interactive Simulator: Complete Implementation Plan
 
 - **Document type:** Delivery and implementation plan
-- **Status:** Draft for execution
+- **Status:** Historical record of Sprints 1–6; not maintained
 - **Version:** 2.0.0
 - **Last updated:** 2026-09-14
 - **Requirements baseline:** [MIPS32 Interactive Simulator Specification](requirements_specifications.md)
 
+> This is the plan the first six sprints followed. Tasks were ticked as each sprint closed, and several did not survive: the frontend rebuild replaced the React Flow datapath canvas and the profiler charts, the clock-stepped engine in `backend/mips_pipeline.py` was never finished and nothing uses it, and the virtual file system does not keep written data yet. The [README](../README.md) describes what the app does today.
+
 ## 1. Purpose
 
-This document translates the massive product specification into five dependency-gated development sprints. Each sprint delivers a testable, vertical slice of the application.
+This document translates the massive product specification into six dependency-gated development sprints. Each sprint delivers a testable, vertical slice of the application.
 
 1. **Sprint 1:** Advanced Execution Architecture & Multi-file Assembler.
 2. **Sprint 2:** Memory Hierarchy, Caching, and Coprocessors (FPU, System).
 3. **Sprint 3:** The IDE, Time-Travel Debugger, and Global UI Shell.
 4. **Sprint 4:** Microarchitecture, Pipeline, and React Flow Hardware Visualization.
 5. **Sprint 5:** Profiler, Metrics, MMIO, and Polish.
+6. **Sprint 6:** WebSockets, Debugging, and Visualizations.
 
 ## 2. Planning Principles
 
@@ -130,7 +133,7 @@ A story is complete only when:
 
 ---
 
-## 9. Sprint 6: WebSockets, Debugging, and Visualizations (Upcoming)
+## 9. Sprint 6: WebSockets, Debugging, and Visualizations
 
 ### 9.1 Epic: Real-Time Networking [Req: NW-001]
 * **[x] Task S6-E1-T1: WebSocket Backend Stream**
