@@ -1188,3 +1188,53 @@ def test_three_operand_div_by_a_zero_register_runs_break():
     state = build("li $t3, 7\ndiv $t2, $t3, $zero\nli $v0, 10\nsyscall").run()
     assert state["error"] == "Runtime exception at 0x00400008: break instruction executed; no code given."
     assert cause_code(state) == 9
+
+
+# --------------------------------------------------------------------------- address operands
+
+def test_loads_and_stores_through_labels():
+    state = build("""
+    .data
+    value:  .word 41
+    array:  .word 1, 2, 3, 4
+    bytes:  .byte 7, -8, 9
+    single: .float 2.5
+    .text
+        lw   $t0, value
+        addi $t0, $t0, 1
+        sw   $t0, value
+        lw   $s0, value
+        li   $t1, 4
+        lw   $s1, array($t1)
+        lw   $s2, array+12
+        li   $t2, 99
+        sw   $t2, array+8($zero)
+        lw   $s3, array+8
+        li   $t3, 1
+        lb   $s4, bytes($t3)
+        lbu  $s5, bytes+1
+        l.s  $f0, single
+        s.s  $f0, array
+        lw   $s6, array
+        lw   $s7, 0x10010000
+    """).run()
+    r = state["registers"]
+    assert state["state"] == "finished", state["error"]
+    assert (r[16], r[17], r[18], r[19]) == (42, 2, 4, 99)
+    assert r[20] == (-8) & 0xFFFFFFFF and r[21] == 0xF8
+    assert r[22] == float_to_bits32(2.5) and r[23] == 42
+
+
+def test_forward_referenced_data_label_after_text_keeps_later_labels_right():
+    # lw label($reg) is three instructions; the label is only known once .data has been read
+    words = assemble_hex("""
+    .text
+        lw   $t0, later($t1)
+        j    end
+        nop
+    end: nop
+    .data
+    later: .word 7
+    """)
+    assert words[:3] == ["0x3c011001", "0x00290821", "0x8c280000"]
+    assert words[3] == "0x08100005"                 # j end: end is the sixth word
