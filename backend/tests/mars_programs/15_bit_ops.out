@@ -1,0 +1,9 @@
+x and y  = 0x02040078
+x xor y  = 0x1D3B5687
+not x    = 0xEDCBA987
+-256 srl 4 = 0x0FFFFFF0
+-256 sra 4 = 0xFFFFFFF0
+lowest set bit of x = 0x00000008
+bits set in x: 13
+signed:   0xFFFFFFFF < 1
+unsigned: 0xFFFFFFFF > 1
