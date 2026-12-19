@@ -132,7 +132,7 @@ backend/
   timing_model.py         pipeline and cache timing
   cache_simulator.py      cache levels used by the timing model
   mips_fpu.py  mips_coproc0.py  mips_mmu.py  vfs.py
-  tests/                  pytest suite
+  tests/                  pytest suite; mars_programs/ holds whole programs checked against MARS
 frontend/src/
   app/                    routes: / (Code), datapath, memory, profile, convert, learn
   components/             editor, inspector, datapath and pipeline figures, app shell
@@ -154,6 +154,8 @@ npx tsc --noEmit                    # type-check
 npm run lint
 npm run build                       # fails on type or lint errors too
 ```
+
+Besides unit tests, the backend suite runs the complete programs in [`backend/tests/mars_programs/`](backend/tests/mars_programs/) (strings, arithmetic, sorting and searching, recursion, procedures and the stack, jump tables, linked data, bit operations and console input) and checks that each prints exactly what MARS 4.5 printed for it. To add a program, put `NN_name.asm` (and `NN_name.in` if it reads input) in that folder and capture its output with `python backend/tests/mars_programs/regenerate.py path/to/Mars4_5.jar NN_name`.
 
 ## Roadmap
 
