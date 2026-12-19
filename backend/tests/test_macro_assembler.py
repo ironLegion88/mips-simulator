@@ -79,3 +79,70 @@ def test_macro_assembler():
     res_multi = assembler.assemble(multi_files)
     assert not res_multi['errors']
     assert len(res_multi['data_segment']) == 8 # 42 in a word, padded due to base addresses? wait, base is 0x10010000, 42 is one word, length=4 (wait, hex string is 8 chars).
+
+
+# --------------------------------------------------------------------------- .eqv
+
+def eqv_texts(content, filename="main.s"):
+    pre = MipsPreprocessor()
+    lines = pre.preprocess([{"filename": filename, "content": content}])
+    return [l["text"].strip() for l in lines if l["text"].strip()], pre.errors
+
+
+def test_eqv_substitutes_whole_identifiers_on_later_lines():
+    texts, errors = eqv_texts('''
+    .eqv SIZE 10
+    .eqv A, 5
+    .eqv ALIAS A        # one name may refer to another
+    .eqv REG $t2
+    .eqv ADDR arr+4
+    .eqv SIZE 10        # the same value again is allowed
+    msg: .asciiz "SIZE"
+    li REG, SIZE        # SIZE in a comment stays
+    li $t0, ALIAS
+    lw $t1, ADDR($t3)
+    li $t4, SIZES
+    li $t5, 'A'
+    ''')
+    assert not errors
+    assert texts == ['msg: .asciiz "SIZE"', 'li $t2, 10        # SIZE in a comment stays',
+                     'li $t0, 5', 'lw $t1, arr+4($t3)', 'li $t4, SIZES', "li $t5, 'A'"]
+
+
+def test_eqv_names_do_not_carry_into_the_next_file():
+    pre = MipsPreprocessor()
+    lines = pre.preprocess([{"filename": "a.s", "content": ".eqv N 3\nli $t0, N"},
+                            {"filename": "b.s", "content": "li $t1, N"}])
+    assert [l["text"] for l in lines if l["text"]] == ["li $t0, 3", "li $t1, N"]
+
+
+@pytest.mark.parametrize("content, line, message", [
+    (".eqv X 1\n.eqv X 2", 2, '"X" is already defined'),
+    (".eqv Y (Y)", 1, "Cannot substitute Y for itself in .eqv directive"),
+    ("nop\n.eqv Z", 2, ".eqv needs a name and a value"),
+    (".eqv P Q\n.eqv Q P\nli $t0, P", 3, "The .eqv names on this line refer to each other without end"),
+])
+def test_eqv_errors_point_at_their_line(content, line, message):
+    errors = MipsAssembler().assemble(content)["errors"]
+    assert errors[0]["line"] == line and errors[0]["message"].startswith(message)
+
+
+def test_eqv_program_assembles_and_runs():
+    from backend.mips_simulator import MipsSimulator
+    r = MipsAssembler().assemble('''
+    .eqv PRINT_INT 1
+    .eqv EXIT 10
+    .eqv COUNT 3
+    .text
+    main:
+        li $a0, COUNT
+        li $v0, PRINT_INT
+        syscall
+        li $v0, EXIT
+        syscall
+    ''')
+    assert not r["errors"], r["errors"]
+    sim = MipsSimulator()
+    assert sim.load_program([m["hex"] for m in r["machine_code"]], r["data_segment"])
+    state = sim.run()
+    assert state["state"] == "finished" and state["output"] == "3"

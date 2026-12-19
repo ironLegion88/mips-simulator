@@ -3,14 +3,104 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+_EQV_RE = re.compile(r'^\s*(?:[A-Za-z_]\w*\s*:\s*)?\.eqv(?:\s+(.*))?$', re.IGNORECASE)
+_EQV_OPERANDS_RE = re.compile(r'^([A-Za-z_]\w*)\s*,?\s*(.*)$')
+_MAX_EQV_ROUNDS = 32
+
+
+def _identifiers(line):
+    """(start, end) of each identifier in line that is not part of a register ($t0), a directive
+    (.word), a macro parameter (%arg), a number (0x1f), a quoted string or character, or a comment."""
+    spans, quote, escaped, i, n = [], None, False, 0, len(line)
+    while i < n:
+        ch = line[i]
+        if quote:
+            if escaped: escaped = False
+            elif ch == '\\': escaped = True
+            elif ch == quote: quote = None
+            i += 1
+        elif ch in '"\'':
+            quote = ch
+            i += 1
+        elif ch == '#':
+            break
+        elif (ch.isalpha() or ch == '_') and not (i and (line[i - 1].isalnum() or line[i - 1] in '_$.%')):
+            j = i + 1
+            while j < n and (line[j].isalnum() or line[j] == '_'):
+                j += 1
+            spans.append((i, j))
+            i = j
+        else:
+            i += 1
+    return spans
+
+
+def _strip_comment(text):
+    """text up to a '#' that is outside quotes."""
+    quote, escaped = None, False
+    for i, ch in enumerate(text):
+        if quote:
+            if escaped: escaped = False
+            elif ch == '\\': escaped = True
+            elif ch == quote: quote = None
+        elif ch in '"\'':
+            quote = ch
+        elif ch == '#':
+            return text[:i]
+    return text
+
 class MipsPreprocessor:
     def __init__(self):
         self.macros = {}
         self.errors = []
 
-    def _add_error(self, message):
-        self.errors.append({"message": message})
+    def _add_error(self, message, line_obj=None):
+        error = {"message": message}
+        if line_obj:
+            error.update(line=line_obj['line_num'], text=line_obj['text'])
+        self.errors.append(error)
         logger.error(f"Preprocessor error: {message}")
+
+    def _apply_eqv(self, lines):
+        """.eqv NAME value, as in MARS: every later whole-identifier NAME in the same file becomes
+        value, outside strings and comments, until no names are left. The .eqv lines become blank."""
+        out, symbols, filename = [], {}, None
+        for line_obj in lines:
+            if line_obj['filename'] != filename:          # each file has its own names
+                symbols, filename = {}, line_obj['filename']
+            text = line_obj['text']
+            m = _EQV_RE.match(_strip_comment(text))
+            if m:
+                self._define_eqv((m.group(1) or '').strip(), symbols, line_obj)
+                out.append({**line_obj, 'text': ''})
+                continue
+            if symbols:
+                text = self._substitute(text, symbols, line_obj)
+            out.append({**line_obj, 'text': text})
+        return out
+
+    def _define_eqv(self, operands, symbols, line_obj):
+        m = _EQV_OPERANDS_RE.match(operands)
+        if not operands or not m or not m.group(2).strip():
+            self._add_error(".eqv needs a name and a value, as in '.eqv SIZE 10'", line_obj)
+            return
+        name, value = m.group(1), m.group(2).strip()
+        if any(value[s:e] == name for s, e in _identifiers(value)):
+            self._add_error(f"Cannot substitute {name} for itself in .eqv directive", line_obj)
+        elif name in symbols and symbols[name] != value:
+            self._add_error(f'"{name}" is already defined', line_obj)
+        else:
+            symbols[name] = value
+
+    def _substitute(self, text, symbols, line_obj):
+        for _ in range(_MAX_EQV_ROUNDS):
+            spans = [(s, e) for s, e in _identifiers(text) if text[s:e] in symbols]
+            if not spans:
+                return text
+            for s, e in reversed(spans):
+                text = text[:s] + symbols[text[s:e]] + text[e:]
+        self._add_error("The .eqv names on this line refer to each other without end", line_obj)
+        return text
 
     def preprocess(self, files: list[dict]) -> list[dict]:
         """
@@ -31,7 +121,8 @@ class MipsPreprocessor:
                     'line_num': i + 1,
                     'text': line
                 })
-            
+        merged_lines = self._apply_eqv(merged_lines)
+
         # First, extract all macro definitions.
         processed_lines = []
         in_macro_def = False
