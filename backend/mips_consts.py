@@ -207,19 +207,29 @@ def _expand_li(parsed_line, symbol_table, current_address):
 
 
 def _expand_la(parsed_line, symbol_table, current_address):
-    # la $dst, label | label+N | constant. A label's address is always lui $at then ori, as in
-    # MARS, so the size does not depend on where the label ends up.
+    # la $dst, address: a constant, label or label+N, optionally indexed as off($reg) or ($reg).
+    # A label's address is always lui $at then ori, as in MARS, so its size does not depend on
+    # where the label ends up; an index register is added with add.
     ops = parsed_line["operands"]
     if len(ops) != 2: return None
-    dst, target = ops
-    try:
-        return _load_constant(dst, parse_int(target))
-    except ValueError:
-        pass
-    addr = _resolve_address_operand(target, symbol_table)
-    if addr is None: return None # Error should be added by caller
-    return [{"instruction": "lui", "operands": ["$at", str(addr >> 16)]},
-            {"instruction": "ori", "operands": [dst, "$at", str(addr & 0xFFFF)]}]
+    dst, operand = ops
+    term, reg = _split_address(operand)
+    if not term:                                                # la $dst, ($reg)
+        return [_ins("addi", dst, reg, "0")] if reg else None
+    found = _address_value(term, symbol_table)
+    if isinstance(found, str):
+        return found
+    value, is_label = found
+    if not reg:
+        if not is_label:
+            return _load_constant(dst, value)
+        return [_ins("lui", "$at", str(value >> 16)), _ins("ori", dst, "$at", str(value & 0xFFFF))]
+    value &= 0xFFFFFFFF
+    if not is_label and value <= 0xFFFF:
+        load = [_ins("ori", "$at", "$zero", str(value))]
+    else:
+        load = [_ins("lui", "$at", str(value >> 16)), _ins("ori", "$at", "$at", str(value & 0xFFFF))]
+    return load + [_ins("add", dst, reg, "$at")]
 
 # --- MARS pseudo-instructions ---
 # Each expansion below is the one MARS lists in its PseudoOps table, so programs assemble
@@ -509,24 +519,71 @@ def _resolve_address_operand(target, symbol_table):
         return None
 
 
-def _make_fp_mem_pseudo(base_instr):
-    """l.s / s.s / l.d / s.d: either 'ft, off($base)' (already split by the parser) or 'ft, label'."""
+_ADDRESS_OPERAND = _re.compile(r'^(.*?)\s*\(\s*(\$\w+)\s*\)$')
+_LABEL_EXPRESSION = _re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:[+-]\s*(?:0x[0-9a-fA-F]+|\d+))?$')
+
+
+def _split_address(text):
+    """'off($reg)' or '($reg)' -> (off, '$reg'); anything else -> (text, None)."""
+    m = _ADDRESS_OPERAND.match(text.strip())
+    return (m.group(1).strip(), m.group(2)) if m else (text.strip(), None)
+
+
+def _address_value(text, symbol_table):
+    """The value of a constant, label or label+N address term: (value, is_label), or an error string."""
+    try:
+        value = _signed32(parse_int(text))
+        return (value, False) if value is not None else f"Address '{text}' does not fit in 32 bits"
+    except ValueError:
+        pass
+    m = _LABEL_EXPRESSION.match(text)
+    if not m:
+        return f"Invalid memory operand format: '{text}'. Expected a label, a constant or 'offset($reg)'"
+    if m.group(1) not in symbol_table:
+        return f"Undefined label: '{m.group(1)}'"
+    return _resolve_address_operand(text, symbol_table), True
+
+
+def _hi_lo(value):
+    """Halves for 'lui $at, hi' then 'op rt, lo($at)': lo is sign-extended by the access, so hi absorbs its borrow."""
+    value &= 0xFFFFFFFF
+    lo = value & 0xFFFF
+    lo -= 0x10000 if lo & 0x8000 else 0
+    return ((value - lo) >> 16) & 0xFFFF, lo
+
+
+def _make_memory_op(base, form):
+    """A load or store, 'rt, address', expanded as MARS does. The address is off($reg), ($reg),
+    a constant, a label, label+N, or one of those last two indexed by a register.
+    form: 'int' for lw, sb and the rest, 'fp' for lwc1/swc1/ldc1/sdc1, 'fp_pseudo' for
+    l.s/s.s/l.d/s.d, which MARS expands through $at even for a 16-bit offset."""
     def handler(parsed_line, symbol_table, current_address):
         ops = parsed_line["operands"]
-        if len(ops) == 3:
-            return [{"instruction": base_instr, "operands": list(ops)}]
         if len(ops) != 2:
-            return None
-        ft, target = ops
-        addr = _resolve_address_operand(target, symbol_table)
-        if addr is None:
-            return None
-        lo = addr & 0xFFFF
-        lo_signed = lo - 0x10000 if lo & 0x8000 else lo
-        hi = ((addr - lo_signed) >> 16) & 0xFFFF
-        return [{"instruction": "lui", "operands": ["$at", str(hi)]},
-                {"instruction": base_instr, "operands": [ft, str(lo_signed), "$at"]}]
+            return f"Incorrect operand count for '{parsed_line['instruction']}'. Expected 2, got {len(ops)}."
+        rt, operand = ops
+        term, reg = _split_address(operand)
+        if not term:                                            # ($reg)
+            return [_ins(base, rt, "0", reg)]
+        found = _address_value(term, symbol_table)
+        if isinstance(found, str):
+            return found
+        value, is_label = found
+        if not is_label:
+            if _fits16(value) and not (reg and form == "fp_pseudo"):
+                return [_ins(base, rt, str(value), reg or "$zero")]
+            if form == "int" and 0 <= value <= 0xFFFF:          # unsigned 16-bit: ori, offset 0
+                add = [_ins("addu", "$at", "$at", reg)] if reg else []
+                return [_ins("ori", "$at", "$zero", str(value))] + add + [_ins(base, rt, "0", "$at")]
+        hi, lo = _hi_lo(value)
+        add = [_ins("addu", "$at", "$at", reg)] if reg else []
+        return [_ins("lui", "$at", str(hi))] + add + [_ins(base, rt, str(lo), "$at")]
     return handler
+
+
+_INT_MEMORY_OPS = ("lw", "sw", "lb", "lbu", "lh", "lhu", "sb", "sh")
+_FP_MEMORY_OPS = ("lwc1", "swc1", "ldc1", "sdc1")
+_FP_MEMORY_PSEUDO = {"l.s": "lwc1", "s.s": "swc1", "l.d": "ldc1", "s.d": "sdc1"}
 
 
 def _load_word_into_fpr(bits, fpr_name):
@@ -572,12 +629,15 @@ def _expand_li_d(parsed_line, symbol_table, current_address):
 
 
 PSEUDO_INSTRUCTIONS.update({
+    **{name: f"_expand_{name}" for name in _INT_MEMORY_OPS + _FP_MEMORY_OPS},
     "l.s": "_expand_l_s", "s.s": "_expand_s_s", "l.d": "_expand_l_d", "s.d": "_expand_s_d",
     "li.s": "_expand_li_s", "li.d": "_expand_li_d",
 })
 PSEUDO_HANDLERS.update({
-    "_expand_l_s": _make_fp_mem_pseudo("lwc1"), "_expand_s_s": _make_fp_mem_pseudo("swc1"),
-    "_expand_l_d": _make_fp_mem_pseudo("ldc1"), "_expand_s_d": _make_fp_mem_pseudo("sdc1"),
+    **{f"_expand_{name}": _make_memory_op(name, "int") for name in _INT_MEMORY_OPS},
+    **{f"_expand_{name}": _make_memory_op(name, "fp") for name in _FP_MEMORY_OPS},
+    **{f"_expand_{name.replace('.', '_')}": _make_memory_op(base, "fp_pseudo")
+       for name, base in _FP_MEMORY_PSEUDO.items()},
     "_expand_li_s": _expand_li_s, "_expand_li_d": _expand_li_d,
 })
 
@@ -587,5 +647,6 @@ PSEUDO_SIZE_ESTIMATE = {
     "_expand_li": 2, "_expand_la": 2, "_expand_blt": 2, "_expand_bgt": 2, "_expand_ble": 2, "_expand_bge": 2,
     "_expand_div": 4, "_expand_divu": 4, "_expand_rem": 4, "_expand_remu": 4,
     "_expand_l_s": 2, "_expand_s_s": 2, "_expand_l_d": 2, "_expand_s_d": 2,
+    **{f"_expand_{name}": 2 for name in _INT_MEMORY_OPS + _FP_MEMORY_OPS},
     "_expand_li_s": 3, "_expand_li_d": 6,
 }

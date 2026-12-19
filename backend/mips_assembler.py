@@ -13,11 +13,6 @@ from backend.mips_consts import (
 )
 import struct
 
-# Instructions whose second operand uses the 'offset($base)' memory syntax
-MEMORY_OPS = {'lw', 'sw', 'lb', 'sb', 'lh', 'sh', 'lbu', 'lhu', 'lwl', 'lwr', 'swl', 'swr',
-              'lwc1', 'swc1', 'ldc1', 'sdc1'}
-# FP load/store pseudo-ops: accept either 'offset($base)' or a label
-FP_MEM_PSEUDO_OPS = {'l.s', 's.s', 'l.d', 's.d'}
 # Data directives that are automatically aligned to their natural size (MARS turns this off with .align 0)
 AUTO_ALIGN_DIRECTIVES = {'.half': 2, '.word': 4, '.float': 4, '.double': 8}
 
@@ -143,29 +138,6 @@ class MipsAssembler:
                  return None
             return val # Already positive and within range
 
-    def _parse_memory_operand(self, operand_str, line_num, instruction_text):
-        """ Parses 'offset($register)' or '($register)'. Returns (offset_int, reg_name_str) or None, None on error. """
-        match = re.match(r'^\s*(-?(?:0[xX][0-9a-fA-F]+|\d+))?\s*\(\s*(\$[a-zA-Z0-9]+)\s*\)\s*$', operand_str)
-        if match:
-            offset_str = match.group(1)
-            reg_name = match.group(2)
-            if not offset_str:
-                offset = 0 # Default offset is 0 if omitted
-            elif offset_str.lstrip('-').lower().startswith('0x'):
-                offset = int(offset_str, 16)
-            else:
-                offset = int(offset_str, 10)
-            return offset, reg_name
-        else:
-             # Check for just a bare register e.g. '($sp)' which implies 0 offset
-             match_bare = re.match(r'^\s*\(\s*(\$[a-zA-Z0-9]+)\s*\)\s*$', operand_str)
-             if match_bare:
-                 reg_name = match_bare.group(1)
-                 return 0, reg_name
-
-             self._add_error(line_num, f"Invalid memory operand format: '{operand_str}'. Expected 'offset($reg)' or '($reg)'.", instruction_text)
-             return None, None
-
     def _parse_string_list(self, args_str, directive, line_num, original_line):
         """Operands of .ascii/.asciiz: one or more double-quoted strings separated by commas
         (MARS also accepts spaces). Returns the unescaped strings; on a malformed operand, adds
@@ -244,33 +216,11 @@ class MipsAssembler:
         # Split operands by comma (not inside a quoted character), trim whitespace
         operands = split_operands(operands_str)
 
-        # Check for instructions that use memory format 'offset($reg)' and pre-parse if applicable
-        is_memory_op = instruction in MEMORY_OPS
-        # l.s/s.s/l.d/s.d take either a memory operand or a label
-        if instruction in FP_MEM_PSEUDO_OPS and len(operands) == 2 and '(' in operands[1]:
-            is_memory_op = True
-        parsed_operands = []
-
-        if is_memory_op and len(operands) == 2:
-             # Expects rt, offset($rs) format potentially
-             reg_op = operands[0]
-             mem_op_str = operands[1]
-             offset, base_reg = self._parse_memory_operand(mem_op_str, line_num, original_line)
-             if base_reg is not None: # Successfully parsed memory format
-                 # Standardize order: rt, imm, rs (imm is the offset)
-                 parsed_operands = [reg_op, str(offset), base_reg]
-             else:
-                 # Error added by _parse_memory_operand. Treat as format error below.
-                 parsed_operands = operands # Use original for operand count check
-        else:
-            # For non-memory ops or memory ops with wrong number of comma-separated parts
-            parsed_operands = operands
-
         return {
             "type": "instruction",
             "label": label,
             "instruction": instruction,
-            "operands": parsed_operands, # Use the potentially restructured list
+            "operands": operands,
             "line_num": line_num,
             "original_text": original_line
         }
@@ -286,8 +236,8 @@ class MipsAssembler:
                 expanded = handler_func(dict(parsed), symbols, self.current_address)
             except Exception:
                 expanded = None
-        if expanded:
-            return 4 * (len(expanded) if isinstance(expanded, list) else 1)
+        if isinstance(expanded, list) and expanded:
+            return 4 * len(expanded)
         return 4 * PSEUDO_SIZE_ESTIMATE.get(handler_key, 1)
 
     def first_pass(self, lines_data, known_symbols=None):
@@ -461,6 +411,9 @@ class MipsAssembler:
                             if expanded is None:
                                 logger.warning(f"Pass 2a: Expansion failed for '{instruction_name}' on line {line_num}")
                                 self._add_error(line_num, f"Invalid operands for pseudo-instruction '{instruction_name}'", original_text)
+                                expanded_base_instructions = []
+                            elif isinstance(expanded, str):      # the expansion's own error message
+                                self._add_error(line_num, expanded, original_text)
                                 expanded_base_instructions = []
                             else:
                                 expanded_base_instructions = expanded if isinstance(expanded, list) else [expanded]

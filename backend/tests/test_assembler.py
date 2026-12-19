@@ -615,3 +615,73 @@ def test_constants_with_the_top_bit_set_are_negative_as_in_mars(assembler, sourc
 @pytest.mark.parametrize("source", ["li $t0, 0x100000000", "li $t0, -2147483649", "blt $t0, 0x100000000, end"])
 def test_constant_wider_than_32_bits_is_an_error(assembler, source):
     assert assembler.assemble(f"{source}\nend: nop")["errors"]
+
+
+# After "myvar: .word 5" at 0x10010000 and "main:" at 0x00400000, the words MARS 4.5
+# assembles each address form to.
+MARS_ADDRESS_ENCODINGS = [
+    ("lw $t0, 4($t1)", "8d280004"),
+    ("lw $t0, ($t1)", "8d280000"),
+    ("lw $t0, 100000($t1)", "3c010002 00290821 8c2886a0"),
+    ("lw $t0, -100000($t1)", "3c01fffe 00290821 8c287960"),
+    ("lw $t0, myvar", "3c011001 8c280000"),
+    ("lw $t0, myvar+8", "3c011001 8c280008"),
+    ("lw $t0, myvar($t1)", "3c011001 00290821 8c280000"),
+    ("lw $t0, myvar+8($t1)", "3c011001 00290821 8c280008"),
+    ("lw $t0, 100", "8c080064"),
+    ("lw $t0, -100", "8c08ff9c"),
+    ("lw $t0, 100000", "3c010002 8c2886a0"),
+    ("lw $t0, 0x1001fffc", "3c011002 8c28fffc"),
+    ("sw $t0, myvar", "3c011001 ac280000"),
+    ("sw $t0, myvar($t1)", "3c011001 00290821 ac280000"),
+    ("lb $t0, myvar+1", "3c011001 80280001"),
+    ("lbu $t0, myvar($t1)", "3c011001 00290821 90280000"),
+    ("lh $t0, myvar", "3c011001 84280000"),
+    ("lhu $t0, myvar", "3c011001 94280000"),
+    ("sb $t0, myvar", "3c011001 a0280000"),
+    ("sh $t0, myvar+2", "3c011001 a4280002"),
+    ("lwc1 $f1, myvar", "3c011001 c4210000"),
+    ("l.s $f1, 4($t0)", "3c010000 00280821 c4210004"),
+    ("l.s $f1, ($t0)", "c5010000"),
+    ("s.s $f1, 4($t0)", "3c010000 00280821 e4210004"),
+    ("l.d $f2, 8($t0)", "3c010000 00280821 d4220008"),
+    ("s.d $f2, -8($t0)", "3c010000 00280821 f422fff8"),
+    ("l.s $f1, myvar($t0)", "3c011001 00280821 c4210000"),
+    ("l.s $f1, myvar+4", "3c011001 c4210004"),
+    ("lwc1 $f1, 4($t0)", "c5010004"),
+    ("ldc1 $f2, myvar", "3c011001 d4220000"),
+    ("lw $t0, 32767($t1)", "8d287fff"),
+    ("lw $t0, 32768($t1)", "34018000 00290821 8c280000"),
+    ("lw $t0, 0($t1)", "8d280000"),
+    ("la $t1, ($t2)", "21490000"),
+    ("la $t1, 100($t2)", "34010064 01414820"),
+    ("la $t1, -100($t2)", "3c01ffff 3421ff9c 01414820"),
+    ("la $t1, 0($t2)", "34010000 01414820"),
+    ("la $t1, 100000($t2)", "3c010001 342186a0 01414820"),
+    ("la $t1, myvar($t2)", "3c011001 34210000 01414820"),
+    ("la $t1, myvar+4($t2)", "3c011001 34210004 01414820"),
+    ("la $t1, 40000", "34099c40"),
+    ("la $t1, myvar", "3c011001 34290000"),
+    ("la $t1, main", "3c010040 34290000"),
+]
+
+
+@pytest.mark.parametrize("source, words", MARS_ADDRESS_ENCODINGS)
+def test_address_operands_assemble_to_the_same_words_as_mars(assembler, source, words):
+    result = assembler.assemble(f".data\nmyvar: .word 5\n.text\nmain:\n{source}")
+    assert not result["errors"], result["errors"]
+    assert [m["hex"][2:] for m in result["machine_code"]] == words.split()
+
+
+@pytest.mark.parametrize("source, message", [
+    ("lw $t0, nowhere", "Undefined label: 'nowhere'"),
+    ("sw $t0, nowhere+4($t1)", "Undefined label: 'nowhere'"),
+    ("lw $t0, 4(t1)", "Invalid memory operand format: '4(t1)'"),
+    ("lw $t0, 0x100000000", "does not fit in 32 bits"),
+    ("la $t0, nowhere", "Undefined label: 'nowhere'"),
+    ("lw $t0", "Incorrect operand count for 'lw'. Expected 2, got 1."),
+    ("l.s $f0, 4($t0), 8", "Incorrect operand count for 'l.s'. Expected 2, got 3."),
+])
+def test_bad_address_operand_is_described(assembler, source, message):
+    errors = assembler.assemble(source)["errors"]
+    assert errors and message in errors[0]["message"]
