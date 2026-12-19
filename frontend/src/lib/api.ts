@@ -47,6 +47,8 @@ export const api = {
 };
 
 let socket: Socket | null = null;
+export const socketConnected = () => socket?.connected ?? false;
+
 export function connectSocket(onState: (s: SimState) => void, onStatus: (connected: boolean) => void) {
   if (socket) return socket;
   socket = io(API_ORIGIN, { transports: ['websocket', 'polling'], reconnectionDelayMax: 4000 });
