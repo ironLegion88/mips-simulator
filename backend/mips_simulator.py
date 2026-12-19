@@ -1089,15 +1089,16 @@ class MipsSimulator:
                 self.persistent_output += input_data[0]
                 success = True
             elif syscall_code == 8: # read_string
-                 buffer_addr = self.registers[4]; max_len = self.registers[5]
-                 self.persistent_output += input_data # Echo raw input (newline handling depends on input source)
-                 input_to_store = input_data[:max_len-1] # Truncate
-                 logger.info(f"Syscall read_string: Received '{input_data}', storing '{input_to_store}' (max len {max_len})")
-                 byte_count = 0
-                 for char in input_to_store:
-                     if not self.write_memory(buffer_addr + byte_count, _signed_bits(ord(char), 8), 1): raise MemoryError("Failed to write character")
-                     byte_count += 1
-                 if not self.write_memory(buffer_addr + byte_count, 0, 1): raise MemoryError("Failed to write null terminator") # Null term
+                 # As MARS: at most $a1 - 1 characters, then a newline if there is room, then a NUL.
+                 # With $a1 = 1 only the NUL is stored; with $a1 <= 0, nothing.
+                 buffer_addr = self.registers[4]
+                 room = to_signed_32(self.registers[5]) - 1
+                 text = input_data[:max(room, 0)]
+                 stored = text + ("\n" if len(text) < room else "") + ("\0" if room >= 0 else "")
+                 self.persistent_output += input_data + "\n" # Echo the line as typed
+                 logger.info(f"Syscall read_string: Received '{input_data}', storing {stored!r}")
+                 for i, char in enumerate(stored):
+                     if not self.write_memory(buffer_addr + i, _signed_bits(ord(char), 8), 1): raise MemoryError("Failed to write character")
                  success = True
             else:
                  logger.error(f"Provide_input called while waiting, but syscall code {syscall_code} is not a read syscall.")

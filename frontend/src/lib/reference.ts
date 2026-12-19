@@ -99,7 +99,7 @@ export const SYSCALLS: { code: number; name: string; args: string; result: strin
   { code: 5, name: 'read_int', args: '', result: '$v0 = integer read' },
   { code: 6, name: 'read_float', args: '', result: '$f0 = float read' },
   { code: 7, name: 'read_double', args: '', result: '$f0 = double read' },
-  { code: 8, name: 'read_string', args: '$a0 = buffer, $a1 = length', result: 'buffer filled' },
+  { code: 8, name: 'read_string', args: '$a0 = buffer, $a1 = length', result: 'up to length − 1 characters, then a newline if there is room, then a NUL' },
   { code: 9, name: 'sbrk', args: '$a0 = bytes', result: '$v0 = address of new heap memory' },
   { code: 10, name: 'exit', args: '', result: '' },
   { code: 11, name: 'print_char', args: '$a0 = character', result: '' },

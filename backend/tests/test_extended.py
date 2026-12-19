@@ -1258,3 +1258,29 @@ def test_jump_table_of_labels_dispatches():
     """).run()
     assert state["state"] == "finished", state["error"]
     assert state["registers"][3] == 12
+
+
+@pytest.mark.parametrize("length, line, stored", [
+    (10, "world", b"world\n\0"),     # room for the newline MARS adds
+    (6, "world", b"world\0"),        # exactly $a1 - 1 characters: no room for it
+    (5, "world", b"worl\0"),
+    (10, "", b"\n\0"),
+    (1, "world", b"\0"),
+    (0, "world", b""),               # nothing is stored
+])
+def test_read_string_stores_like_mars(length, line, stored):
+    sim = build(f"""
+    .data
+    buf: .word -1, -1, -1
+    .text
+        li   $v0, 8
+        la   $a0, buf
+        li   $a1, {length}
+        syscall
+    """)
+    assert sim.run()["state"] == "input_wait"
+    assert sim.provide_input(line)
+    state = sim.run()
+    assert state["state"] == "finished", state["error"]
+    assert bytes(sim.memory.get(DATA_START + i, 0) for i in range(12)) == stored + b"\xff" * (12 - len(stored))
+    assert state["output"].endswith(line + "\n")      # the console echo ends the line

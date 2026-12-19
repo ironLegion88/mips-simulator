@@ -623,9 +623,9 @@ def test_step_syscall_read_string(simulator):
     assert state["state"] == "paused" and state["input_needed"] == False
     assert state["pc"] == TEXT_START + 16 # PC advanced past syscall
 
-    # Verify memory content
-    mem_bytes = bytearray(simulator.memory[0x10010000 + i] for i in range(len(input_str) + 1))
-    assert mem_bytes == b"world\0"
+    # Verify memory content: the line, the newline MARS adds when there is room, then NUL
+    mem_bytes = bytearray(simulator.memory[0x10010000 + i] for i in range(len(input_str) + 2))
+    assert mem_bytes == b"world\n\0"
 
     # Test input longer than buffer
     sim.pc = TEXT_START + 12 # Reset PC
