@@ -26,7 +26,8 @@ interface Store {
   breakpoints: number[];
   connected: boolean | null;
   busy: boolean;
-  notice: { kind: 'error' | 'info'; text: string } | null;
+  /** `offline` marks the "can't reach the simulator" notice, which only a reply from the backend clears. */
+  notice: { kind: 'error' | 'info'; text: string; offline?: boolean } | null;
   consoleUnread: boolean;
 
   theme: Theme;
@@ -63,6 +64,10 @@ let lastPush = 0;
 /** How long a run may go without a socket update before the store asks the server directly. */
 const PUSH_SILENCE_MS = 1500;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Set when the socket goes down, so its next connect re-syncs with a backend that may have restarted. */
+let socketLost = false;
+/** A request that never reached the backend, as opposed to one the backend answered with an error. */
+const unreachable = (e: unknown) => e instanceof ApiError && e.status === undefined;
 
 export const lineForAddress = (r: AssembleResult | null, addr: number): number | null => {
   if (!r) return null;
@@ -81,7 +86,12 @@ export const wordAt = (r: AssembleResult | null, addr: number): number | null =>
 };
 
 export const useStudio = create<Store>((set, get) => {
-  const fail = (e: unknown) => set({ busy: false, notice: { kind: 'error', text: e instanceof ApiError || e instanceof Error ? e.message : String(e) } });
+  const fail = (e: unknown) => set({
+    busy: false,
+    notice: { kind: 'error', text: e instanceof ApiError || e instanceof Error ? e.message : String(e), offline: unreachable(e) || undefined },
+    ...(unreachable(e) ? { connected: false } : {}),
+  });
+  const clearOffline = () => { if (get().notice?.offline) set({ notice: null }); };
 
   const accept = (s: SimState) => {
     const before = get().sim;
@@ -117,6 +127,7 @@ export const useStudio = create<Store>((set, get) => {
       if (socketConnected() && Date.now() - lastPush < PUSH_SILENCE_MS) continue;
       try {
         accept(await api.state());
+        if (reported) clearOffline();
         reported = false;
       } catch (e) {
         if (!reported) fail(e); // say so once, then keep trying quietly
@@ -124,6 +135,17 @@ export const useStudio = create<Store>((set, get) => {
       }
       delay = Math.min(Math.round(delay * 1.5), 2000);
     }
+  };
+
+  /** After the socket reconnects: a restarted backend holds no program or breakpoints, so take its state as it is. */
+  const resync = async () => {
+    try {
+      const s = await api.state();
+      set({ sim: s, prev: null, changeTick: get().changeTick + 1, connected: true, loadedFor: s.state === 'idle' ? null : get().loadedFor });
+      clearOffline();
+      await get().assemble();
+      await syncBreakpoints();
+    } catch { /* still unreachable; the next connect tries again */ }
   };
 
   /** Loads an assembled program. A rejected load comes back as a state with `state: 'error'`, not a thrown error. */
@@ -157,7 +179,11 @@ export const useStudio = create<Store>((set, get) => {
       }
       const theme = (document.documentElement.dataset.theme as Theme) || 'light';
       set({ theme });
-      connectSocket((s) => { lastPush = Date.now(); accept(s); }, (c) => set({ connected: c }));
+      connectSocket((s) => { lastPush = Date.now(); accept(s); }, (c) => {
+        set({ connected: c });
+        if (!c) socketLost = true;
+        else if (socketLost) { socketLost = false; void resync(); }
+      });
       const link = new URLSearchParams(window.location.search);
       if (link.get('example')) { void get().openLink(link); return; }
       api.state().then((s) => set({ sim: s, connected: true })).catch(() => set({ connected: false }));
@@ -193,10 +219,11 @@ export const useStudio = create<Store>((set, get) => {
         const r = await api.assemble(source);
         if (get().source !== source) return null; // a newer edit is on its way
         set({ assembled: r.errors.length ? get().assembled : r, assembledFor: r.errors.length ? get().assembledFor : source, problems: r.errors, connected: true });
+        clearOffline();
         return r.errors.length ? null : r;
       } catch (e) {
         set({ connected: false });
-        if (e instanceof ApiError && e.status === undefined) set({ notice: { kind: 'error', text: e.message } });
+        if (unreachable(e)) set({ notice: { kind: 'error', text: (e as ApiError).message, offline: true } });
         return null;
       }
     },
@@ -207,6 +234,7 @@ export const useStudio = create<Store>((set, get) => {
       let r = get().assembledFor === source ? get().assembled : null;
       if (!r) r = await get().assemble();
       if (!r) {
+        if (get().notice?.offline) return false; // assemble() already said the simulator can't be reached
         set({ notice: { kind: 'error', text: get().problems.length ? `Fix ${get().problems.length === 1 ? 'the error' : `the ${get().problems.length} errors`} in the editor before running.` : 'The program could not be assembled.' } });
         return false;
       }
