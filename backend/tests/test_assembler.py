@@ -504,3 +504,70 @@ def test_character_literals_are_immediates_and_data(assembler):
 def test_malformed_character_literal_is_an_error(assembler, literal):
     result = assembler.assemble(f"addi $t0, $zero, {literal}")
     assert result["errors"]
+
+
+# Each form followed by "end: nop", with the words MARS 4.5 assembles it to.
+MARS_PSEUDO_ENCODINGS = [
+    ("b end", "04010000"),
+    ("beqz $t0, end", "11000000"),
+    ("bnez $t1, end", "15200000"),
+    ("blt $t0, $t1, end", "0109082a 14200000"),
+    ("blt $t0, -100, end", "2901ff9c 14200000"),
+    ("blt $t0, 100000, end", "3c010001 342186a0 0101082a 14200000"),
+    ("bltu $t0, $t1, end", "0109082b 14200000"),
+    ("bltu $t0, -100, end", "2d01ff9c 14200000"),
+    ("bltu $t0, 100000, end", "3c010001 342186a0 0101082b 14200000"),
+    ("bge $t0, $t1, end", "0109082a 10200000"),
+    ("bge $t0, -100, end", "2901ff9c 10200000"),
+    ("bge $t0, 100000, end", "3c010001 342186a0 0101082a 10200000"),
+    ("bgeu $t0, $t1, end", "0109082b 10200000"),
+    ("bgeu $t0, -100, end", "2d01ff9c 10200000"),
+    ("bgeu $t0, 100000, end", "3c010001 342186a0 0101082b 10200000"),
+    ("bgt $t0, $t1, end", "0128082a 14200000"),
+    ("bgt $t0, -100, end", "2001ff9c 0028082a 14200000"),
+    ("bgt $t0, 100000, end", "3c010001 342186a1 0101082a 10200000"),
+    ("bgtu $t0, $t1, end", "0128082b 14200000"),
+    ("bgtu $t0, -100, end", "2001ff9c 0028082b 14200000"),
+    ("bgtu $t0, 100000, end", "3c010001 342186a0 0028082b 14200000"),
+    ("ble $t0, $t1, end", "0128082a 10200000"),
+    ("ble $t0, -100, end", "2101ffff 2821ff9c 14200000"),
+    ("ble $t0, 100000, end", "3c010001 342186a1 0101082a 14200000"),
+    ("bleu $t0, $t1, end", "0128082b 10200000"),
+    ("bleu $t0, -100, end", "2001ff9c 0028082b 10200000"),
+    ("bleu $t0, 100000, end", "3c010001 342186a0 0028082b 10200000"),
+    ("beq $t0, $t1, end", "11090000"),
+    ("beq $t0, -100, end", "2001ff9c 10280000"),
+    ("beq $t0, 100000, end", "3c010001 342186a0 10280000"),
+    ("bne $t0, $t1, end", "15090000"),
+    ("bne $t0, -100, end", "2001ff9c 14280000"),
+    ("bne $t0, 100000, end", "3c010001 342186a0 14280000"),
+    ("neg $t2, $t3", "000b5022"),
+    ("negu $t2, $t3", "000b5023"),
+    ("not $t2, $t3", "01605027"),
+    ("abs $t2, $t3", "000b0fc3 002b5026 01415023"),
+    ("move $t2, $t3", "000b5021"),
+    ("div $t2, $t3", "014b001a"),
+    ("divu $t2, $t3", "014b001b"),
+    ("div $t2, $t3, $t4", "15800001 0000000d 016c001a 00005012"),
+    ("div $t2, $t3, -7", "2001fff9 0161001a 00005012"),
+    ("div $t2, $t3, 100000", "3c010001 342186a0 0161001a 00005012"),
+    ("divu $t2, $t3, $t4", "15800001 0000000d 016c001b 00005012"),
+    ("divu $t2, $t3, 7", "20010007 0161001b 00005012"),
+    ("rem $t2, $t3, $t4", "15800001 0000000d 016c001a 00005010"),
+    ("rem $t2, $t3, 7", "20010007 0161001a 00005010"),
+    ("rem $t2, $t3, 100000", "3c010001 342186a0 0161001a 00005010"),
+    ("remu $t2, $t3, $t4", "15800001 0000000d 016c001b 00005010"),
+    ("remu $t2, $t3, 7", "20010007 0161001b 00005010"),
+]
+
+
+@pytest.mark.parametrize("source, words", MARS_PSEUDO_ENCODINGS)
+def test_pseudo_instruction_assembles_to_the_same_words_as_mars(assembler, source, words):
+    result = assembler.assemble(f"{source}\nend: nop")
+    assert not result["errors"], result["errors"]
+    assert [m["hex"][2:] for m in result["machine_code"][:-1]] == words.split()
+
+
+@pytest.mark.parametrize("source", ["rem $t0, $t1", "neg $t0", "b", "beqz $t0", "blt $t0, x, end", "div $t0, $t1, x"])
+def test_malformed_pseudo_instruction_is_an_error(assembler, source):
+    assert assembler.assemble(f"{source}\nend: nop")["errors"]

@@ -155,11 +155,11 @@ REGIMM_RT_MAP_REV = { # For Opcode 0x1
 
 # Placeholder: Define the actual functions in MipsAssembler class
 def _expand_move(parsed_line, symbol_table, current_address):
-    # move $dst, $src -> add $dst, $src, $zero
+    # move $dst, $src -> addu $dst, $zero, $src (as MARS expands it)
     ops = parsed_line["operands"]
     if len(ops) != 2: return None # Error should be added by caller
     dst, src = ops
-    return [{"instruction": "add", "operands": [dst, src, "$zero"]}]
+    return [{"instruction": "addu", "operands": [dst, "$zero", src]}]
 
 def _expand_clear(parsed_line, symbol_table, current_address):
     # clear $dst -> add $dst, $zero, $zero
@@ -229,55 +229,140 @@ def _expand_la(parsed_line, symbol_table, current_address):
 
     return expanded
 
-# Branch pseudo-instructions
-def _expand_branch_pseudo(base_instr, condition_instr, invert_branch, parsed_line, symbol_table, current_address):
-    # Generic handler for blt, bgt, ble, bge
+# --- MARS pseudo-instructions ---
+# Each expansion below is the one MARS lists in its PseudoOps table, so programs assemble
+# to the same words in both. A form that is really a base instruction (beq with two
+# registers, div with two operands) passes through unchanged.
+
+def _ins(name, *operands):
+    return {"instruction": name, "operands": list(operands)}
+
+
+def _is_register(op):
+    return op.strip().startswith('$')
+
+
+def _imm32(text):
+    """An immediate operand as an int, or None unless it is an integer that fits in 32 bits."""
+    try:
+        value = parse_int(text)
+    except ValueError:
+        return None
+    return value if -(1 << 31) <= value <= 0xFFFFFFFF else None
+
+
+def _fits16(value):
+    return -(1 << 15) <= value <= (1 << 15) - 1
+
+
+def _load_at(value):
+    """lui $at, hi; ori $at, $at, lo: a 32-bit constant in $at, as MARS loads one."""
+    value &= 0xFFFFFFFF
+    return [_ins("lui", "$at", str(value >> 16)), _ins("ori", "$at", "$at", str(value & 0xFFFF))]
+
+
+def _bne_at(label): return _ins("bne", "$at", "$zero", label)
+def _beq_at(label): return _ins("beq", "$at", "$zero", label)
+
+
+# name: (rs, rt register form; rs, 16-bit immediate form; rs, 32-bit immediate form)
+_COMPARE_BRANCHES = {
+    "blt": (lambda s, t, L: [_ins("slt", "$at", s, t), _bne_at(L)],
+            lambda s, v, L: [_ins("slti", "$at", s, str(v)), _bne_at(L)],
+            lambda s, v, L: _load_at(v) + [_ins("slt", "$at", s, "$at"), _bne_at(L)]),
+    "bltu": (lambda s, t, L: [_ins("sltu", "$at", s, t), _bne_at(L)],
+             lambda s, v, L: [_ins("sltiu", "$at", s, str(v)), _bne_at(L)],
+             lambda s, v, L: _load_at(v) + [_ins("sltu", "$at", s, "$at"), _bne_at(L)]),
+    "bge": (lambda s, t, L: [_ins("slt", "$at", s, t), _beq_at(L)],
+            lambda s, v, L: [_ins("slti", "$at", s, str(v)), _beq_at(L)],
+            lambda s, v, L: _load_at(v) + [_ins("slt", "$at", s, "$at"), _beq_at(L)]),
+    "bgeu": (lambda s, t, L: [_ins("sltu", "$at", s, t), _beq_at(L)],
+             lambda s, v, L: [_ins("sltiu", "$at", s, str(v)), _beq_at(L)],
+             lambda s, v, L: _load_at(v) + [_ins("sltu", "$at", s, "$at"), _beq_at(L)]),
+    "bgt": (lambda s, t, L: [_ins("slt", "$at", t, s), _bne_at(L)],
+            lambda s, v, L: [_ins("addi", "$at", "$zero", str(v)), _ins("slt", "$at", "$at", s), _bne_at(L)],
+            lambda s, v, L: _load_at(v + 1) + [_ins("slt", "$at", s, "$at"), _beq_at(L)]),
+    "bgtu": (lambda s, t, L: [_ins("sltu", "$at", t, s), _bne_at(L)],
+             lambda s, v, L: [_ins("addi", "$at", "$zero", str(v)), _ins("sltu", "$at", "$at", s), _bne_at(L)],
+             lambda s, v, L: _load_at(v) + [_ins("sltu", "$at", "$at", s), _bne_at(L)]),
+    "ble": (lambda s, t, L: [_ins("slt", "$at", t, s), _beq_at(L)],
+            lambda s, v, L: [_ins("addi", "$at", s, "-1"), _ins("slti", "$at", "$at", str(v)), _bne_at(L)],
+            lambda s, v, L: _load_at(v + 1) + [_ins("slt", "$at", s, "$at"), _bne_at(L)]),
+    "bleu": (lambda s, t, L: [_ins("sltu", "$at", t, s), _beq_at(L)],
+             lambda s, v, L: [_ins("addi", "$at", "$zero", str(v)), _ins("sltu", "$at", "$at", s), _beq_at(L)],
+             lambda s, v, L: _load_at(v) + [_ins("sltu", "$at", "$at", s), _beq_at(L)]),
+    # beq/bne with two registers are base instructions
+    "beq": (lambda s, t, L: [_ins("beq", s, t, L)],
+            lambda s, v, L: [_ins("addi", "$at", "$zero", str(v)), _ins("beq", "$at", s, L)],
+            lambda s, v, L: _load_at(v) + [_ins("beq", "$at", s, L)]),
+    "bne": (lambda s, t, L: [_ins("bne", s, t, L)],
+            lambda s, v, L: [_ins("addi", "$at", "$zero", str(v)), _ins("bne", "$at", s, L)],
+            lambda s, v, L: _load_at(v) + [_ins("bne", "$at", s, L)]),
+}
+
+
+def _make_compare_branch(name):
+    reg_form, imm16_form, imm32_form = _COMPARE_BRANCHES[name]
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        if len(ops) != 3 or _is_register(ops[1]):
+            if name in ("beq", "bne"):
+                return [_ins(name, *ops)]   # the base instruction reports any operand error
+            return reg_form(*ops) if len(ops) == 3 else None
+        value = _imm32(ops[1])
+        if value is None:
+            return [_ins(name, *ops)] if name in ("beq", "bne") else None
+        return (imm16_form if _fits16(value) else imm32_form)(ops[0], value, ops[2])
+    return handler
+
+
+def _make_unary(build):
+    """A pseudo-instruction with operands rd, rs."""
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        return build(*ops) if len(ops) == 2 else None
+    return handler
+
+
+def _expand_b(parsed_line, symbol_table, current_address):
     ops = parsed_line["operands"]
-    if len(ops) != 3: return None
-    rs, rt, label = ops
-
-    expanded = []
-    # 1. Perform comparison (slt)
-    # slt $at, rs, rt  OR slt $at, rt, rs depending on condition
-    expanded.append({"instruction": condition_instr, "operands": ["$at", rs, rt]})
-    # 2. Branch based on $at
-    # bne $at, $zero, label OR beq $at, $zero, label
-    branch_instr = "beq" if invert_branch else "bne"
-    expanded.append({"instruction": branch_instr, "operands": ["$at", "$zero", label]})
-    return expanded
-
-def _expand_blt(parsed_line, symbol_table, current_address):
-    # blt rs, rt, label -> slt $at, rs, rt; bne $at, $zero, label
-    return _expand_branch_pseudo("blt", "slt", False, parsed_line, symbol_table, current_address)
-
-def _expand_bgt(parsed_line, symbol_table, current_address):
-     # bgt rs, rt, label -> slt $at, rt, rs; bne $at, $zero, label (rs > rt is same as rt < rs)
-    ops = parsed_line["operands"]
-    if len(ops) != 3: return None
-    rs, rt, label = ops
-    # Swap rs and rt for the slt instruction
-    return _expand_branch_pseudo("bgt", "slt", False, {"operands": [rt, rs, label]}, symbol_table, current_address)
+    return [_ins("bgez", "$zero", ops[0])] if len(ops) == 1 else None
 
 
-def _expand_ble(parsed_line, symbol_table, current_address):
-    # ble rs, rt, label -> slt $at, rt, rs; beq $at, $zero, label (rs <= rt is same as NOT rt < rs)
-    ops = parsed_line["operands"]
-    if len(ops) != 3: return None
-    rs, rt, label = ops
-     # Swap rs and rt for the slt instruction, and invert the branch condition
-    return _expand_branch_pseudo("ble", "slt", True, {"operands": [rt, rs, label]}, symbol_table, current_address)
+def _make_branch_zero(base):
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        return [_ins(base, ops[0], "$zero", ops[1])] if len(ops) == 2 else None
+    return handler
 
 
-def _expand_bge(parsed_line, symbol_table, current_address):
-     # bge rs, rt, label -> slt $at, rs, rt; beq $at, $zero, label (rs >= rt is same as NOT rs < rt)
-    return _expand_branch_pseudo("bge", "slt", True, parsed_line, symbol_table, current_address)
+def _make_divide(base, result):
+    """div/divu/rem/remu rd, rs, rt|imm. A register divisor is checked first: dividing by zero
+    runs break, as in MARS. div and divu with two operands are the base instructions."""
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        if len(ops) != 3:
+            return [_ins(base, *ops)] if base == parsed_line.get("instruction") else None
+        rd, rs, rt = ops
+        if _is_register(rt):
+            # bne rt, $zero skips the break; '@address' is an absolute branch target
+            return [_ins("bne", rt, "$zero", f"@0x{current_address + 8:08x}"), _ins("break"),
+                    _ins(base, rs, rt), _ins(result, rd)]
+        value = _imm32(rt)
+        if value is None:
+            return None
+        load = [_ins("addi", "$at", "$zero", str(value))] if _fits16(value) else _load_at(value)
+        return load + [_ins(base, rs, "$at"), _ins(result, rd)]
+    return handler
 
 
 PSEUDO_INSTRUCTIONS = {
     "move": "_expand_move", "clear": "_expand_clear", "nop": "_expand_nop",
     "li": "_expand_li", "la": "_expand_la",
-    "blt": "_expand_blt", "bgt": "_expand_bgt", "ble": "_expand_ble", "bge": "_expand_bge",
-    # Add more if desired (e.g., abs, neg, not, beqz, bnez...)
+    **{name: f"_expand_{name}" for name in _COMPARE_BRANCHES},
+    "b": "_expand_b", "beqz": "_expand_beqz", "bnez": "_expand_bnez",
+    "neg": "_expand_neg", "negu": "_expand_negu", "not": "_expand_not", "abs": "_expand_abs",
+    "div": "_expand_div", "divu": "_expand_divu", "rem": "_expand_rem", "remu": "_expand_remu",
 }
 
 # Map handler keys to actual functions (defined above or within MipsAssembler)
@@ -285,7 +370,16 @@ PSEUDO_INSTRUCTIONS = {
 PSEUDO_HANDLERS = {
     "_expand_move": _expand_move, "_expand_clear": _expand_clear, "_expand_nop": _expand_nop,
     "_expand_li": _expand_li, "_expand_la": _expand_la,
-    "_expand_blt": _expand_blt, "_expand_bgt": _expand_bgt, "_expand_ble": _expand_ble, "_expand_bge": _expand_bge,
+    **{f"_expand_{name}": _make_compare_branch(name) for name in _COMPARE_BRANCHES},
+    "_expand_b": _expand_b,
+    "_expand_beqz": _make_branch_zero("beq"), "_expand_bnez": _make_branch_zero("bne"),
+    "_expand_neg": _make_unary(lambda d, s: [_ins("sub", d, "$zero", s)]),
+    "_expand_negu": _make_unary(lambda d, s: [_ins("subu", d, "$zero", s)]),
+    "_expand_not": _make_unary(lambda d, s: [_ins("nor", d, s, "$zero")]),
+    "_expand_abs": _make_unary(lambda d, s: [_ins("sra", "$at", s, "31"), _ins("xor", d, "$at", s),
+                                             _ins("subu", d, d, "$at")]),
+    "_expand_div": _make_divide("div", "mflo"), "_expand_divu": _make_divide("divu", "mflo"),
+    "_expand_rem": _make_divide("div", "mfhi"), "_expand_remu": _make_divide("divu", "mfhi"),
 }
 
 # --- Directives Set ---
@@ -500,6 +594,7 @@ PSEUDO_HANDLERS.update({
 # (e.g. a forward-referenced label). Pass 1 is iterated until label addresses are stable.
 PSEUDO_SIZE_ESTIMATE = {
     "_expand_li": 2, "_expand_la": 2, "_expand_blt": 2, "_expand_bgt": 2, "_expand_ble": 2, "_expand_bge": 2,
+    "_expand_div": 4, "_expand_divu": 4, "_expand_rem": 4, "_expand_remu": 4,
     "_expand_l_s": 2, "_expand_s_s": 2, "_expand_l_d": 2, "_expand_s_d": 2,
     "_expand_li_s": 3, "_expand_li_d": 6,
 }

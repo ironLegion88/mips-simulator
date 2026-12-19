@@ -806,7 +806,10 @@ class MipsAssembler:
         return (COP0_OPCODE << 26) | (COP0_INSTRUCTIONS[instr] << 21) | (rt << 16) | (rd << 11)
 
     def _resolve_label(self, label_name, current_pc, line_num, instruction_text):
-        """Looks up label address, returns address integer or None on error."""
+        """Looks up label address, returns address integer or None on error.
+        '@0x...' is an absolute address, used by expansions that branch within themselves."""
+        if label_name.startswith('@'):
+            return int(label_name[1:], 16)
         if label_name not in self.symbol_table:
             self._add_error(line_num, f"Undefined label: '{label_name}'", instruction_text)
             return None

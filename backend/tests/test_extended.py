@@ -1117,3 +1117,74 @@ def test_sltiu_sign_extends_its_immediate_and_compares_unsigned(imm):
     sim.run()
     assert sim.registers[8] == 1     # 5 < 0xffffffff unsigned
     assert sim.registers[10] == 0
+
+
+# --------------------------------------------------------------------------- MARS pseudo-instructions
+
+def branch_taken(branch, t0):
+    """Runs one branch with $t0 = t0; the branch's target is 'yes'."""
+    state = build(f"li $t0, {t0}\n{branch}\nj done\nyes: li $t1, 1\ndone: nop\n").run()
+    assert state["state"] == "finished", state["error"]
+    return state["registers"][9] == 1
+
+
+@pytest.mark.parametrize("branch, t0, taken", [
+    ("blt $t0, 0, yes", -1, True), ("bltu $t0, 0, yes", -1, False), ("bltu $t0, -1, yes", 0, True),
+    ("bge $t0, 5, yes", 5, True), ("bgeu $t0, -100, yes", -1, True), ("bgeu $t0, -100, yes", 5, False),
+    ("bgt $t0, 100000, yes", 100001, True), ("bgt $t0, 100000, yes", 100000, False),
+    ("bgt $t0, -100, yes", -99, True), ("bgtu $t0, 100000, yes", -1, True), ("bgtu $t0, -100, yes", 7, False),
+    ("ble $t0, 100000, yes", 100000, True), ("ble $t0, 100000, yes", 100001, False),
+    ("ble $t0, -100, yes", -100, True), ("ble $t0, -100, yes", -99, False),
+    ("bleu $t0, -100, yes", 5, True), ("bleu $t0, 100000, yes", -1, False),
+    ("beq $t0, -100, yes", -100, True), ("bne $t0, 100000, yes", 100000, False),
+    ("bltu $t0, $zero, yes", 5, False), ("bgeu $t0, $zero, yes", 5, True),
+    ("beqz $t0, yes", 0, True), ("beqz $t0, yes", 3, False), ("bnez $t0, yes", 3, True), ("b yes", 0, True),
+])
+def test_pseudo_branches_compare_like_mars(branch, t0, taken):
+    assert branch_taken(branch, t0) == taken
+
+
+def test_abs_neg_negu_not():
+    state = build("""
+        li $t3, -5
+        abs $t2, $t3
+        neg $t4, $t3
+        negu $t5, $t3
+        not $t6, $t3
+        li $t3, 0x80000000
+        abs $t7, $t3
+        negu $s0, $t3
+    """).run()
+    r = state["registers"]
+    assert state["state"] == "finished", state["error"]
+    assert (r[10], r[12], r[13], r[14]) == (5, 5, 5, 4)
+    assert r[15] == r[16] == 0x80000000            # abs and negu of the most negative word do not trap
+
+
+def test_neg_of_the_most_negative_word_overflows():
+    state = build("li $t3, 0x80000000\nneg $t2, $t3").run()
+    assert state["error"].endswith("arithmetic overflow") and cause_code(state) == 12
+
+
+def test_three_operand_div_and_rem():
+    state = build("""
+        li $t3, -7
+        li $t4, 2
+        div $t2, $t3, $t4
+        rem $t5, $t3, $t4
+        divu $t6, $t3, 2
+        remu $t7, $t3, 2
+        div $s0, $t3, 100000
+        rem $s1, $t3, 100000
+    """).run()
+    r = state["registers"]
+    assert state["state"] == "finished", state["error"]
+    assert r[10] == (-3) & 0xFFFFFFFF and r[13] == (-1) & 0xFFFFFFFF
+    assert r[14] == 0x7FFFFFFC and r[15] == 1
+    assert r[16] == 0 and r[17] == (-7) & 0xFFFFFFFF
+
+
+def test_three_operand_div_by_a_zero_register_runs_break():
+    state = build("li $t3, 7\ndiv $t2, $t3, $zero\nli $v0, 10\nsyscall").run()
+    assert state["error"] == "Runtime exception at 0x00400008: break instruction executed; no code given."
+    assert cause_code(state) == 9
