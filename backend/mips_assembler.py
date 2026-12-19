@@ -25,6 +25,26 @@ logger = logging.getLogger(__name__)
 # Basic configuration if running standalone for debugging
 # logging.basicConfig(level=logging.DEBUG)
 
+
+def _strip_comment(line):
+    """Returns line without its '#' comment. A '#' inside a double-quoted string or a
+    single-quoted character is text, and a backslash inside quotes escapes the next character."""
+    quote = None
+    escaped = False
+    for i, ch in enumerate(line):
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == '\\':
+                escaped = True
+            elif ch == quote:
+                quote = None
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch == '#':
+            return line[:i]
+    return line
+
 class MipsAssembler:
     def __init__(self):
         self.symbol_table = {}
@@ -136,10 +156,43 @@ class MipsAssembler:
              self._add_error(line_num, f"Invalid memory operand format: '{operand_str}'. Expected 'offset($reg)' or '($reg)'.", instruction_text)
              return None, None
 
+    def _parse_string_list(self, args_str, directive, line_num, original_line):
+        """Operands of .ascii/.asciiz: one or more double-quoted strings separated by commas
+        (MARS also accepts spaces). Returns the unescaped strings; on a malformed operand, adds
+        an error and returns the strings read before it."""
+        strings = []
+        pos, n = 0, len(args_str)
+        while pos < n:
+            ch = args_str[pos]
+            if ch.isspace() or ch == ',':
+                pos += 1
+                continue
+            if ch != '"':
+                token = re.match(r'[^\s,]+', args_str[pos:]).group(0)
+                self._add_error(line_num, f"{directive} expects double-quoted strings separated by commas, got {token}", original_line)
+                return strings
+            end = pos + 1
+            while end < n and args_str[end] != '"':
+                end += 2 if args_str[end] == '\\' else 1 # \" does not end the string
+            if end >= n:
+                self._add_error(line_num, f"Unterminated string for {directive}: {args_str[pos:]}", original_line)
+                return strings
+            raw_string = args_str[pos + 1:end]
+            try:
+                # 'unicode_escape' handles \n, \t, \\, \" and the other C-style escapes
+                strings.append(codecs.decode(raw_string, 'unicode_escape'))
+            except Exception as e:
+                self._add_error(line_num, f"Error decoding string literal for {directive}: {e}", original_line)
+                strings.append(raw_string) # Fallback to raw string on error
+            pos = end + 1
+        if not strings:
+            self._add_error(line_num, f"{directive} expects at least one double-quoted string", original_line)
+        return strings
+
     def _parse_line(self, line, line_num):
         """ Parses a raw line into its components (label, directive, instruction, operands). """
         original_line = line
-        line = line.split('#')[0].strip()
+        line = _strip_comment(line).strip()
         if not line:
             return None # Skip empty/comment lines
 
@@ -159,28 +212,9 @@ class MipsAssembler:
             directive = parts[0].lower()
             args_str = parts[1] if len(parts) > 1 else ""
             args = []
-            # Special handling for string arguments with escape sequence processing
+            # String directives take a list of quoted strings, with escape sequences
             if directive in ['.asciiz', '.ascii']:
-                 # Match string within double quotes
-                 match_str = re.match(r'"(.*)"', args_str) # Basic quoted string
-                 if match_str:
-                     raw_string = match_str.group(1)
-                     # --- FIX: Unescape C-style escapes ---
-                     try:
-                         # Use 'unicode_escape' for common escapes like \n, \t, \\, \"
-                         # Note: This might interpret octal/hex escapes too if present.
-                         # For strict ASCII + \n/\t, manual replacement might be safer,
-                         # but unicode_escape is convenient.
-                         unescaped_string = codecs.decode(raw_string, 'unicode_escape')
-                         args = [unescaped_string]
-                     except Exception as e:
-                          # Handle potential decoding errors if string format is bad
-                          self._add_error(line_num, f"Error decoding string literal for {directive}: {e}", original_line)
-                          args = [raw_string] # Fallback to raw string on error
-                     # --- END FIX ---
-                 else:
-                     # String didn't match the expected "..." format
-                     self._add_error(line_num, f"Invalid string format for {directive}: Expected \"...\", got {args_str}", original_line)
+                 args = self._parse_string_list(args_str, directive, line_num, original_line)
             elif args_str: # For other directives like .word, .byte, .space, .globl
                 args = [a.strip() for a in args_str.split(',')]
                 args = [a for a in args if a] # Remove empty strings
@@ -331,12 +365,11 @@ class MipsAssembler:
                          try: increment = int(args[0])
                          except ValueError: self._add_error(line_num, f"Invalid size for .space: {args[0]}", original_text)
                      else: self._add_error(line_num, ".space expects one argument (size in bytes)", original_text)
-                 elif directive == ".asciiz":
-                     if len(args) == 1: increment = len(args[0].encode('ascii', 'ignore')) + 1 # String length + null terminator
-                     else: self._add_error(line_num, ".asciiz expects one string argument", original_text)
-                 elif directive == ".ascii": # Not null-terminated
-                     if len(args) == 1: increment = len(args[0].encode('ascii', 'ignore'))
-                     else: self._add_error(line_num, ".ascii expects one string argument", original_text)
+                 elif directive in (".asciiz", ".ascii"):
+                     # .asciiz ends each string in the list with its own NUL, as in MARS;
+                     # malformed operands were reported by _parse_string_list
+                     terminator = 1 if directive == ".asciiz" else 0
+                     increment = sum(len(s.encode('ascii', 'ignore')) + terminator for s in args)
                  elif directive == ".align":
                      if len(args) == 1:
                          try:
@@ -513,19 +546,15 @@ class MipsAssembler:
                          except ValueError: self._add_error(line_num, f"Invalid value for {directive}: '{val_str}'", original_text)
                          except OverflowError: self._add_error(line_num, f"Value '{val_str}' out of range for {directive}", original_text)
 
-                 elif directive == ".asciiz":
-                     if args:
+                 elif directive in (".asciiz", ".ascii"):
+                     for text in args:
                          try:
-                             encoded_string = args[0].encode('ascii') # Basic ASCII encoding
-                             self.data_segment.extend(encoded_string)
-                             self.data_segment.append(0) # Null terminator
-                         except UnicodeEncodeError: self._add_error(line_num, f"Non-ASCII character in .asciiz string: {args[0]}", original_text)
-                 elif directive == ".ascii":
-                      if args:
-                         try:
-                             encoded_string = args[0].encode('ascii')
-                             self.data_segment.extend(encoded_string)
-                         except UnicodeEncodeError: self._add_error(line_num, f"Non-ASCII character in .ascii string: {args[0]}", original_text)
+                             self.data_segment.extend(text.encode('ascii'))
+                         except UnicodeEncodeError:
+                             self._add_error(line_num, f"Non-ASCII character in {directive} string: {text}", original_text)
+                             continue
+                         if directive == ".asciiz":
+                             self.data_segment.append(0) # Each string gets its own terminator
 
                  elif directive == ".space": # Already handled by address increment in Pass 1, just ensure padding
                       try:

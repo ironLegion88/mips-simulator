@@ -174,6 +174,24 @@ def test_word_after_string_can_be_loaded():
     assert state["registers"][9] == 5
 
 
+def test_print_string_from_a_string_list_with_a_hash():
+    sim = build("""
+    .data
+    greet: .asciiz "Hi #1", "there"   # two strings, each NUL-terminated
+    .text
+    la $a0, greet
+    li $v0, 4
+    syscall
+    addiu $a0, $a0, 6
+    syscall
+    li $v0, 10
+    syscall
+    """)
+    state = sim.run(step_limit=100)
+    assert state["state"] == "finished", state["error"]
+    assert state["output"] == "Hi #1there"
+
+
 def test_read_float_and_read_double_via_input_wait_and_undo():
     sim = build("""
         li $v0, 6

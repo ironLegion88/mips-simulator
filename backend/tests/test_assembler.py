@@ -426,3 +426,40 @@ v: .word 4
     assert assembler.symbol_table["w"] == 0x10010001
     assert assembler.symbol_table["c"] == 0x10010005
     assert assembler.symbol_table["v"] == 0x10010008
+
+
+# --- String directives ---
+
+def test_asciiz_with_comma_separated_strings_terminates_each(assembler):
+    code = """.data
+s: .asciiz "ab", "cd"
+t: .byte 7
+"""
+    result = assembler.assemble(code)
+    assert not result["errors"], f"Expected no errors, got: {result['errors']}"
+    assert bytes.fromhex(result["data_segment"]) == b"ab\0cd\0\x07"
+    assert assembler.symbol_table["t"] == 0x10010006
+
+
+def test_ascii_with_comma_separated_strings(assembler):
+    code = """.data
+s: .ascii "ab", "c,d" ,"e"
+"""
+    result = assembler.assemble(code)
+    assert not result["errors"], f"Expected no errors, got: {result['errors']}"
+    assert bytes.fromhex(result["data_segment"]) == b"abc,de"
+
+
+def test_hash_inside_a_string_does_not_start_a_comment(assembler):
+    code = r""".data
+s: .asciiz "a#b"            # a real comment
+q: .asciiz "say \"#1\"", "#"
+"""
+    result = assembler.assemble(code)
+    assert not result["errors"], f"Expected no errors, got: {result['errors']}"
+    assert bytes.fromhex(result["data_segment"]) == b'a#b\0say "#1"\0#\0'
+
+
+def test_string_list_rejects_an_unquoted_item(assembler):
+    result = assembler.assemble('.data\ns: .asciiz "ab", cd\n')
+    assert any("string" in e["message"] for e in result["errors"]), result["errors"]
