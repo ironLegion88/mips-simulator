@@ -441,8 +441,28 @@ def test_mul_special2_assemble_execute_disassemble():
     sim.hi, sim.lo = 0x1234, 0x5678
     state = sim.step()
     assert state["registers"][10] == (-42) & 0xFFFFFFFF
-    assert state["hi"] == 0x1234 and state["lo"] == 0x5678
     assert state["stats"]["mix"]["muldiv"] == 1
+
+
+def test_mul_sets_hi_and_lo_like_mars():
+    # Values printed by MARS 4.5 for mfhi/mflo after each mul (signed 64-bit product)
+    sim = build("""
+        li $t0, -7
+        li $t1, 6
+        mul $t2, $t0, $t1
+        li $t3, 0x12345678
+        li $t4, 0x9abcdef
+        mul $t5, $t3, $t4
+    """)
+    for _ in range(3):
+        state = sim.step()
+    assert (state["hi"], state["lo"]) == (0xFFFFFFFF, 0xFFFFFFD6)
+    for _ in range(5):
+        state = sim.step()
+    assert (state["hi"], state["lo"]) == (0x00B00EA4, 0xE242D208)
+    assert state["registers"][13] == 0xE242D208
+    state = sim.step_backward()
+    assert (state["hi"], state["lo"]) == (0xFFFFFFFF, 0xFFFFFFD6)
 
 
 def test_recursive_factorial_returns_to_instruction_after_jal():
