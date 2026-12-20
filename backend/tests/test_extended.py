@@ -49,6 +49,29 @@ def test_fpu_float_directive_li_s_add_s_print_float():
     assert state["stats"]["mix"]["load"] == 1    # lwc1 (from l.s)
 
 
+# What MARS 4.5 prints for each value: Java's Float.toString and Double.toString
+@pytest.mark.parametrize("bits, single, text", [
+    (0x4B189680, True, "1.0E7"), (0x4B3C614E, True, "1.2345678E7"), (0x4B18967F, True, "9999999.0"),
+    (0x3A83126F, True, "0.001"), (0x3A800000, True, "9.765625E-4"), (0x2EDBE6FF, True, "1.0E-10"),
+    (0x7F7FC99E, True, "3.4E38"), (0x3EAAAAAB, True, "0.33333334"), (0xB7D1B717, True, "-2.5E-5"),
+    (0x80000000, True, "-0.0"), (0x00000001, True, "1.4E-45"), (0x47F1205A, True, "123456.7"),
+    (0x416312D000000000, False, "1.0E7"), (0x54B249AD2594C37D, False, "1.0E100"),
+    (0x3FD3333333333334, False, "0.30000000000000004"), (0x3EE4F8B588E368F1, False, "1.0E-5"),
+    (0x0000000000000001, False, "4.9E-324"), (0xC480F0CF064DD592, False, "-1.0E22"),
+])
+def test_print_float_and_double_format_as_mars(bits, single, text):
+    sim = MipsSimulator()
+    words = ([f"{bits:08x}"] if single else [f"{bits & 0xFFFFFFFF:08x}", f"{bits >> 32:08x}"])
+    src = ("lui $t0, 0x1001\nlwc1 $f12, 0($t0)\nli $v0, 2\nsyscall" if single
+           else "lui $t0, 0x1001\nldc1 $f12, 0($t0)\nli $v0, 3\nsyscall")
+    result = MipsAssembler().assemble(src)
+    assert sim.load_program([m["hex"] for m in result["machine_code"]], "".join(
+        bytes.fromhex(w)[::-1].hex() for w in words))
+    state = sim.run()
+    assert state["state"] == "finished", state["error"]
+    assert state["output"] == text
+
+
 def test_fpu_double_ops_cvt_compare_and_print_double():
     sim = build("""
     .data
@@ -241,7 +264,7 @@ def test_read_int_stays_pending_after_rejected_input_and_retry_completes():
     state = sim.get_state()
     assert state["state"] == "input_wait" and state["input_kind"] == "int"
     assert state["registers"][2] == 5             # the pending syscall code is untouched
-    assert "Invalid input format" in state["error"]
+    assert state["error"] == '"abc" is not an integer. Enter an integer.'
     assert state["pc"] == TEXT_START + 4
 
     assert sim.provide_input("42")
@@ -255,6 +278,119 @@ def test_read_int_stays_pending_after_rejected_input_and_retry_completes():
     sim.step_backward()
     state = sim.step_backward()
     assert state["registers"][2] == 5 and state["pc"] == TEXT_START + 4
+
+
+@pytest.mark.parametrize("program, value, message", [
+    ("li $v0, 5", "4294967296", "4294967296 does not fit in 32 bits. Enter an integer from -2147483648 to 2147483647."),
+    ("li $v0, 5", "   ", "Enter an integer."),
+    ("li $v0, 6", "1.5.2", '"1.5.2" is not a number. Enter a number.'),
+    ("li $v0, 12", "", "Enter a character."),
+])
+def test_rejected_input_is_described_in_plain_words(program, value, message):
+    sim = build(program + "\n syscall")
+    sim.step()
+    assert sim.step()["state"] == "input_wait"
+    assert not sim.provide_input(value)
+    state = sim.get_state()
+    assert state["state"] == "input_wait" and state["error"] == message
+
+
+# --------------------------------------------------------------------------- exceptions (MARS model)
+
+def cause_code(state):
+    return (state["cp0"]["cause"] >> 2) & 0x1F
+
+
+def test_div_by_zero_does_not_trap_and_leaves_hi_lo():
+    sim = build("""
+        li $t0, 7
+        mthi $t0
+        li $t1, 9
+        mtlo $t1
+        div $t0, $zero
+        divu $t0, $zero
+        li $v0, 10
+        syscall
+    """)
+    state = sim.run()
+    assert state["state"] == "finished", state["error"]
+    assert state["hi"] == 7 and state["lo"] == 9
+    assert state["cp0"]["cause"] == 0
+
+
+@pytest.mark.parametrize("op", ["add $t2, $t0, $t1", "sub $t2, $t0, $t3", "addi $t2, $t0, 1"])
+def test_overflow_stops_with_the_mars_message_and_records_cp0(op):
+    sim = build(f"""
+        li $t0, 0x7fffffff
+        li $t1, 1
+        li $t3, -1
+        {op}
+    """)
+    state = sim.run()
+    at = TEXT_START + 16                                  # li 0x7fffffff is two instructions
+    assert state["state"] == "error" and state["error"] == f"Runtime exception at 0x{at:08x}: arithmetic overflow"
+    assert state["pc"] == at and state["registers"][10] == 0
+    assert cause_code(state) == 12 and state["cp0"]["epc"] == at and state["cp0"]["status"] & 0x2
+
+
+def test_break_raises_the_breakpoint_exception():
+    state = build("break").run()
+    assert state["error"] == "Runtime exception at 0x00400000: break instruction executed; no code given."
+    assert cause_code(state) == 9
+    sim = MipsSimulator()
+    assert sim.load_program([f"{(7 << 6) | 0x0d:08x}"], "")       # break 7
+    state = sim.run()
+    assert state["error"] == "Runtime exception at 0x00400000: break instruction executed; code = 7."
+
+
+def test_unknown_syscall_raises_the_syscall_exception():
+    state = build("li $v0, 99\nsyscall").run()
+    assert state["state"] == "error"
+    assert state["error"] == "Runtime exception at 0x00400004: invalid or unimplemented syscall service: 99"
+    assert cause_code(state) == 8 and state["pc"] == TEXT_START + 4
+
+
+@pytest.mark.parametrize("src, message, code, bad", [
+    ("lw $t0, 0($zero)", "address out of range 0x00000000", 4, 0),
+    ("li $t1, 5\nsw $t1, 4($zero)", "store address out of range 0x00000004", 5, 4),
+    ("li $a0, 0\nli $v0, 4\nsyscall", "address out of range 0x00000000", 4, 0),
+    (".data\nw: .word 1, 2\n.text\nla $t0, w\nlw $t1, 1($t0)", "address not aligned on word boundary 0x10010001", 4, 0x10010001),
+    (".data\nw: .word 1, 2\n.text\nla $t0, w\nsh $t1, 3($t0)", "store address not aligned on halfword boundary 0x10010003", 5, 0x10010003),
+])
+def test_address_errors_stop_with_the_mars_message(src, message, code, bad):
+    state = build(src).run()
+    assert state["state"] == "error" and state["error"].endswith(": " + message), state["error"]
+    assert state["error"] == f"Runtime exception at 0x{state['pc']:08x}: {message}"
+    assert cause_code(state) == code and state["cp0"]["badvaddr"] == bad
+
+
+def test_jump_outside_the_text_segment_is_an_invalid_program_counter():
+    sim = build("jr $ra")                                   # $ra is 0
+    state = sim.step()
+    assert state["state"] == "paused" and state["pc"] == 0
+    state = sim.step()
+    assert state["state"] == "error" and state["error"] == "invalid program counter value: 0x00000000"
+    assert cause_code(state) == 4 and state["cp0"]["badvaddr"] == 0
+    state = sim.step_backward()                             # undoes the jr
+    assert state["state"] == "loaded" and state["pc"] == TEXT_START and state["cp0"]["cause"] == 0
+
+
+def test_running_past_the_last_instruction_is_still_a_normal_finish():
+    state = build("li $t0, 1\nj after\nnop\nafter: nop").run()
+    assert state["state"] == "finished" and state["termination_reason"] == "Execution ran off the end of the program."
+
+
+def test_exception_continues_at_the_handler_when_one_is_loaded():
+    # Load the program at the exception vector itself, so a handler exists there.
+    result = MipsAssembler().assemble("li $t0, 0x7fffffff\naddi $t0, $t0, 1\nnop")
+    assert not result["errors"], result["errors"]
+    sim = MipsSimulator()
+    assert sim.load_program([m["hex"] for m in result["machine_code"]], result["data_segment"], base_text=0x80000180)
+    for _ in range(3):
+        state = sim.step()
+    assert state["state"] == "paused" and state["error"] is None
+    assert state["pc"] == 0x80000180
+    assert cause_code(state) == 12 and state["cp0"]["epc"] == 0x80000188 and state["cp0"]["status"] & 0x2
 
 
 # --------------------------------------------------------------------------- CP0, mul, link address
@@ -282,17 +418,18 @@ def test_cp0_count_mfc0_mtc0_eret():
 
 def test_exception_sets_cp0_registers_and_exl():
     sim = build("""
-        li $t1, 0
-        div $t0, $t1
+        li $t1, 0x7fffffff
+        addi $t0, $t1, 1
     """)
-    sim.step()
-    state = sim.step()
-    assert state["pc"] == 0x80000180
+    state = sim.run()
+    assert state["state"] == "error" and state["error"] == "Runtime exception at 0x00400008: arithmetic overflow"
+    assert state["pc"] == TEXT_START + 8                 # stays on the addi
     assert (state["cp0"]["cause"] >> 2) & 0x1F == 12
-    assert state["cp0"]["epc"] == TEXT_START + 4
+    assert state["cp0"]["epc"] == TEXT_START + 8
     assert state["cp0"]["status"] & 0x2
     state = sim.step_backward()
-    assert state["cp0"]["epc"] == 0 and state["cp0"]["status"] == 0 and state["cp0"]["count"] == 1
+    assert state["state"] == "paused" and state["error"] is None
+    assert state["cp0"]["epc"] == 0 and state["cp0"]["status"] == 0 and state["cp0"]["count"] == 2
 
 
 def test_mul_special2_assemble_execute_disassemble():
@@ -304,8 +441,28 @@ def test_mul_special2_assemble_execute_disassemble():
     sim.hi, sim.lo = 0x1234, 0x5678
     state = sim.step()
     assert state["registers"][10] == (-42) & 0xFFFFFFFF
-    assert state["hi"] == 0x1234 and state["lo"] == 0x5678
     assert state["stats"]["mix"]["muldiv"] == 1
+
+
+def test_mul_sets_hi_and_lo_like_mars():
+    # Values printed by MARS 4.5 for mfhi/mflo after each mul (signed 64-bit product)
+    sim = build("""
+        li $t0, -7
+        li $t1, 6
+        mul $t2, $t0, $t1
+        li $t3, 0x12345678
+        li $t4, 0x9abcdef
+        mul $t5, $t3, $t4
+    """)
+    for _ in range(3):
+        state = sim.step()
+    assert (state["hi"], state["lo"]) == (0xFFFFFFFF, 0xFFFFFFD6)
+    for _ in range(5):
+        state = sim.step()
+    assert (state["hi"], state["lo"]) == (0x00B00EA4, 0xE242D208)
+    assert state["registers"][13] == 0xE242D208
+    state = sim.step_backward()
+    assert (state["hi"], state["lo"]) == (0xFFFFFFFF, 0xFFFFFFD6)
 
 
 def test_recursive_factorial_returns_to_instruction_after_jal():
@@ -430,8 +587,8 @@ def test_program_that_returns_to_text_after_data_runs_to_exit():
 
 
 def test_labels_after_single_instruction_li_and_forward_la():
-    # 'li' that fits 16 bits and 'la' of a forward label with zero low half are 1 instruction each;
-    # labels after them must not be shifted.
+    # 'li' that fits 16 bits is 1 instruction and 'la' of a forward label is always 2, even with a
+    # zero low half; labels after them must not be shifted.
     assert assemble_hex("""
         li $t0, 3
     loop: addi $t0, $t0, -1
@@ -446,7 +603,7 @@ def test_labels_after_single_instruction_li_and_forward_la():
     .data
     val: .word 7
     """)
-    assert words == ["0x3c091001", "0x08100003", "0x00000000", "0x00000000"]
+    assert words == ["0x3c011001", "0x34290000", "0x08100004", "0x00000000", "0x00000000"]
 
 
 # --------------------------------------------------------------------------- timing model
@@ -455,7 +612,7 @@ LOAD_USE = """
 .data
 x: .word 5
 .text
-    la $t1, x
+    lui $t1, 0x1001
     lw $t0, 0($t1)
     add $t2, $t0, $t0
     nop
@@ -506,6 +663,17 @@ def test_forwarding_paths_reported():
         state = sim.step()
     assert state["pipeline"]["forwarding"] == [{"from": "MEM/WB", "to": "A", "reg": 8}]
     assert state["stats"]["stalls"] == 0
+
+
+def test_mfhi_after_mul_waits_for_it():
+    # mul writes HI and LO, so without forwarding an adjacent mfhi stalls as for any register
+    sim = build("""
+        mul $t2, $t0, $t1
+        mfhi $t3
+    """, {"forwarding": False})
+    for _ in range(2):
+        state = sim.step()
+    assert state["stats"]["stalls"] == 2
 
 
 LOOP3 = """
@@ -562,7 +730,7 @@ CACHE_LOOP = """
 .data
 arr: .word 1, 2, 3, 4, 5, 6, 7, 8
 .text
-    la $t1, arr
+    lui $t1, 0x1001          # arr
     li $t2, 8
     li $t3, 0
 loop:
@@ -937,10 +1105,273 @@ def test_provide_input_endpoint_accepts_a_retry_after_rejected_read_int(client):
     resp = client.post("/api/simulate/provide_input", json={"input_data": "abc"})
     body = resp.get_json()
     assert body["state"] == "input_wait" and body["registers"][2] == 5
-    assert "Invalid input format" in body["error"]
+    assert body["error"] == '"abc" is not an integer. Enter an integer.'
 
     resp = client.post("/api/simulate/provide_input", json={"input_data": "42"})
     body = resp.get_json()
     assert resp.status_code == 200
     assert body["state"] == "paused" and body["error"] is None
     assert body["registers"][2] == 42
+
+
+HELPER_ABOVE_MAIN = """
+    .data
+    msg: .asciiz "main ran"
+    .text
+    .globl main
+    helper:
+        li $v0, 4
+        syscall
+        jr $ra
+    main:
+        la $a0, msg
+        jal helper
+        li $v0, 10
+        syscall
+"""
+
+
+def test_execution_starts_at_a_global_main():
+    result = MipsAssembler().assemble(HELPER_ABOVE_MAIN)
+    assert not result["errors"], result["errors"]
+    main = result["entry_point"]
+    assert main == TEXT_START + 12
+    sim = MipsSimulator()
+    assert sim.load_program([m["hex"] for m in result["machine_code"]], result["data_segment"], entry_point=main)
+    assert sim.get_state()["pc"] == main
+    state = sim.run()
+    assert state["state"] == "finished" and state["output"] == "main ran", state["error"]
+    while sim.history:
+        state = sim.step_backward()
+    assert state["pc"] == main                                  # back at main, not the first instruction
+
+
+def test_load_rejects_an_entry_point_that_is_not_an_instruction():
+    sim = MipsSimulator()
+    assert not sim.load_program(["0x00000000"], "", entry_point=TEXT_START + 4)
+    assert sim.state == "error" and "0x00400004" in sim.error_message
+
+
+def test_load_route_starts_at_the_entry_point(client):
+    asm = client.post("/api/assemble", json={"assembly": HELPER_ABOVE_MAIN}).get_json()
+    assert asm["entry_point"] == TEXT_START + 12
+    resp = client.post("/api/simulate/load", json={"machine_code": asm["machine_code"], "data_segment": asm["data_segment"],
+                                                    "entry_point": asm["entry_point"]})
+    assert resp.status_code == 200 and resp.get_json()["pc"] == TEXT_START + 12
+    resp = client.post("/api/simulate/load", json={"machine_code": asm["machine_code"], "data_segment": asm["data_segment"]})
+    assert resp.get_json()["pc"] == TEXT_START                    # without it, the first instruction
+
+
+@pytest.mark.parametrize("imm", ["-1", "0xffff", "65535"])
+def test_sltiu_sign_extends_its_immediate_and_compares_unsigned(imm):
+    src = f"li $t1, 5\nsltiu $t0, $t1, {imm}\nsltiu $t2, $t1, 3\n"
+    assert assemble_hex(src)[1] == "0x2d28ffff"
+    assert MipsDisassembler().disassemble(["0x2d28ffff"])["assembly_code"] == "sltiu $t0, $t1, -1"
+    sim = build(src)
+    sim.run()
+    assert sim.registers[8] == 1     # 5 < 0xffffffff unsigned
+    assert sim.registers[10] == 0
+
+
+# --------------------------------------------------------------------------- MARS pseudo-instructions
+
+def branch_taken(branch, t0):
+    """Runs one branch with $t0 = t0; the branch's target is 'yes'."""
+    state = build(f"li $t0, {t0}\n{branch}\nj done\nyes: li $t1, 1\ndone: nop\n").run()
+    assert state["state"] == "finished", state["error"]
+    return state["registers"][9] == 1
+
+
+@pytest.mark.parametrize("branch, t0, taken", [
+    ("blt $t0, 0, yes", -1, True), ("bltu $t0, 0, yes", -1, False), ("bltu $t0, -1, yes", 0, True),
+    ("bge $t0, 5, yes", 5, True), ("bgeu $t0, -100, yes", -1, True), ("bgeu $t0, -100, yes", 5, False),
+    ("bgt $t0, 100000, yes", 100001, True), ("bgt $t0, 100000, yes", 100000, False),
+    ("bgt $t0, -100, yes", -99, True), ("bgtu $t0, 100000, yes", -1, True), ("bgtu $t0, -100, yes", 7, False),
+    ("ble $t0, 100000, yes", 100000, True), ("ble $t0, 100000, yes", 100001, False),
+    ("ble $t0, -100, yes", -100, True), ("ble $t0, -100, yes", -99, False),
+    ("bleu $t0, -100, yes", 5, True), ("bleu $t0, 100000, yes", -1, False),
+    ("beq $t0, -100, yes", -100, True), ("bne $t0, 100000, yes", 100000, False),
+    ("bltu $t0, $zero, yes", 5, False), ("bgeu $t0, $zero, yes", 5, True),
+    ("beqz $t0, yes", 0, True), ("beqz $t0, yes", 3, False), ("bnez $t0, yes", 3, True), ("b yes", 0, True),
+])
+def test_pseudo_branches_compare_like_mars(branch, t0, taken):
+    assert branch_taken(branch, t0) == taken
+
+
+def test_abs_neg_negu_not():
+    state = build("""
+        li $t3, -5
+        abs $t2, $t3
+        neg $t4, $t3
+        negu $t5, $t3
+        not $t6, $t3
+        li $t3, 0x80000000
+        abs $t7, $t3
+        negu $s0, $t3
+    """).run()
+    r = state["registers"]
+    assert state["state"] == "finished", state["error"]
+    assert (r[10], r[12], r[13], r[14]) == (5, 5, 5, 4)
+    assert r[15] == r[16] == 0x80000000            # abs and negu of the most negative word do not trap
+
+
+def test_neg_of_the_most_negative_word_overflows():
+    state = build("li $t3, 0x80000000\nneg $t2, $t3").run()
+    assert state["error"].endswith("arithmetic overflow") and cause_code(state) == 12
+
+
+def test_three_operand_div_and_rem():
+    state = build("""
+        li $t3, -7
+        li $t4, 2
+        div $t2, $t3, $t4
+        rem $t5, $t3, $t4
+        divu $t6, $t3, 2
+        remu $t7, $t3, 2
+        div $s0, $t3, 100000
+        rem $s1, $t3, 100000
+    """).run()
+    r = state["registers"]
+    assert state["state"] == "finished", state["error"]
+    assert r[10] == (-3) & 0xFFFFFFFF and r[13] == (-1) & 0xFFFFFFFF
+    assert r[14] == 0x7FFFFFFC and r[15] == 1
+    assert r[16] == 0 and r[17] == (-7) & 0xFFFFFFFF
+
+
+def test_three_operand_div_by_a_zero_register_runs_break():
+    state = build("li $t3, 7\ndiv $t2, $t3, $zero\nli $v0, 10\nsyscall").run()
+    assert state["error"] == "Runtime exception at 0x00400008: break instruction executed; no code given."
+    assert cause_code(state) == 9
+
+
+# --------------------------------------------------------------------------- address operands
+
+def test_loads_and_stores_through_labels():
+    state = build("""
+    .data
+    value:  .word 41
+    array:  .word 1, 2, 3, 4
+    bytes:  .byte 7, -8, 9
+    single: .float 2.5
+    .text
+        lw   $t0, value
+        addi $t0, $t0, 1
+        sw   $t0, value
+        lw   $s0, value
+        li   $t1, 4
+        lw   $s1, array($t1)
+        lw   $s2, array+12
+        li   $t2, 99
+        sw   $t2, array+8($zero)
+        lw   $s3, array+8
+        li   $t3, 1
+        lb   $s4, bytes($t3)
+        lbu  $s5, bytes+1
+        l.s  $f0, single
+        s.s  $f0, array
+        lw   $s6, array
+        lw   $s7, 0x10010000
+    """).run()
+    r = state["registers"]
+    assert state["state"] == "finished", state["error"]
+    assert (r[16], r[17], r[18], r[19]) == (42, 2, 4, 99)
+    assert r[20] == (-8) & 0xFFFFFFFF and r[21] == 0xF8
+    assert r[22] == float_to_bits32(2.5) and r[23] == 42
+
+
+def test_forward_referenced_data_label_after_text_keeps_later_labels_right():
+    # lw label($reg) is three instructions; the label is only known once .data has been read
+    words = assemble_hex("""
+    .text
+        lw   $t0, later($t1)
+        j    end
+        nop
+    end: nop
+    .data
+    later: .word 7
+    """)
+    assert words[:3] == ["0x3c011001", "0x00290821", "0x8c280000"]
+    assert words[3] == "0x08100005"                 # j end: end is the sixth word
+
+
+def test_jump_table_of_labels_dispatches():
+    state = build("""
+    .data
+    table: .word zero, one, two
+    .text
+        li   $t0, 2
+        sll  $t0, $t0, 2
+        lw   $t1, table($t0)
+        jr   $t1
+    zero: li $v1, 10
+        j    done
+    one:  li $v1, 11
+        j    done
+    two:  li $v1, 12
+    done: nop
+    """).run()
+    assert state["state"] == "finished", state["error"]
+    assert state["registers"][3] == 12
+
+
+@pytest.mark.parametrize("length, line, stored", [
+    (10, "world", b"world\n\0"),     # room for the newline MARS adds
+    (6, "world", b"world\0"),        # exactly $a1 - 1 characters: no room for it
+    (5, "world", b"worl\0"),
+    (10, "", b"\n\0"),
+    (1, "world", b"\0"),
+    (0, "world", b""),               # nothing is stored
+])
+def test_read_string_stores_like_mars(length, line, stored):
+    sim = build(f"""
+    .data
+    buf: .word -1, -1, -1
+    .text
+        li   $v0, 8
+        la   $a0, buf
+        li   $a1, {length}
+        syscall
+    """)
+    assert sim.run()["state"] == "input_wait"
+    assert sim.provide_input(line)
+    state = sim.run()
+    assert state["state"] == "finished", state["error"]
+    assert bytes(sim.memory.get(DATA_START + i, 0) for i in range(12)) == stored + b"\xff" * (12 - len(stored))
+    assert state["output"].endswith(line + "\n")      # the console echo ends the line
+
+
+def test_constant_operands_set_and_rotate_compute_what_mars_does():
+    # Expected values are what MARS 4.5 prints for the same program
+    state = build("""
+        li   $t2, -7
+        li   $t3, 0x12345678
+        add  $s0, $t2, 1
+        addu $s1, $t2, -1
+        sub  $s2, $t2, 100000
+        subu $s3, $t2, 40000
+        mul  $s4, $t2, 4
+        mul  $s5, $t2, 100000
+        mulu $s6, $t2, 3
+        andi $s7, $t3, 0xFFFF0000
+        move $t4, $t3
+        ori  $t4, 0xFF
+        xori $t5, $t3, -1
+        addi $t6, $t2, 40000
+        subi $t7, $t2, 3
+        seq  $t8, $t2, -7
+        sne  $t9, $t2, -7
+        sge  $a1, $t2, -8
+        sgeu $a2, $t2, 5
+        sgt  $a3, $t2, $t3
+        sgtu $v1, $t2, $t3
+        sle  $k0, $t2, -7
+        sleu $k1, $t3, 0x12345678
+        rol  $gp, $t3, 4
+        li   $t0, 8
+        ror  $fp, $t3, $t0
+    """).run()
+    assert state["state"] == "finished", state["error"]
+    regs = [16, 17, 18, 19, 20, 21, 22, 23, 12, 13, 14, 15, 24, 25, 5, 6, 7, 3, 26, 27, 28, 30]
+    got = [state["registers"][r] - (1 << 32) if state["registers"][r] & 0x80000000 else state["registers"][r] for r in regs]
+    assert got == [-6, -8, -100007, -40007, -28, -700000, -21, 305397760, 305420031, -305419897, 39993, -10,
+                   1, 0, 1, 1, 0, 1, 1, 1, 591751041, 2014458966]

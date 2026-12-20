@@ -184,7 +184,7 @@ export function rtl(d: Decoded): string {
     case 'slt': case 'sltu': return `${rd} ← (${rs} < ${rt}) ? 1 : 0`;
     case 'sll': return `${rd} ← ${rt} << ${d.shamt}`;
     case 'srl': case 'sra': return `${rd} ← ${rt} >> ${d.shamt}`;
-    case 'mul': return `${rd} ← ${rs} × ${rt}`;
+    case 'mul': return `${rd} ← ${rs} × ${rt};  HI:LO ← ${rs} × ${rt}`;
     case 'mult': case 'multu': return `HI:LO ← ${rs} × ${rt}`;
     case 'div': case 'divu': return `LO ← ${rs} ÷ ${rt};  HI ← ${rs} mod ${rt}`;
     case 'mfhi': return `${rd} ← HI`;
@@ -418,19 +418,6 @@ export function activate(d: Decoded, pc: number, regs: number[], readMem?: (addr
   }
   values.next = hex(nextPc);
   return { units, wires, control, nextPc, taken, values, caption };
-}
-
-export function mixClass(d: Decoded): string {
-  switch (d.klass) {
-    case 'load': case 'fpload': return 'load';
-    case 'store': case 'fpstore': return 'store';
-    case 'branch': return 'branch';
-    case 'jump': case 'jal': case 'jr': case 'jalr': return 'jump';
-    case 'muldiv': case 'mfhilo': case 'mthilo': return 'muldiv';
-    case 'fp': return 'fp';
-    case 'syscall': return 'syscall';
-    default: return 'alu';
-  }
 }
 
 /** Resources an instruction uses, for the textbook's multi-cycle pipeline glyphs. */

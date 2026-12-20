@@ -9,17 +9,21 @@ from backend.mips_consts import (
     PSEUDO_HANDLERS, DIRECTIVES, # Assuming PSEUDO_HANDLERS dict is added to mips_consts for expansion logic functions
     FP_REGISTER_MAP, FP_MEM_OPCODE, FP_MEM_DOUBLE, COP1_INSTRUCTIONS, COP1_OPCODE, COP1_RS_BC,
     COP0_INSTRUCTIONS, COP0_OPCODE, ERET_WORD, SPECIAL2_OPCODE, SPECIAL2_FUNCT, SPECIAL2_FORMATS,
-    PSEUDO_SIZE_ESTIMATE,
+    PSEUDO_SIZE_ESTIMATE, parse_int, split_operands, address_value,
 )
 import struct
 
-# Instructions whose second operand uses the 'offset($base)' memory syntax
-MEMORY_OPS = {'lw', 'sw', 'lb', 'sb', 'lh', 'sh', 'lbu', 'lhu', 'lwl', 'lwr', 'swl', 'swr',
-              'lwc1', 'swc1', 'ldc1', 'sdc1'}
-# FP load/store pseudo-ops: accept either 'offset($base)' or a label
-FP_MEM_PSEUDO_OPS = {'l.s', 's.s', 'l.d', 's.d'}
 # Data directives that are automatically aligned to their natural size (MARS turns this off with .align 0)
 AUTO_ALIGN_DIRECTIVES = {'.half': 2, '.word': 4, '.float': 4, '.double': 8}
+# Bytes per value of the directives that take a list of values
+DATA_VALUE_SIZE = {'.byte': 1, '.half': 2, '.word': 4, '.float': 4, '.double': 8}
+_REPEAT_RE = re.compile(r'^(.*\S)\s*:\s*(0[xX][0-9a-fA-F]+|\d+)$')
+
+
+def _repeated(arg):
+    """A data value written 'value:count', as in '.word 0:100', is (value, count); any other is (arg, 1)."""
+    m = _REPEAT_RE.match(arg.strip())
+    return (m.group(1), int(m.group(2), 0)) if m else (arg, 1)
 
 logger = logging.getLogger(__name__)
 # Basic configuration if running standalone for debugging
@@ -67,6 +71,16 @@ class MipsAssembler:
         self.in_data_segment = False
         self.auto_align = True
 
+    def _entry_point(self):
+        """Where execution starts: main, when the program declares it .globl and it labels an
+        instruction (MARS's "start at main"); None means the first instruction."""
+        address = self.symbol_table.get("main")
+        if "main" not in self.global_symbols or address is None:
+            return None
+        if not self.base_text_address <= address < self.base_text_address + 4 * len(self.machine_code):
+            return None
+        return address
+
     def _align_data(self, boundary):
         """Advances the data address to a multiple of boundary. Labels at the unaligned address
         move with it, so a label on (or just before) an aligned directive names the data rather
@@ -113,7 +127,7 @@ class MipsAssembler:
              self._add_error(line_num, "Empty immediate value.", instruction_text)
              return None
         try:
-            val = int(imm_str, 0) # Automatically handles '0x' prefix
+            val = parse_int(imm_str) # decimal, 0x-hex or a character literal
         except ValueError:
             self._add_error(line_num, f"Invalid immediate value: '{imm_str}'", instruction_text)
             return None
@@ -133,28 +147,36 @@ class MipsAssembler:
                  return None
             return val # Already positive and within range
 
-    def _parse_memory_operand(self, operand_str, line_num, instruction_text):
-        """ Parses 'offset($register)' or '($register)'. Returns (offset_int, reg_name_str) or None, None on error. """
-        match = re.match(r'^\s*(-?(?:0[xX][0-9a-fA-F]+|\d+))?\s*\(\s*(\$[a-zA-Z0-9]+)\s*\)\s*$', operand_str)
-        if match:
-            offset_str = match.group(1)
-            reg_name = match.group(2)
-            if not offset_str:
-                offset = 0 # Default offset is 0 if omitted
-            elif offset_str.lstrip('-').lower().startswith('0x'):
-                offset = int(offset_str, 16)
-            else:
-                offset = int(offset_str, 10)
-            return offset, reg_name
-        else:
-             # Check for just a bare register e.g. '($sp)' which implies 0 offset
-             match_bare = re.match(r'^\s*\(\s*(\$[a-zA-Z0-9]+)\s*\)\s*$', operand_str)
-             if match_bare:
-                 reg_name = match_bare.group(1)
-                 return 0, reg_name
-
-             self._add_error(line_num, f"Invalid memory operand format: '{operand_str}'. Expected 'offset($reg)' or '($reg)'.", instruction_text)
-             return None, None
+    def _encode_data_value(self, directive, val_str, line_num, original_text):
+        """The little-endian bytes of one .byte/.half/.word/.float/.double value, or None after
+        adding an error. A .word may name a label, whose address it stores. .byte and .half take
+        a signed or an unsigned value of their width, as MARS stores both."""
+        size = DATA_VALUE_SIZE[directive]
+        if directive in (".float", ".double"):
+            try:
+                return struct.pack('<f' if directive == ".float" else '<d', float(val_str))
+            except ValueError:
+                self._add_error(line_num, f"Invalid value for {directive}: '{val_str}'", original_text)
+            except OverflowError:
+                self._add_error(line_num, f"Value '{val_str}' out of range for {directive}", original_text)
+            return None
+        try:
+            val = parse_int(val_str)
+        except ValueError:
+            if directive != ".word":
+                self._add_error(line_num, f"Invalid value for {directive}: '{val_str}'", original_text)
+                return None
+            found = address_value(val_str.strip(), self.symbol_table)
+            if isinstance(found, str):
+                self._add_error(line_num, found if found.startswith("Undefined label")
+                                else f"Invalid value for .word: '{val_str}'", original_text)
+                return None
+            val = found[0]
+        bits = 8 * size
+        if not -(1 << (bits - 1)) <= val < (1 << bits):
+            self._add_error(line_num, f"Value '{val_str}' out of range for {directive}", original_text)
+            return None
+        return (val & ((1 << bits) - 1)).to_bytes(size, byteorder='little')
 
     def _parse_string_list(self, args_str, directive, line_num, original_line):
         """Operands of .ascii/.asciiz: one or more double-quoted strings separated by commas
@@ -216,8 +238,7 @@ class MipsAssembler:
             if directive in ['.asciiz', '.ascii']:
                  args = self._parse_string_list(args_str, directive, line_num, original_line)
             elif args_str: # For other directives like .word, .byte, .space, .globl
-                args = [a.strip() for a in args_str.split(',')]
-                args = [a for a in args if a] # Remove empty strings
+                args = split_operands(args_str)
 
             # Validate directive name
             if directive not in DIRECTIVES:
@@ -232,37 +253,14 @@ class MipsAssembler:
         instruction = parts[0].lower()
         operands_str = parts[1] if len(parts) > 1 else ""
 
-        # Split operands by comma, trim whitespace
-        operands = [op.strip() for op in operands_str.split(',')]
-        operands = [op for op in operands if op] # Remove empty strings
-
-        # Check for instructions that use memory format 'offset($reg)' and pre-parse if applicable
-        is_memory_op = instruction in MEMORY_OPS
-        # l.s/s.s/l.d/s.d take either a memory operand or a label
-        if instruction in FP_MEM_PSEUDO_OPS and len(operands) == 2 and '(' in operands[1]:
-            is_memory_op = True
-        parsed_operands = []
-
-        if is_memory_op and len(operands) == 2:
-             # Expects rt, offset($rs) format potentially
-             reg_op = operands[0]
-             mem_op_str = operands[1]
-             offset, base_reg = self._parse_memory_operand(mem_op_str, line_num, original_line)
-             if base_reg is not None: # Successfully parsed memory format
-                 # Standardize order: rt, imm, rs (imm is the offset)
-                 parsed_operands = [reg_op, str(offset), base_reg]
-             else:
-                 # Error added by _parse_memory_operand. Treat as format error below.
-                 parsed_operands = operands # Use original for operand count check
-        else:
-            # For non-memory ops or memory ops with wrong number of comma-separated parts
-            parsed_operands = operands
+        # Split operands by comma (not inside a quoted character), trim whitespace
+        operands = split_operands(operands_str)
 
         return {
             "type": "instruction",
             "label": label,
             "instruction": instruction,
-            "operands": parsed_operands, # Use the potentially restructured list
+            "operands": operands,
             "line_num": line_num,
             "original_text": original_line
         }
@@ -278,14 +276,15 @@ class MipsAssembler:
                 expanded = handler_func(dict(parsed), symbols, self.current_address)
             except Exception:
                 expanded = None
-        if expanded:
-            return 4 * (len(expanded) if isinstance(expanded, list) else 1)
+        if isinstance(expanded, list) and expanded:
+            return 4 * len(expanded)
         return 4 * PSEUDO_SIZE_ESTIMATE.get(handler_key, 1)
 
     def first_pass(self, lines_data, known_symbols=None):
         """ Pass 1: Build symbol table, parse lines, handle basic directives for address calculation.
         known_symbols: symbol table from a previous iteration, used to size pseudo-instructions exactly. """
         self.symbol_table = {}
+        self.global_symbols = set()
         self.parsed_lines = []
         self.errors = []
         self._start_pass()
@@ -339,6 +338,7 @@ class MipsAssembler:
                          self._add_error(line_num, f"Directive '{directive}' requires at least one symbol argument", original_text)
                      else:
                          logger.debug(f"Pass 1: Parsed '{directive}' for symbols: {', '.join(args)}")
+                         if directive == ".globl": self.global_symbols.update(args)
                      # These directives do not take space or change the current address
                      self.parsed_lines.append(parsed) # Store parsed line
                      continue # Move to next line
@@ -350,16 +350,8 @@ class MipsAssembler:
                       self.parsed_lines.append(parsed) # Store parsed line anyway
                       continue
 
-                 elif directive == ".word":
-                     increment = len(args) * 4
-                 elif directive == ".byte":
-                     increment = len(args) * 1
-                 elif directive == ".half":
-                     increment = len(args) * 2
-                 elif directive == ".float":
-                     increment = len(args) * 4
-                 elif directive == ".double":
-                     increment = len(args) * 8
+                 elif directive in DATA_VALUE_SIZE:
+                     increment = DATA_VALUE_SIZE[directive] * sum(_repeated(a)[1] for a in args)
                  elif directive == ".space":
                      if len(args) == 1:
                          try: increment = int(args[0])
@@ -452,6 +444,9 @@ class MipsAssembler:
                                 logger.warning(f"Pass 2a: Expansion failed for '{instruction_name}' on line {line_num}")
                                 self._add_error(line_num, f"Invalid operands for pseudo-instruction '{instruction_name}'", original_text)
                                 expanded_base_instructions = []
+                            elif isinstance(expanded, str):      # the expansion's own error message
+                                self._add_error(line_num, expanded, original_text)
+                                expanded_base_instructions = []
                             else:
                                 expanded_base_instructions = expanded if isinstance(expanded, list) else [expanded]
                         except Exception as e:
@@ -506,45 +501,11 @@ class MipsAssembler:
                       continue # Skip processing this directive
 
                  # Append data based on directive type
-                 if directive == ".word":
-                    for val_str in args:
-                        try:
-                            val = int(val_str, 0)
-                            # --- FIX ---
-                            # Check if the value fits in 32 bits unsigned
-                            if not (0 <= val <= 0xFFFFFFFF):
-                                # If negative, check signed 32-bit range
-                                if not (-(1 << 31) <= val < (1 << 31)):
-                                    raise OverflowError("Value out of 32-bit range")
-                            # Convert to bytes - treat as unsigned for storage range check,
-                            # but the byte pattern will be interpreted correctly later.
-                            self.data_segment.extend((val & 0xFFFFFFFF).to_bytes(4, byteorder='little', signed=False))
-                            # --- END FIX ---
-                        except ValueError: self._add_error(line_num, f"Invalid value for .word: '{val_str}'", original_text)
-                        except OverflowError: self._add_error(line_num, f"Value '{val_str}' out of 32-bit range for .word", original_text)
-                 elif directive == ".byte":
-                      for val_str in args:
-                         try:
-                             val = int(val_str, 0)
-                             # MIPS bytes are often treated signed range (-128 to 127)
-                             self.data_segment.extend(val.to_bytes(1, byteorder='little', signed=True))
-                         except ValueError: self._add_error(line_num, f"Invalid value for .byte: '{val_str}'", original_text)
-                         except OverflowError: self._add_error(line_num, f"Value '{val_str}' out of range for .byte", original_text)
-                 elif directive == ".half":
-                      for val_str in args:
-                         try:
-                             val = int(val_str, 0)
-                             self.data_segment.extend(val.to_bytes(2, byteorder='little', signed=True))
-                         except ValueError: self._add_error(line_num, f"Invalid value for .half: '{val_str}'", original_text)
-                         except OverflowError: self._add_error(line_num, f"Value '{val_str}' out of range for .half", original_text)
-
-                 elif directive in (".float", ".double"):
-                      fmt = '<f' if directive == ".float" else '<d'
-                      for val_str in args:
-                         try:
-                             self.data_segment.extend(struct.pack(fmt, float(val_str)))
-                         except ValueError: self._add_error(line_num, f"Invalid value for {directive}: '{val_str}'", original_text)
-                         except OverflowError: self._add_error(line_num, f"Value '{val_str}' out of range for {directive}", original_text)
+                 if directive in DATA_VALUE_SIZE:
+                     for val_str, count in map(_repeated, args):
+                         encoded = self._encode_data_value(directive, val_str, line_num, original_text)
+                         if encoded is not None:
+                             self.data_segment.extend(encoded * count)
 
                  elif directive in (".asciiz", ".ascii"):
                      for text in args:
@@ -796,7 +757,10 @@ class MipsAssembler:
         return (COP0_OPCODE << 26) | (COP0_INSTRUCTIONS[instr] << 21) | (rt << 16) | (rd << 11)
 
     def _resolve_label(self, label_name, current_pc, line_num, instruction_text):
-        """Looks up label address, returns address integer or None on error."""
+        """Looks up label address, returns address integer or None on error.
+        '@0x...' is an absolute address, used by expansions that branch within themselves."""
+        if label_name.startswith('@'):
+            return int(label_name[1:], 16)
         if label_name not in self.symbol_table:
             self._add_error(line_num, f"Undefined label: '{label_name}'", instruction_text)
             return None
@@ -908,9 +872,14 @@ class MipsAssembler:
                  if reg_num is None: has_error = True; break
                  vals[op_type] = reg_num
             elif op_type == "imm":
-                 # Determine if immediate should be signed based on instruction
-                 # lui, andi, ori, xori, sltiu are unsigned
-                 signed_imm = instr not in ['andi', 'ori', 'xori', 'lui', 'sltiu']
+                 # lui, andi, ori and xori zero-extend their immediate. sltiu sign-extends it like
+                 # slti (only the comparison is unsigned), and also takes the raw 16-bit pattern.
+                 signed_imm = instr not in ['andi', 'ori', 'xori', 'lui']
+                 if instr == 'sltiu':
+                     try:
+                         signed_imm = not (0x8000 <= parse_int(op_str) <= 0xFFFF)
+                     except ValueError:
+                         pass
                  imm = self._parse_immediate(op_str, line_num, original_text, bits=16, signed=signed_imm)
                  if imm is None: has_error = True; break
                  vals[op_type] = imm
@@ -1029,7 +998,8 @@ class MipsAssembler:
             files = payload
             
         processed_lines = preprocessor.preprocess(files)
-        preprocessor_errors = [{"line": 0, "message": err["message"], "text": ""} for err in preprocessor.errors]
+        preprocessor_errors = [{"line": err.get("line", 0), "message": err["message"], "text": err.get("text", "")}
+                               for err in preprocessor.errors]
 
         # Run Passes
         try:
@@ -1092,7 +1062,8 @@ class MipsAssembler:
             "machine_code": formatted_output,
             "errors": self.errors,
             "data_segment": hex_data,
-            "address_map": self.address_to_line_map # Add the map here
+            "address_map": self.address_to_line_map, # Add the map here
+            "entry_point": self._entry_point() if not self.errors else None,
         }
         # --- END FIX ---
 

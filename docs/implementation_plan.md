@@ -6,7 +6,7 @@
 - **Last updated:** 2026-09-14
 - **Requirements baseline:** [MIPS32 Interactive Simulator Specification](requirements_specifications.md)
 
-> This is the plan the first six sprints followed. Tasks were ticked as each sprint closed, and several did not survive: the frontend rebuild replaced the React Flow datapath canvas and the profiler charts, the clock-stepped engine in `backend/mips_pipeline.py` was never finished and nothing uses it, and the virtual file system does not keep written data yet. The [README](../README.md) describes what the app does today.
+> This is the plan the first six sprints followed. Tasks were ticked as each sprint closed, and several did not survive: the frontend rebuild replaced the React Flow datapath canvas and the profiler charts, the clock-stepped engine in `backend/mips_pipeline.py` was never finished and has been removed, and the virtual file system does not keep written data yet. The [README](../README.md) describes what the app does today.
 
 ## 1. Purpose
 

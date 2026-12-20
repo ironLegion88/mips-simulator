@@ -52,18 +52,18 @@ class MipsCoproc0:
             "compare": self.registers[self.COMPARE],
         }
 
-    def trigger_exception(self, exc_code, epc_val, bad_vaddr=0):
+    def trigger_exception(self, exc_code, epc_val, bad_vaddr=None):
         """
         Populates Coprocessor 0 registers for a given exception.
         exc_code: MIPS Exception Code (e.g., 4=AdEL, 5=AdES, 8=Sys, 9=Bp, 12=Ov, 15=FPE)
         epc_val: The program counter at the time of the exception.
-        bad_vaddr: The offending address for address errors.
+        bad_vaddr: The offending address for address errors (0 included); None leaves BadVAddr alone.
         """
         # Save Program Counter
         self.registers[14] = epc_val & 0xFFFFFFFF
 
         # Save Bad Virtual Address if applicable (e.g. unaligned access)
-        if bad_vaddr != 0:
+        if bad_vaddr is not None:
             self.registers[8] = bad_vaddr & 0xFFFFFFFF
 
         # Update Cause register (ExcCode is in bits 2-6)

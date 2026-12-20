@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { api, ApiError, connectSocket } from './api';
+import { api, ApiError, connectSocket, socketConnected } from './api';
 import { EXAMPLES } from './examples';
 import { TEXT_BASE } from './format';
 import type { AsmProblem, AssembleResult, SimConfig, SimState } from './types';
@@ -26,7 +26,8 @@ interface Store {
   breakpoints: number[];
   connected: boolean | null;
   busy: boolean;
-  notice: { kind: 'error' | 'info'; text: string } | null;
+  /** `offline` marks the "can't reach the simulator" notice, which only a reply from the backend clears. */
+  notice: { kind: 'error' | 'info'; text: string; offline?: boolean } | null;
   consoleUnread: boolean;
 
   theme: Theme;
@@ -58,6 +59,15 @@ const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch {
 const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 
 let assembleTimer: ReturnType<typeof setTimeout> | null = null;
+/** When the last state pushed over the socket arrived; a run streams one about every 50 ms. */
+let lastPush = 0;
+/** How long a run may go without a socket update before the store asks the server directly. */
+const PUSH_SILENCE_MS = 1500;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Set when the socket goes down, so its next connect re-syncs with a backend that may have restarted. */
+let socketLost = false;
+/** A request that never reached the backend, as opposed to one the backend answered with an error. */
+const unreachable = (e: unknown) => e instanceof ApiError && e.status === undefined;
 
 export const lineForAddress = (r: AssembleResult | null, addr: number): number | null => {
   if (!r) return null;
@@ -76,18 +86,27 @@ export const wordAt = (r: AssembleResult | null, addr: number): number | null =>
 };
 
 export const useStudio = create<Store>((set, get) => {
-  const fail = (e: unknown) => set({ busy: false, notice: { kind: 'error', text: e instanceof ApiError || e instanceof Error ? e.message : String(e) } });
+  const fail = (e: unknown) => set({
+    busy: false,
+    notice: { kind: 'error', text: e instanceof ApiError || e instanceof Error ? e.message : String(e), offline: unreachable(e) || undefined },
+    ...(unreachable(e) ? { connected: false } : {}),
+  });
+  const clearOffline = () => { if (get().notice?.offline) set({ notice: null }); };
 
   const accept = (s: SimState) => {
     const before = get().sim;
     const outputGrew = (s.output?.length ?? 0) > (before?.output?.length ?? 0);
+    // A paused state can carry a message too (the run's step limit); show each new one once.
+    const fresh = s.error && s.error !== before?.error ? s.error : null;
     set({
       prev: before,
       sim: s,
       changeTick: get().changeTick + 1,
       consoleUnread: get().consoleUnread || (outputGrew && get().inspector !== 'console'),
       inspector: s.state === 'input_wait' ? 'console' : get().inspector,
-      notice: s.state === 'error' && s.error ? { kind: 'error', text: s.error } : get().notice,
+      notice: s.state === 'error' && s.error ? { kind: 'error', text: s.error }
+        : s.state === 'paused' && fresh ? { kind: 'info', text: fresh }
+        : get().notice,
     });
   };
 
@@ -96,6 +115,49 @@ export const useStudio = create<Store>((set, get) => {
     if (!assembled) return;
     const addrs = breakpoints.flatMap((l) => addressesForLine(assembled, l).slice(0, 1));
     try { await api.breakpoints(addrs); } catch { /* reported by the next call */ }
+  };
+
+  /** Keeps a run from looking stuck: if socket updates stop (no socket, or it dropped), poll the state until the run ends. */
+  const watchRun = async () => {
+    let delay = 400;
+    let reported = false;
+    while (get().sim?.state === 'running') {
+      await sleep(delay);
+      if (get().sim?.state !== 'running') return;
+      if (socketConnected() && Date.now() - lastPush < PUSH_SILENCE_MS) continue;
+      try {
+        accept(await api.state());
+        if (reported) clearOffline();
+        reported = false;
+      } catch (e) {
+        if (!reported) fail(e); // say so once, then keep trying quietly
+        reported = true;
+      }
+      delay = Math.min(Math.round(delay * 1.5), 2000);
+    }
+  };
+
+  /** After the socket reconnects: a restarted backend holds no program or breakpoints, so take its state as it is. */
+  const resync = async () => {
+    try {
+      const s = await api.state();
+      set({ sim: s, prev: null, changeTick: get().changeTick + 1, connected: true, loadedFor: s.state === 'idle' ? null : get().loadedFor });
+      clearOffline();
+      await get().assemble();
+      await syncBreakpoints();
+    } catch { /* still unreachable; the next connect tries again */ }
+  };
+
+  /** Loads an assembled program. A rejected load comes back as a state with `state: 'error'`, not a thrown error. */
+  const loadProgram = async (r: AssembleResult, source: string): Promise<boolean> => {
+    const s = await api.load(r);
+    if (s.state === 'error') {
+      set({ loadedFor: null, prev: null, sim: s, changeTick: get().changeTick + 1, notice: { kind: 'error', text: s.error ?? 'The simulator could not load the program.' } });
+      return false;
+    }
+    set({ loadedFor: source, prev: null, sim: s, changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
+    await syncBreakpoints();
+    return true;
   };
 
   return {
@@ -117,7 +179,11 @@ export const useStudio = create<Store>((set, get) => {
       }
       const theme = (document.documentElement.dataset.theme as Theme) || 'light';
       set({ theme });
-      connectSocket(accept, (c) => set({ connected: c }));
+      connectSocket((s) => { lastPush = Date.now(); accept(s); }, (c) => {
+        set({ connected: c });
+        if (!c) socketLost = true;
+        else if (socketLost) { socketLost = false; void resync(); }
+      });
       const link = new URLSearchParams(window.location.search);
       if (link.get('example')) { void get().openLink(link); return; }
       api.state().then((s) => set({ sim: s, connected: true })).catch(() => set({ connected: false }));
@@ -153,10 +219,11 @@ export const useStudio = create<Store>((set, get) => {
         const r = await api.assemble(source);
         if (get().source !== source) return null; // a newer edit is on its way
         set({ assembled: r.errors.length ? get().assembled : r, assembledFor: r.errors.length ? get().assembledFor : source, problems: r.errors, connected: true });
+        clearOffline();
         return r.errors.length ? null : r;
       } catch (e) {
         set({ connected: false });
-        if (e instanceof ApiError && e.status === undefined) set({ notice: { kind: 'error', text: e.message } });
+        if (unreachable(e)) set({ notice: { kind: 'error', text: (e as ApiError).message, offline: true } });
         return null;
       }
     },
@@ -167,15 +234,11 @@ export const useStudio = create<Store>((set, get) => {
       let r = get().assembledFor === source ? get().assembled : null;
       if (!r) r = await get().assemble();
       if (!r) {
+        if (get().notice?.offline) return false; // assemble() already said the simulator can't be reached
         set({ notice: { kind: 'error', text: get().problems.length ? `Fix ${get().problems.length === 1 ? 'the error' : `the ${get().problems.length} errors`} in the editor before running.` : 'The program could not be assembled.' } });
         return false;
       }
-      try {
-        const s = await api.load(r);
-        set({ loadedFor: source, prev: null, sim: s, changeTick: get().changeTick + 1, notice: null });
-        await syncBreakpoints();
-        return true;
-      } catch (e) { fail(e); return false; }
+      try { return await loadProgram(r, source); } catch (e) { fail(e); return false; }
     },
 
     step: async () => {
@@ -186,6 +249,7 @@ export const useStudio = create<Store>((set, get) => {
         const st = get().sim?.state;
         if (st === 'finished' || st === 'error') { set({ busy: false, notice: { kind: 'info', text: 'The program has ended. Reset to run it again, or step back to look around.' } }); return; }
         if (st === 'input_wait') { set({ busy: false, inspector: 'console' }); return; }
+        if (get().notice?.kind === 'info') set({ notice: null });
         accept(await api.step());
       } catch (e) { fail(e); }
       set({ busy: false });
@@ -210,8 +274,12 @@ export const useStudio = create<Store>((set, get) => {
         }
         if (get().sim?.state === 'input_wait') { set({ busy: false, inspector: 'console' }); return; }
         const s = get().sim;
-        if (s) set({ sim: { ...s, state: 'running' } });
-        await api.run();
+        if (s) set({ sim: { ...s, state: 'running', error: null }, notice: get().notice?.kind === 'info' ? null : get().notice });
+        try { await api.run(); } catch (e) {
+          if (s && get().sim?.state === 'running') set({ sim: s }); // the run never started
+          throw e;
+        }
+        void watchRun();
       } catch (e) { fail(e); }
       set({ busy: false });
     },
@@ -224,9 +292,7 @@ export const useStudio = create<Store>((set, get) => {
       try {
         const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
         if (r) {
-          const s = await api.load(r);
-          set({ loadedFor: get().source, prev: null, sim: s, changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
-          await syncBreakpoints();
+          await loadProgram(r, get().source);
         } else {
           accept(await api.reset());
         }
@@ -272,9 +338,8 @@ export const useStudio = create<Store>((set, get) => {
       const r = await get().assemble();
       if (!r) return;
       try {
-        const s = await api.load(r);
-        set({ loadedFor: ex.source, prev: null, sim: s, notice: null });
-        await syncBreakpoints();
+        if (!(await loadProgram(r, ex.source))) return;
+        const s = get().sim as SimState;
         const inputs = (p.get('input') ?? '').split(',').filter((v) => v.length);
         const steps = Math.min(5000, Math.max(0, Number(p.get('step') ?? 0) || 0));
         let cur = s;

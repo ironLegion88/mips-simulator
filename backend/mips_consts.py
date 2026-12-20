@@ -155,11 +155,11 @@ REGIMM_RT_MAP_REV = { # For Opcode 0x1
 
 # Placeholder: Define the actual functions in MipsAssembler class
 def _expand_move(parsed_line, symbol_table, current_address):
-    # move $dst, $src -> add $dst, $src, $zero
+    # move $dst, $src -> addu $dst, $zero, $src (as MARS expands it)
     ops = parsed_line["operands"]
     if len(ops) != 2: return None # Error should be added by caller
     dst, src = ops
-    return [{"instruction": "add", "operands": [dst, src, "$zero"]}]
+    return [{"instruction": "addu", "operands": [dst, "$zero", src]}]
 
 def _expand_clear(parsed_line, symbol_table, current_address):
     # clear $dst -> add $dst, $zero, $zero
@@ -172,112 +172,293 @@ def _expand_nop(parsed_line, symbol_table, current_address):
     # nop -> sll $zero, $zero, 0
     return [{"instruction": "sll", "operands": ["$zero", "$zero", "0"]}]
 
+def _signed32(value):
+    """value as MARS reads a 32-bit constant: 0x80000000 to 0xffffffff are negative.
+    None unless it fits in 32 bits."""
+    if not -(1 << 31) <= value <= 0xFFFFFFFF:
+        return None
+    return value - (1 << 32) if value > 0x7FFFFFFF else value
+
+
+def _load_constant(dst, value):
+    """li's expansion, as MARS does it: addiu for a signed 16-bit value, ori for an unsigned
+    one, otherwise lui $at then ori, always two instructions. None unless the value fits in 32 bits."""
+    value = _signed32(value)
+    if value is None:
+        return None
+    if -(1 << 15) <= value <= (1 << 15) - 1:
+        return [{"instruction": "addiu", "operands": [dst, "$zero", str(value)]}]
+    if 0 <= value <= 0xFFFF:
+        return [{"instruction": "ori", "operands": [dst, "$zero", str(value)]}]
+    value &= 0xFFFFFFFF
+    return [{"instruction": "lui", "operands": ["$at", str(value >> 16)]},
+            {"instruction": "ori", "operands": [dst, "$at", str(value & 0xFFFF)]}]
+
+
 def _expand_li(parsed_line, symbol_table, current_address):
     # li $dst, immediate
     ops = parsed_line["operands"]
     if len(ops) != 2: return None
     dst, imm_str = ops
     try:
-        imm_val = int(imm_str, 0)
+        imm_val = parse_int(imm_str)
     except ValueError: return None # Error should be added by caller
+    return _load_constant(dst, imm_val)
 
-    # Check if fits in 16-bit signed immediate (for addiu)
-    if -(1 << 15) <= imm_val <= (1 << 15) - 1:
-        # addiu $dst, $zero, imm_val
-        return [{"instruction": "addiu", "operands": [dst, "$zero", str(imm_val)]}]
-    # Check if fits in 16-bit unsigned immediate (for ori) and upper bits are zero
-    elif 0 <= imm_val <= 0xFFFF:
-        # ori $dst, $zero, imm_val
-         return [{"instruction": "ori", "operands": [dst, "$zero", str(imm_val)]}]
-    # Needs lui/ori
-    else:
-        upper = (imm_val >> 16) & 0xFFFF
-        lower = imm_val & 0xFFFF
-        expanded = []
-        # lui $at, upper
-        expanded.append({"instruction": "lui", "operands": ["$at", str(upper)]})
-        # If lower is non-zero, add ori
-        if lower != 0:
-            # ori $dst, $at, lower
-            expanded.append({"instruction": "ori", "operands": [dst, "$at", str(lower)]})
-        # If lower *was* zero, the lui needs to target $dst directly
-        elif expanded: # Check if lui was added
-             expanded[0]["operands"][0] = dst # Change target of lui to $dst
-
-        return expanded
 
 def _expand_la(parsed_line, symbol_table, current_address):
-    # la $dst, label
+    # la $dst, address: a constant, label or label+N, optionally indexed as off($reg) or ($reg).
+    # A label's address is always lui $at then ori, as in MARS, so its size does not depend on
+    # where the label ends up; an index register is added with add.
     ops = parsed_line["operands"]
     if len(ops) != 2: return None
-    dst, label = ops
-    if label not in symbol_table: return None # Error should be added by caller
-    addr = symbol_table[label]
-    upper = (addr >> 16) & 0xFFFF
-    lower = addr & 0xFFFF
+    dst, operand = ops
+    term, reg = _split_address(operand)
+    if not term:                                                # la $dst, ($reg)
+        return [_ins("addi", dst, reg, "0")] if reg else None
+    found = address_value(term, symbol_table)
+    if isinstance(found, str):
+        return found
+    value, is_label = found
+    if not reg:
+        if not is_label:
+            return _load_constant(dst, value)
+        return [_ins("lui", "$at", str(value >> 16)), _ins("ori", dst, "$at", str(value & 0xFFFF))]
+    value &= 0xFFFFFFFF
+    if not is_label and value <= 0xFFFF:
+        load = [_ins("ori", "$at", "$zero", str(value))]
+    else:
+        load = [_ins("lui", "$at", str(value >> 16)), _ins("ori", "$at", "$at", str(value & 0xFFFF))]
+    return load + [_ins("add", dst, reg, "$at")]
 
-    expanded = []
-    # lui $at, upper
-    expanded.append({"instruction": "lui", "operands": ["$at", str(upper)]})
-    # If lower is non-zero, add ori
-    if lower != 0:
-        # ori $dst, $at, lower
-        expanded.append({"instruction": "ori", "operands": [dst, "$at", str(lower)]})
-    # If lower *was* zero, the lui needs to target $dst directly
-    elif expanded: # Check if lui was added
-        expanded[0]["operands"][0] = dst # Change target of lui to $dst
+# --- MARS pseudo-instructions ---
+# Each expansion below is the one MARS lists in its PseudoOps table, so programs assemble
+# to the same words in both. A form that is really a base instruction (beq with two
+# registers, div with two operands) passes through unchanged.
 
-    return expanded
+def _ins(name, *operands):
+    return {"instruction": name, "operands": list(operands)}
 
-# Branch pseudo-instructions
-def _expand_branch_pseudo(base_instr, condition_instr, invert_branch, parsed_line, symbol_table, current_address):
-    # Generic handler for blt, bgt, ble, bge
+
+def _is_register(op):
+    return op.strip().startswith('$')
+
+
+def _imm32(text):
+    """An immediate operand as a signed int, or None unless it is an integer that fits in 32 bits."""
+    try:
+        return _signed32(parse_int(text))
+    except ValueError:
+        return None
+
+
+def _fits16(value):
+    return -(1 << 15) <= value <= (1 << 15) - 1
+
+
+def _load_at(value):
+    """lui $at, hi; ori $at, $at, lo: a 32-bit constant in $at, as MARS loads one."""
+    value &= 0xFFFFFFFF
+    return [_ins("lui", "$at", str(value >> 16)), _ins("ori", "$at", "$at", str(value & 0xFFFF))]
+
+
+def _load_at_any(value):
+    """$at <- a constant: addi for a signed 16-bit value, otherwise lui then ori, as MARS loads one."""
+    return [_ins("addi", "$at", "$zero", str(value))] if _fits16(value) else _load_at(value)
+
+
+def _bne_at(label): return _ins("bne", "$at", "$zero", label)
+def _beq_at(label): return _ins("beq", "$at", "$zero", label)
+
+
+# name: (rs, rt register form; rs, 16-bit immediate form; rs, 32-bit immediate form)
+_COMPARE_BRANCHES = {
+    "blt": (lambda s, t, L: [_ins("slt", "$at", s, t), _bne_at(L)],
+            lambda s, v, L: [_ins("slti", "$at", s, str(v)), _bne_at(L)],
+            lambda s, v, L: _load_at(v) + [_ins("slt", "$at", s, "$at"), _bne_at(L)]),
+    "bltu": (lambda s, t, L: [_ins("sltu", "$at", s, t), _bne_at(L)],
+             lambda s, v, L: [_ins("sltiu", "$at", s, str(v)), _bne_at(L)],
+             lambda s, v, L: _load_at(v) + [_ins("sltu", "$at", s, "$at"), _bne_at(L)]),
+    "bge": (lambda s, t, L: [_ins("slt", "$at", s, t), _beq_at(L)],
+            lambda s, v, L: [_ins("slti", "$at", s, str(v)), _beq_at(L)],
+            lambda s, v, L: _load_at(v) + [_ins("slt", "$at", s, "$at"), _beq_at(L)]),
+    "bgeu": (lambda s, t, L: [_ins("sltu", "$at", s, t), _beq_at(L)],
+             lambda s, v, L: [_ins("sltiu", "$at", s, str(v)), _beq_at(L)],
+             lambda s, v, L: _load_at(v) + [_ins("sltu", "$at", s, "$at"), _beq_at(L)]),
+    "bgt": (lambda s, t, L: [_ins("slt", "$at", t, s), _bne_at(L)],
+            lambda s, v, L: [_ins("addi", "$at", "$zero", str(v)), _ins("slt", "$at", "$at", s), _bne_at(L)],
+            lambda s, v, L: _load_at(v + 1) + [_ins("slt", "$at", s, "$at"), _beq_at(L)]),
+    "bgtu": (lambda s, t, L: [_ins("sltu", "$at", t, s), _bne_at(L)],
+             lambda s, v, L: [_ins("addi", "$at", "$zero", str(v)), _ins("sltu", "$at", "$at", s), _bne_at(L)],
+             lambda s, v, L: _load_at(v) + [_ins("sltu", "$at", "$at", s), _bne_at(L)]),
+    "ble": (lambda s, t, L: [_ins("slt", "$at", t, s), _beq_at(L)],
+            lambda s, v, L: [_ins("addi", "$at", s, "-1"), _ins("slti", "$at", "$at", str(v)), _bne_at(L)],
+            lambda s, v, L: _load_at(v + 1) + [_ins("slt", "$at", s, "$at"), _bne_at(L)]),
+    "bleu": (lambda s, t, L: [_ins("sltu", "$at", t, s), _beq_at(L)],
+             lambda s, v, L: [_ins("addi", "$at", "$zero", str(v)), _ins("sltu", "$at", "$at", s), _beq_at(L)],
+             lambda s, v, L: _load_at(v) + [_ins("sltu", "$at", "$at", s), _beq_at(L)]),
+    # beq/bne with two registers are base instructions
+    "beq": (lambda s, t, L: [_ins("beq", s, t, L)],
+            lambda s, v, L: [_ins("addi", "$at", "$zero", str(v)), _ins("beq", "$at", s, L)],
+            lambda s, v, L: _load_at(v) + [_ins("beq", "$at", s, L)]),
+    "bne": (lambda s, t, L: [_ins("bne", s, t, L)],
+            lambda s, v, L: [_ins("addi", "$at", "$zero", str(v)), _ins("bne", "$at", s, L)],
+            lambda s, v, L: _load_at(v) + [_ins("bne", "$at", s, L)]),
+}
+
+
+def _make_compare_branch(name):
+    reg_form, imm16_form, imm32_form = _COMPARE_BRANCHES[name]
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        if len(ops) != 3 or _is_register(ops[1]):
+            if name in ("beq", "bne"):
+                return [_ins(name, *ops)]   # the base instruction reports any operand error
+            return reg_form(*ops) if len(ops) == 3 else None
+        value = _imm32(ops[1])
+        if value is None:
+            return [_ins(name, *ops)] if name in ("beq", "bne") else None
+        return (imm16_form if _fits16(value) else imm32_form)(ops[0], value, ops[2])
+    return handler
+
+
+def _make_unary(build):
+    """A pseudo-instruction with operands rd, rs."""
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        return build(*ops) if len(ops) == 2 else None
+    return handler
+
+
+def _expand_b(parsed_line, symbol_table, current_address):
     ops = parsed_line["operands"]
-    if len(ops) != 3: return None
-    rs, rt, label = ops
-
-    expanded = []
-    # 1. Perform comparison (slt)
-    # slt $at, rs, rt  OR slt $at, rt, rs depending on condition
-    expanded.append({"instruction": condition_instr, "operands": ["$at", rs, rt]})
-    # 2. Branch based on $at
-    # bne $at, $zero, label OR beq $at, $zero, label
-    branch_instr = "beq" if invert_branch else "bne"
-    expanded.append({"instruction": branch_instr, "operands": ["$at", "$zero", label]})
-    return expanded
-
-def _expand_blt(parsed_line, symbol_table, current_address):
-    # blt rs, rt, label -> slt $at, rs, rt; bne $at, $zero, label
-    return _expand_branch_pseudo("blt", "slt", False, parsed_line, symbol_table, current_address)
-
-def _expand_bgt(parsed_line, symbol_table, current_address):
-     # bgt rs, rt, label -> slt $at, rt, rs; bne $at, $zero, label (rs > rt is same as rt < rs)
-    ops = parsed_line["operands"]
-    if len(ops) != 3: return None
-    rs, rt, label = ops
-    # Swap rs and rt for the slt instruction
-    return _expand_branch_pseudo("bgt", "slt", False, {"operands": [rt, rs, label]}, symbol_table, current_address)
+    return [_ins("bgez", "$zero", ops[0])] if len(ops) == 1 else None
 
 
-def _expand_ble(parsed_line, symbol_table, current_address):
-    # ble rs, rt, label -> slt $at, rt, rs; beq $at, $zero, label (rs <= rt is same as NOT rt < rs)
-    ops = parsed_line["operands"]
-    if len(ops) != 3: return None
-    rs, rt, label = ops
-     # Swap rs and rt for the slt instruction, and invert the branch condition
-    return _expand_branch_pseudo("ble", "slt", True, {"operands": [rt, rs, label]}, symbol_table, current_address)
+def _make_branch_zero(base):
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        return [_ins(base, ops[0], "$zero", ops[1])] if len(ops) == 2 else None
+    return handler
 
 
-def _expand_bge(parsed_line, symbol_table, current_address):
-     # bge rs, rt, label -> slt $at, rs, rt; beq $at, $zero, label (rs >= rt is same as NOT rs < rt)
-    return _expand_branch_pseudo("bge", "slt", True, parsed_line, symbol_table, current_address)
+def _make_divide(base, result):
+    """div/divu/rem/remu rd, rs, rt|imm. A register divisor is checked first: dividing by zero
+    runs break, as in MARS. div and divu with two operands are the base instructions."""
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        if len(ops) != 3:
+            return [_ins(base, *ops)] if base == parsed_line.get("instruction") else None
+        rd, rs, rt = ops
+        if _is_register(rt):
+            # bne rt, $zero skips the break; '@address' is an absolute branch target
+            return [_ins("bne", rt, "$zero", f"@0x{current_address + 8:08x}"), _ins("break"),
+                    _ins(base, rs, rt), _ins(result, rd)]
+        value = _imm32(rt)
+        if value is None:
+            return None
+        return _load_at_any(value) + [_ins(base, rs, "$at"), _ins(result, rd)]
+    return handler
+
+
+def _logic_constant(immediate_form, register_form):
+    """andi/ori/xori (and and/or/xor) with a constant: the I-type form for 0 to 65535, otherwise through $at."""
+    return lambda d, s, v: ([_ins(immediate_form, d, s, str(v))] if 0 <= v <= 0xFFFF
+                            else _load_at(v) + [_ins(register_form, d, s, "$at")])
+
+
+# How an arithmetic or logic instruction with a constant last operand expands, as in MARS.
+# addu, subu and subiu always load the constant with lui and ori, even a small one.
+_ALU_CONSTANT = {
+    "add": lambda d, s, v: [_ins("addi", d, s, str(v))] if _fits16(v) else _load_at(v) + [_ins("add", d, s, "$at")],
+    "addiu": lambda d, s, v: [_ins("addiu", d, s, str(v))] if _fits16(v) else _load_at(v) + [_ins("addu", d, s, "$at")],
+    "addu": lambda d, s, v: _load_at(v) + [_ins("addu", d, s, "$at")],
+    "sub": lambda d, s, v: _load_at_any(v) + [_ins("sub", d, s, "$at")],
+    "subu": lambda d, s, v: _load_at(v) + [_ins("subu", d, s, "$at")],
+    "mul": lambda d, s, v: _load_at_any(v) + [_ins("mul", d, s, "$at")],
+    "mulu": lambda d, s, v: _load_at_any(v) + [_ins("multu", s, "$at"), _ins("mflo", d)],
+    "andi": _logic_constant("andi", "and"), "ori": _logic_constant("ori", "or"), "xori": _logic_constant("xori", "xor"),
+}
+_ALU_CONSTANT.update(addi=_ALU_CONSTANT["add"], subi=_ALU_CONSTANT["sub"], subiu=_ALU_CONSTANT["subu"],
+                     **{"and": _ALU_CONSTANT["andi"], "or": _ALU_CONSTANT["ori"], "xor": _ALU_CONSTANT["xori"]})
+# These also take 'rd, constant', meaning 'rd, rd, constant'
+_ALU_TWO_OPERAND = {"and", "or", "xor", "andi", "ori", "xori"}
+_BASE_ALU = {"add", "addu", "sub", "subu", "and", "or", "xor", "mul", "addi", "addiu", "andi", "ori", "xori"}
+
+
+def _make_alu(name):
+    """name rd, rs, rt|constant. A form with a register, or that fits the instruction's own field,
+    is the base instruction; the base instruction also reports any operand error."""
+    def handler(parsed_line, symbol_table, current_address):
+        ops = list(parsed_line["operands"])
+        if len(ops) == 2 and name in _ALU_TWO_OPERAND and not _is_register(ops[1]):
+            ops = [ops[0], ops[0], ops[1]]
+        if len(ops) == 3 and not _is_register(ops[2]):
+            value = _imm32(ops[2])
+            if value is not None:
+                return _ALU_CONSTANT[name](ops[0], ops[1], value)
+        if name == "mulu":
+            return [_ins("multu", ops[1], ops[2]), _ins("mflo", ops[0])] if len(ops) == 3 else None
+        return [_ins(name, *parsed_line["operands"])] if name in _BASE_ALU else None
+    return handler
+
+
+# Set-on-condition: rd <- 1 if the comparison holds, else 0. A constant is loaded into $at first.
+_SET_FORMS = {
+    "seq": lambda d, s, t: [_ins("subu", d, s, t), _ins("ori", "$at", "$zero", "1"), _ins("sltu", d, d, "$at")],
+    "sne": lambda d, s, t: [_ins("subu", d, s, t), _ins("sltu", d, "$zero", d)],
+    "sge": lambda d, s, t: [_ins("slt", d, s, t), _ins("ori", "$at", "$zero", "1"), _ins("subu", d, "$at", d)],
+    "sgeu": lambda d, s, t: [_ins("sltu", d, s, t), _ins("ori", "$at", "$zero", "1"), _ins("subu", d, "$at", d)],
+    "sgt": lambda d, s, t: [_ins("slt", d, t, s)],
+    "sgtu": lambda d, s, t: [_ins("sltu", d, t, s)],
+    "sle": lambda d, s, t: [_ins("slt", d, t, s), _ins("ori", "$at", "$zero", "1"), _ins("subu", d, "$at", d)],
+    "sleu": lambda d, s, t: [_ins("sltu", d, t, s), _ins("ori", "$at", "$zero", "1"), _ins("subu", d, "$at", d)],
+}
+
+
+def _make_set(name):
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        if len(ops) != 3:
+            return None
+        if _is_register(ops[2]):
+            return _SET_FORMS[name](*ops)
+        value = _imm32(ops[2])
+        return None if value is None else _load_at_any(value) + _SET_FORMS[name](ops[0], ops[1], "$at")
+    return handler
+
+
+def _make_rotate(name):
+    """rol/ror rd, rs, rt|n: the two shifts of rs, ORed together, as MARS expands them."""
+    toward, away = ("sll", "srl") if name == "rol" else ("srl", "sll")
+    def handler(parsed_line, symbol_table, current_address):
+        ops = parsed_line["operands"]
+        if len(ops) != 3:
+            return None
+        d, s, t = ops
+        if _is_register(t):
+            return [_ins("subu", "$at", "$zero", t), _ins(away + "v", "$at", s, "$at"),
+                    _ins(toward + "v", d, s, t), _ins("or", d, d, "$at")]
+        try:
+            n = parse_int(t)
+        except ValueError:
+            return None
+        if not 0 <= n <= 31:
+            return None
+        return [_ins(away, "$at", s, str((32 - n) & 31)), _ins(toward, d, s, str(n)), _ins("or", d, d, "$at")]
+    return handler
 
 
 PSEUDO_INSTRUCTIONS = {
     "move": "_expand_move", "clear": "_expand_clear", "nop": "_expand_nop",
     "li": "_expand_li", "la": "_expand_la",
-    "blt": "_expand_blt", "bgt": "_expand_bgt", "ble": "_expand_ble", "bge": "_expand_bge",
-    # Add more if desired (e.g., abs, neg, not, beqz, bnez...)
+    **{name: f"_expand_{name}" for name in _COMPARE_BRANCHES},
+    "b": "_expand_b", "beqz": "_expand_beqz", "bnez": "_expand_bnez",
+    "neg": "_expand_neg", "negu": "_expand_negu", "not": "_expand_not", "abs": "_expand_abs",
+    "div": "_expand_div", "divu": "_expand_divu", "rem": "_expand_rem", "remu": "_expand_remu",
+    **{name: f"_expand_{name}" for name in _ALU_CONSTANT},
+    **{name: f"_expand_{name}" for name in _SET_FORMS},
+    "rol": "_expand_rol", "ror": "_expand_ror",
 }
 
 # Map handler keys to actual functions (defined above or within MipsAssembler)
@@ -285,7 +466,19 @@ PSEUDO_INSTRUCTIONS = {
 PSEUDO_HANDLERS = {
     "_expand_move": _expand_move, "_expand_clear": _expand_clear, "_expand_nop": _expand_nop,
     "_expand_li": _expand_li, "_expand_la": _expand_la,
-    "_expand_blt": _expand_blt, "_expand_bgt": _expand_bgt, "_expand_ble": _expand_ble, "_expand_bge": _expand_bge,
+    **{f"_expand_{name}": _make_compare_branch(name) for name in _COMPARE_BRANCHES},
+    "_expand_b": _expand_b,
+    "_expand_beqz": _make_branch_zero("beq"), "_expand_bnez": _make_branch_zero("bne"),
+    "_expand_neg": _make_unary(lambda d, s: [_ins("sub", d, "$zero", s)]),
+    "_expand_negu": _make_unary(lambda d, s: [_ins("subu", d, "$zero", s)]),
+    "_expand_not": _make_unary(lambda d, s: [_ins("nor", d, s, "$zero")]),
+    "_expand_abs": _make_unary(lambda d, s: [_ins("sra", "$at", s, "31"), _ins("xor", d, "$at", s),
+                                             _ins("subu", d, d, "$at")]),
+    "_expand_div": _make_divide("div", "mflo"), "_expand_divu": _make_divide("divu", "mflo"),
+    "_expand_rem": _make_divide("div", "mfhi"), "_expand_remu": _make_divide("divu", "mfhi"),
+    **{f"_expand_{name}": _make_alu(name) for name in _ALU_CONSTANT},
+    **{f"_expand_{name}": _make_set(name) for name in _SET_FORMS},
+    "_expand_rol": _make_rotate("rol"), "_expand_ror": _make_rotate("ror"),
 }
 
 # --- Directives Set ---
@@ -301,6 +494,40 @@ DIRECTIVES = {
 # =====================================================================
 import struct as _struct
 import re as _re
+
+_CHAR_ESCAPES = {'n': 10, 't': 9, 'r': 13, '0': 0, '\\': 92, "'": 39, '"': 34}
+
+
+def parse_int(text):
+    """An integer literal as MARS accepts it: decimal, 0x-hex, or a character such as 'a' or '\\n'.
+    Raises ValueError otherwise."""
+    t = text.strip()
+    m = _re.fullmatch(r"'(\\[ntr0\\'\"]|[^\\'])'", t)
+    if m:
+        c = m.group(1)
+        return _CHAR_ESCAPES[c[1]] if len(c) == 2 else ord(c)
+    return int(t, 0)
+
+
+def split_operands(text):
+    """Splits on commas that are not inside a quoted character or string, so ',' stays one operand."""
+    parts, current, quote, escaped = [], [], None, False
+    for ch in text:
+        if quote:
+            current.append(ch)
+            if escaped: escaped = False
+            elif ch == '\\': escaped = True
+            elif ch == quote: quote = None
+        elif ch in "'\"":
+            quote = ch
+            current.append(ch)
+        elif ch == ',':
+            parts.append(''.join(current))
+            current = []
+        else:
+            current.append(ch)
+    parts.append(''.join(current))
+    return [p.strip() for p in parts if p.strip()]
 
 FP_REGISTER_MAP = {f"$f{i}": i for i in range(32)}
 
@@ -390,24 +617,71 @@ def _resolve_address_operand(target, symbol_table):
         return None
 
 
-def _make_fp_mem_pseudo(base_instr):
-    """l.s / s.s / l.d / s.d: either 'ft, off($base)' (already split by the parser) or 'ft, label'."""
+_ADDRESS_OPERAND = _re.compile(r'^(.*?)\s*\(\s*(\$\w+)\s*\)$')
+_LABEL_EXPRESSION = _re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:[+-]\s*(?:0x[0-9a-fA-F]+|\d+))?$')
+
+
+def _split_address(text):
+    """'off($reg)' or '($reg)' -> (off, '$reg'); anything else -> (text, None)."""
+    m = _ADDRESS_OPERAND.match(text.strip())
+    return (m.group(1).strip(), m.group(2)) if m else (text.strip(), None)
+
+
+def address_value(text, symbol_table):
+    """The value of a constant, label or label+N address term: (value, is_label), or an error string."""
+    try:
+        value = _signed32(parse_int(text))
+        return (value, False) if value is not None else f"Address '{text}' does not fit in 32 bits"
+    except ValueError:
+        pass
+    m = _LABEL_EXPRESSION.match(text)
+    if not m:
+        return f"Invalid memory operand format: '{text}'. Expected a label, a constant or 'offset($reg)'"
+    if m.group(1) not in symbol_table:
+        return f"Undefined label: '{m.group(1)}'"
+    return _resolve_address_operand(text, symbol_table), True
+
+
+def _hi_lo(value):
+    """Halves for 'lui $at, hi' then 'op rt, lo($at)': lo is sign-extended by the access, so hi absorbs its borrow."""
+    value &= 0xFFFFFFFF
+    lo = value & 0xFFFF
+    lo -= 0x10000 if lo & 0x8000 else 0
+    return ((value - lo) >> 16) & 0xFFFF, lo
+
+
+def _make_memory_op(base, form):
+    """A load or store, 'rt, address', expanded as MARS does. The address is off($reg), ($reg),
+    a constant, a label, label+N, or one of those last two indexed by a register.
+    form: 'int' for lw, sb and the rest, 'fp' for lwc1/swc1/ldc1/sdc1, 'fp_pseudo' for
+    l.s/s.s/l.d/s.d, which MARS expands through $at even for a 16-bit offset."""
     def handler(parsed_line, symbol_table, current_address):
         ops = parsed_line["operands"]
-        if len(ops) == 3:
-            return [{"instruction": base_instr, "operands": list(ops)}]
         if len(ops) != 2:
-            return None
-        ft, target = ops
-        addr = _resolve_address_operand(target, symbol_table)
-        if addr is None:
-            return None
-        lo = addr & 0xFFFF
-        lo_signed = lo - 0x10000 if lo & 0x8000 else lo
-        hi = ((addr - lo_signed) >> 16) & 0xFFFF
-        return [{"instruction": "lui", "operands": ["$at", str(hi)]},
-                {"instruction": base_instr, "operands": [ft, str(lo_signed), "$at"]}]
+            return f"Incorrect operand count for '{parsed_line['instruction']}'. Expected 2, got {len(ops)}."
+        rt, operand = ops
+        term, reg = _split_address(operand)
+        if not term:                                            # ($reg)
+            return [_ins(base, rt, "0", reg)]
+        found = address_value(term, symbol_table)
+        if isinstance(found, str):
+            return found
+        value, is_label = found
+        if not is_label:
+            if _fits16(value) and not (reg and form == "fp_pseudo"):
+                return [_ins(base, rt, str(value), reg or "$zero")]
+            if form == "int" and 0 <= value <= 0xFFFF:          # unsigned 16-bit: ori, offset 0
+                add = [_ins("addu", "$at", "$at", reg)] if reg else []
+                return [_ins("ori", "$at", "$zero", str(value))] + add + [_ins(base, rt, "0", "$at")]
+        hi, lo = _hi_lo(value)
+        add = [_ins("addu", "$at", "$at", reg)] if reg else []
+        return [_ins("lui", "$at", str(hi))] + add + [_ins(base, rt, str(lo), "$at")]
     return handler
+
+
+_INT_MEMORY_OPS = ("lw", "sw", "lb", "lbu", "lh", "lhu", "sb", "sh")
+_FP_MEMORY_OPS = ("lwc1", "swc1", "ldc1", "sdc1")
+_FP_MEMORY_PSEUDO = {"l.s": "lwc1", "s.s": "swc1", "l.d": "ldc1", "s.d": "sdc1"}
 
 
 def _load_word_into_fpr(bits, fpr_name):
@@ -453,12 +727,15 @@ def _expand_li_d(parsed_line, symbol_table, current_address):
 
 
 PSEUDO_INSTRUCTIONS.update({
+    **{name: f"_expand_{name}" for name in _INT_MEMORY_OPS + _FP_MEMORY_OPS},
     "l.s": "_expand_l_s", "s.s": "_expand_s_s", "l.d": "_expand_l_d", "s.d": "_expand_s_d",
     "li.s": "_expand_li_s", "li.d": "_expand_li_d",
 })
 PSEUDO_HANDLERS.update({
-    "_expand_l_s": _make_fp_mem_pseudo("lwc1"), "_expand_s_s": _make_fp_mem_pseudo("swc1"),
-    "_expand_l_d": _make_fp_mem_pseudo("ldc1"), "_expand_s_d": _make_fp_mem_pseudo("sdc1"),
+    **{f"_expand_{name}": _make_memory_op(name, "int") for name in _INT_MEMORY_OPS},
+    **{f"_expand_{name}": _make_memory_op(name, "fp") for name in _FP_MEMORY_OPS},
+    **{f"_expand_{name.replace('.', '_')}": _make_memory_op(base, "fp_pseudo")
+       for name, base in _FP_MEMORY_PSEUDO.items()},
     "_expand_li_s": _expand_li_s, "_expand_li_d": _expand_li_d,
 })
 
@@ -466,6 +743,8 @@ PSEUDO_HANDLERS.update({
 # (e.g. a forward-referenced label). Pass 1 is iterated until label addresses are stable.
 PSEUDO_SIZE_ESTIMATE = {
     "_expand_li": 2, "_expand_la": 2, "_expand_blt": 2, "_expand_bgt": 2, "_expand_ble": 2, "_expand_bge": 2,
+    "_expand_div": 4, "_expand_divu": 4, "_expand_rem": 4, "_expand_remu": 4,
     "_expand_l_s": 2, "_expand_s_s": 2, "_expand_l_d": 2, "_expand_s_d": 2,
+    **{f"_expand_{name}": 2 for name in _INT_MEMORY_OPS + _FP_MEMORY_OPS},
     "_expand_li_s": 3, "_expand_li_d": 6,
 }

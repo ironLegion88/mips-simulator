@@ -28,5 +28,13 @@ class TestMipsCoproc0(unittest.TestCase):
         actual_exc_code = (cause >> 2) & 0x1F
         self.assertEqual(actual_exc_code, exc_code)
 
+    def test_bad_vaddr_zero_is_recorded_and_none_leaves_it(self):
+        self.cp0.trigger_exception(4, 0x00400000, 0x10010001)
+        self.cp0.trigger_exception(4, 0x00400004, 0)        # a null pointer
+        self.assertEqual(self.cp0.read_reg(8), 0)
+        self.cp0.write_reg(8, 0x1234)
+        self.cp0.trigger_exception(12, 0x00400008)          # not an address error
+        self.assertEqual(self.cp0.read_reg(8), 0x1234)
+
 if __name__ == '__main__':
     unittest.main()

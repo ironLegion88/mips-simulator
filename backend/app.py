@@ -135,7 +135,9 @@ def handle_simulate_load():
 
         # Call the simulator's load method
         # TODO: Add options for base addresses if needed in future
-        success = simulator.load_program(machine_code_hex, data_segment_hex)
+        entry_point = data.get('entry_point')
+        success = simulator.load_program(machine_code_hex, data_segment_hex,
+                                         entry_point=int(entry_point) if entry_point is not None else None)
 
         if success:
             logger.info("Program loaded into simulator successfully.")
@@ -289,38 +291,6 @@ def handle_simulate_pause():
         logger.error(f"Unexpected error during simulation pause request: {e}", exc_info=True)
         return jsonify({"error": f"Internal server error during pause request: {e}"}), 500
 
-@app.route('/api/simulate/mmio_write', methods=['POST'])
-def handle_simulate_mmio_write():
-    """Writes to MMIO address (e.g. from frontend terminal)."""
-    try:
-        data = request.get_json()
-        if not data or 'address' not in data or 'value' not in data:
-            return jsonify({"error": "Missing 'address' or 'value' in request."}), 400
-        
-        address = int(data['address'])
-        value = int(data['value'])
-        
-        logger.info(f"MMIO Write: [0x{address:08X}] = {value}")
-        
-        # In a full refactor, this goes through mips_mmu.py. For now, we interact with simulator directly.
-        simulator.write_memory(address, value, 4)
-        
-        # Trigger hardware interrupt via Coprocessor 0 (Ext Int 0)
-        # Exception Code 0 = Interrupt
-        if hasattr(simulator, 'coproc0'):
-            # Set IP0 bit in Cause register (bit 8)
-            cause = simulator.coproc0.read_reg(13)
-            simulator.coproc0.write_reg(13, cause | (1 << 8))
-            
-            # Jump to exception handler
-            simulator.coproc0.trigger_exception(0, simulator.pc)
-            simulator.pc = 0x80000180
-            
-        return jsonify(simulator.get_state())
-    except Exception as e:
-        logger.error(f"Unexpected error during MMIO write: {e}", exc_info=True)
-        return jsonify({"error": str(e)}), 500
-
 @app.route('/api/simulate/provide_input', methods=['POST'])
 def handle_simulate_provide_input():
     """Provides input data to the simulator when it's waiting."""
@@ -424,37 +394,6 @@ def handle_simulate_get_state():
     except Exception as e:
         logger.error(f"Unexpected error getting simulator state: {e}", exc_info=True)
         return jsonify({"error": f"Internal server error getting simulator state: {e}"}), 500
-
-
-# --- Export Endpoints (Placeholders for Week 7) ---
-@app.route('/api/export/asm', methods=['POST'])
-def handle_export_asm():
-     # TODO Week 7: Accept assembly code in request, return as file download
-     logger.warning("Export ASM endpoint called but not implemented.")
-     return jsonify({"message": "Export ASM not implemented yet"}), 501 # 501 Not Implemented
-
-@app.route('/api/export/binary', methods=['POST'])
-def handle_export_binary():
-    # TODO Week 7: Accept machine code list in request, format and return as file download
-    logger.warning("Export Binary endpoint called but not implemented.")
-    return jsonify({"message": "Export Binary not implemented yet"}), 501
-
-
-# --- Example Loading (Placeholders for Week 7) ---
-@app.route('/api/examples', methods=['GET'])
-def handle_get_examples():
-     # TODO Week 7: Scan a directory for .asm files and return list
-     logger.debug("Get examples list endpoint called (returning dummy data).")
-     return jsonify({"examples": ["factorial.asm", "arraysum.asm", "hello.asm"]}), 200 # Dummy data
-
-@app.route('/api/examples/<filename>', methods=['GET'])
-def handle_get_example_code(filename):
-     # TODO Week 7: Read content of ../examples/{filename}.asm (sanitize filename!)
-     logger.warning(f"Get example code endpoint called for '{filename}' (not implemented).")
-     # Basic sanitization placeholder
-     if ".." in filename or not filename.endswith(".asm"):
-          return jsonify({"error": "Invalid filename"}), 400
-     return jsonify({"filename": filename, "code": f"# Code for {filename} not loaded yet"}), 501
 
 
 # --- Main execution for development server ---

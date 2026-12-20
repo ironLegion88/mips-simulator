@@ -129,18 +129,21 @@ def test_memory_read_write_half(simulator):
     assert "out of range for 2 byte(s)" in simulator.error_message
 
 def test_memory_alignment_error(simulator):
-    """Tests detection of unaligned memory access for word and half-word."""
-    from backend.mips_simulator import UnalignedAccessError
+    """Tests detection of unaligned and out-of-range memory access."""
+    from backend.mips_simulator import AddressError
     import pytest
     
     assert simulator.write_memory(0x10010040, 123, 4) == True # Aligned OK
     
-    with pytest.raises(UnalignedAccessError):
+    with pytest.raises(AddressError, match="address not aligned on word boundary 0x10010041"):
         simulator.read_memory(0x10010041, 4) # Unaligned Read Word
 
     simulator.reset()
-    with pytest.raises(UnalignedAccessError):
+    with pytest.raises(AddressError, match="store address not aligned on halfword boundary 0x10010051"):
         simulator.write_memory(0x10010051, 200, 2) # Unaligned Write Half
+
+    with pytest.raises(AddressError, match="address out of range 0x00000000"):
+        simulator.read_memory(0, 1) # below the text segment
 
 # --- Test Arithmetic/Logical Instruction Execution ---
 
@@ -173,8 +176,10 @@ def test_step_addi_overflow(simulator):
     sim = load_test_code(simulator, ["0x210903e8"])
     sim.registers[8] = 0x7fffffff # Max positive signed int ($t0)
     state = sim.step()
-    assert state["state"] == "error" and "Arithmetic overflow" in state["error"]
+    assert state["state"] == "error" and state["error"] == "Runtime exception at 0x00400000: arithmetic overflow"
     assert state["pc"] == TEXT_START # PC should not advance on error
+    assert state["registers"][9] == 0 # destination not written
+    assert (state["cp0"]["cause"] >> 2) & 0x1F == 12 and state["cp0"]["epc"] == TEXT_START
 
 def test_step_addi_negative_overflow(simulator):
     """Tests ADDI with negative overflow."""
@@ -182,7 +187,7 @@ def test_step_addi_negative_overflow(simulator):
     sim = load_test_code(simulator, ["0x2109fc18"])
     sim.registers[8] = 0x80000000 # Min negative signed int ($t0)
     state = sim.step()
-    assert state["state"] == "error" and "Arithmetic overflow" in state["error"]
+    assert state["state"] == "error" and state["error"] == "Runtime exception at 0x00400000: arithmetic overflow"
     assert state["pc"] == TEXT_START
 
 def test_step_addu(simulator):
@@ -319,15 +324,17 @@ def test_step_mult_div_mflo_mfhi(simulator):
     assert state["state"] == "paused"
 
 def test_step_div_by_zero(simulator):
-    """Tests division by zero routing to Coproc0 exception handler."""
+    """Division by zero does not trap (MIPS and MARS); HI and LO keep their values."""
     # div $t0, $t1 -> 0x0109001a
     sim = load_test_code(simulator, ["0x0109001a"])
     sim.registers[8] = 10
     sim.registers[9] = 0 # Divide by zero
+    sim.hi, sim.lo = 7, 9
     state = sim.step()
-    assert state["state"] != "error"
-    assert state["pc"] == 0x80000180
-    assert sim.coproc0.read_reg(13) >> 2 & 0x1F == 12 # ExcCode for Ov
+    assert state["state"] == "paused" and state["error"] is None
+    assert state["pc"] == TEXT_START + 4
+    assert state["hi"] == 7 and state["lo"] == 9
+    assert sim.coproc0.read_reg(13) == 0 # no exception recorded
 
 def test_step_mtlo_mthi(simulator):
     """Tests MTLO, MTHI."""
@@ -361,12 +368,13 @@ def test_step_lui_ori(simulator):
 
 def test_step_lw_sw(simulator):
     """Tests LW and SW."""
-    # sw $t0, 8($zero) -> 0xac080008
-    # lw $t1, 8($zero) -> 0x8c090008
-    sim = load_test_code(simulator, ["0xac080008", "0x8c090008"])
+    # sw $t0, 8($t2) -> 0xad480008
+    # lw $t1, 8($t2) -> 0x8d490008
+    sim = load_test_code(simulator, ["0xad480008", "0x8d490008"])
     sim.registers[8] = 999 # $t0
+    sim.registers[10] = DATA_START # $t2
     sim.step() # sw
-    assert sim.read_memory(8, 4) == 999
+    assert sim.read_memory(DATA_START + 8, 4) == 999
     assert sim.pc == TEXT_START + 4
     state = sim.step() # lw
     assert state["registers"][9] == 999 # $t1
@@ -466,9 +474,11 @@ def test_step_jr_unaligned(simulator):
     sim = load_test_code(simulator, ["0x01000008"])
     sim.registers[8] = 0x00400001 # Unaligned address
     state = sim.step()
-    assert state["state"] != "error"
-    assert state["pc"] == 0x80000180
+    assert state["state"] == "error"
+    assert state["error"] == "Runtime exception at 0x00400000: jump target not aligned on word boundary 0x00400001"
+    assert state["pc"] == TEXT_START # stays on the jr
     assert sim.coproc0.read_reg(8) == 0x00400001 # BadVAddr
+    assert sim.coproc0.read_reg(13) >> 2 & 0x1F == 4 # AdEL
 
 def test_step_jalr(simulator):
     """Tests the JALR (Jump And Link Register) instruction."""
@@ -590,7 +600,7 @@ def test_step_syscall_read_int(simulator):
     state_after_invalid_input = simulator.get_state() # Check state immediately after invalid input
     assert state_after_invalid_input["state"] == "input_wait" # State remains input_wait
     assert state_after_invalid_input["input_needed"] == True # Still needs input
-    assert "Invalid input format" in state_after_invalid_input["error"] # Error message set
+    assert state_after_invalid_input["error"] == '"abc" is not an integer. Enter an integer.' # Error message set
     assert state_after_invalid_input["pc"] == TEXT_START + 4 # PC still at syscall
 
 def test_step_syscall_read_string(simulator):
@@ -613,9 +623,9 @@ def test_step_syscall_read_string(simulator):
     assert state["state"] == "paused" and state["input_needed"] == False
     assert state["pc"] == TEXT_START + 16 # PC advanced past syscall
 
-    # Verify memory content
-    mem_bytes = bytearray(simulator.memory[0x10010000 + i] for i in range(len(input_str) + 1))
-    assert mem_bytes == b"world\0"
+    # Verify memory content: the line, the newline MARS adds when there is room, then NUL
+    mem_bytes = bytearray(simulator.memory[0x10010000 + i] for i in range(len(input_str) + 2))
+    assert mem_bytes == b"world\n\0"
 
     # Test input longer than buffer
     sim.pc = TEXT_START + 12 # Reset PC

@@ -1,0 +1,17 @@
+
+1) add  2) subtract  3) multiply  4) divide  0) quit
+choice: a = b = result: 42
+1) add  2) subtract  3) multiply  4) divide  0) quit
+choice: a = b = result: -4
+1) add  2) subtract  3) multiply  4) divide  0) quit
+choice: invalid choice
+1) add  2) subtract  3) multiply  4) divide  0) quit
+choice: a = b = result: -24
+1) add  2) subtract  3) multiply  4) divide  0) quit
+choice: a = b = result: 14
+1) add  2) subtract  3) multiply  4) divide  0) quit
+choice: invalid choice
+1) add  2) subtract  3) multiply  4) divide  0) quit
+choice: a = b = cannot divide by zero
+1) add  2) subtract  3) multiply  4) divide  0) quit
+choice: bye

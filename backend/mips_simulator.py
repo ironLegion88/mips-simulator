@@ -2,6 +2,7 @@
 import copy
 import logging
 import math
+from decimal import Decimal, ROUND_HALF_EVEN
 import struct # For packing/unpacking bytes to/from byte representations
 import time # For run loop timing/throttling
 from collections import defaultdict, deque # defaultdict for efficient sparse memory representation
@@ -10,14 +11,15 @@ from backend.mips_fpu import MipsFPU
 from backend.mips_consts import COP1_REV, ERET_WORD, float_to_bits32, double_to_bits64
 from backend.timing_model import TimingModel, default_config, merge_config, ConfigError  # noqa: F401 (re-exported)
 
-class UnalignedAccessError(Exception):
-    def __init__(self, address, is_read=True):
-        self.address = address
+class AddressError(Exception):
+    """A load or store the memory system rejects (MIPS address error: exception 4 on load, 5 on store)."""
+    def __init__(self, address, is_read, message):
+        self.address = address & 0xFFFFFFFF
         self.is_read = is_read
-        super().__init__(f"Unaligned access at 0x{address:08x}")
+        super().__init__(message)
 
 class HardwareException(Exception):
-    """Raised internally when an exception is routed to Coproc0."""
+    """Raised internally once an exception has been recorded in CP0; execute() stops at it."""
     pass
 
 # Set up logger for this module
@@ -27,6 +29,12 @@ logger = logging.getLogger(__name__)
 TEXT_START = 0x00400000
 DATA_START = 0x10010000
 STACK_START = 0x7ffffffc # Stack grows downwards from just below 0x80000000
+# Text segments, as in MARS: a PC inside one with no instruction there means the program ran off its end
+TEXT_LIMIT = 0x10000000
+KTEXT_START, KTEXT_LIMIT = 0x80000000, 0x90000000
+EXCEPTION_VECTOR = 0x80000180
+# Cause.ExcCode values (the numbers MARS uses)
+EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_BREAK, EXC_RI, EXC_OV = 4, 5, 8, 9, 10, 12
 MAX_STEPS = 1000000 # Safety limit for run loop to prevent accidental infinite loops
 MASK32 = 0xFFFFFFFF
 # Executed-instruction records retained (since load) so a config change can be replayed.
@@ -35,6 +43,12 @@ HISTORY_DEPTH = 1000
 
 # Syscall code -> kind of input the pending read syscall wants
 INPUT_SYSCALLS = {5: "int", 6: "float", 7: "double", 8: "string", 12: "char"}
+# What each read syscall accepts, for the message shown when input is rejected
+INPUT_EXPECTED = {5: "an integer", 6: "a number", 7: "a number", 12: "a character"}
+
+
+class RejectedInput(ValueError):
+    """Input a read syscall cannot accept; the message is shown to the learner as is."""
 
 
 def _word_align(address):
@@ -64,8 +78,37 @@ def _format_special(value):
     return None
 
 
+def _java_text(value, shortest, round_trips):
+    """value laid out as Java's Float.toString/Double.toString, which MARS prints with.
+    shortest: the shortest decimal text that round-trips; round_trips(text) checks a candidate.
+    Java writes at least two significant digits, using plain notation for magnitudes from
+    1e-3 up to 1e7 and d.dddE<n> otherwise, always with a digit after the point."""
+    if value == 0:
+        return "-0.0" if math.copysign(1.0, value) < 0 else "0.0"
+    d = Decimal(shortest)
+    if len(d.normalize().as_tuple().digits) == 1:
+        # Of the two-digit decimals, Java picks the one closest to the exact value; it differs
+        # from d.0 only for the least precise subnormals (Float.MIN_VALUE prints as 1.4E-45)
+        exact = Decimal(value)
+        two = exact.quantize(Decimal(1).scaleb(exact.adjusted() - 1), rounding=ROUND_HALF_EVEN)
+        if round_trips(str(two)):
+            d = two
+    sign, digits, _ = d.normalize().as_tuple()
+    digits = "".join(map(str, digits))
+    point = d.normalize().adjusted()                   # power of ten of the first digit
+    if 1e-3 <= abs(value) < 1e7:
+        if point >= 0:
+            whole = digits[:point + 1].ljust(point + 1, "0")
+            text = f"{whole}.{digits[point + 1:] or '0'}"
+        else:
+            text = "0." + "0" * (-point - 1) + digits
+    else:
+        text = f"{digits[0]}.{digits[1:] or '0'}E{point}"
+    return ("-" if sign else "") + text
+
+
 def format_float32(bits):
-    """Shortest decimal text that round-trips to the given single-precision value."""
+    """A single-precision value as MARS prints it."""
     value = bits_to_float32(bits)
     special = _format_special(value)
     if special:
@@ -74,14 +117,15 @@ def format_float32(bits):
     for precision in range(1, 10):
         candidate = '%.*g' % (precision, value)
         if bits_to_float32(float_to_bits32(float(candidate))) == value:
-            text = repr(float(candidate))
+            text = candidate
             break
-    return text
+    return _java_text(value, text, lambda t: bits_to_float32(float_to_bits32(float(t))) == value)
 
 
 def format_double(bits64):
+    """A double-precision value as MARS prints it."""
     value = bits_to_double(bits64)
-    return _format_special(value) or repr(value)
+    return _format_special(value) or _java_text(value, repr(value), lambda t: float(t) == value)
 
 
 def _float_to_word(value):
@@ -192,12 +236,16 @@ class MipsSimulator:
 
     # --- Memory Access Methods ---
 
-    def _check_alignment(self, address, num_bytes, is_read=True):
-        """Checks if memory address is aligned for the given access size (2 or 4 bytes)."""
-        if num_bytes == 2 and address % 2 != 0:
-            raise UnalignedAccessError(address, is_read)
-        if num_bytes == 4 and address % 4 != 0:
-            raise UnalignedAccessError(address, is_read)
+    def _check_address(self, address, num_bytes, is_read=True):
+        """Raises AddressError for an access MARS rejects: below the text segment (a null pointer, say)
+        or not aligned to its size. Messages follow MARS."""
+        addr = address & MASK32
+        store = "" if is_read else "store "
+        if addr < TEXT_START:
+            raise AddressError(addr, is_read, f"{store}address out of range 0x{addr:08x}")
+        if num_bytes in (2, 4) and addr % num_bytes:
+            unit = "word" if num_bytes == 4 else "halfword"
+            raise AddressError(addr, is_read, f"{store}address not aligned on {unit} boundary 0x{addr:08x}")
         return True
 
     def read_memory(self, address, num_bytes):
@@ -222,9 +270,9 @@ class MipsSimulator:
     def _read_memory_raw(self, address, num_bytes):
         """
         Reads 1, 2, or 4 bytes from memory as a SIGNED value.
-        Handles basic alignment checks. Returns integer value or 0 on error.
+        Raises AddressError for an address MARS rejects. Returns integer value or 0 on error.
         """
-        self._check_alignment(address, num_bytes, is_read=True)
+        self._check_address(address, num_bytes, is_read=True)
 
         try:
             # Read the required bytes from the memory dictionary
@@ -248,9 +296,9 @@ class MipsSimulator:
     def _read_memory_unsigned_raw(self, address, num_bytes):
          """
          Reads 1, 2, or 4 bytes from memory as an UNSIGNED value.
-         Handles basic alignment checks. Returns integer value or 0 on error.
+         Raises AddressError for an address MARS rejects. Returns integer value or 0 on error.
          """
-         self._check_alignment(address, num_bytes, is_read=True)
+         self._check_address(address, num_bytes, is_read=True)
 
          try:
              value_bytes = bytearray(self.memory[address + i] for i in range(num_bytes))
@@ -271,11 +319,11 @@ class MipsSimulator:
 
     def _write_memory_raw(self, address, value, num_bytes):
         """
-        Writes 1, 2, or 4 bytes to memory. Handles basic alignment checks.
+        Writes 1, 2, or 4 bytes to memory. Raises AddressError for an address MARS rejects.
         The provided 'value' is treated according to the size specifier (b, h, i).
         Returns True on success, False on error.
         """
-        self._check_alignment(address, num_bytes, is_read=False)
+        self._check_address(address, num_bytes, is_read=False)
 
         try:
             # Pack the integer value into bytes based on size (using little-endian format '<')
@@ -314,8 +362,10 @@ class MipsSimulator:
 
     # --- Program Loading ---
 
-    def load_program(self, machine_code_hex, data_segment_hex, base_text=TEXT_START, base_data=DATA_START):
-        """Loads assembled code (list of hex strings) and data (hex string) into the simulator."""
+    def load_program(self, machine_code_hex, data_segment_hex, base_text=TEXT_START, base_data=DATA_START, entry_point=None):
+        """Loads assembled code (list of hex strings) and data (hex string) into the simulator.
+        entry_point: the address to start at (the assembler's entry_point, i.e. a global main);
+        None starts at the first instruction."""
         self.reset() # Ensure clean state
         self.text_base = base_text
         self.data_base = base_data
@@ -360,6 +410,14 @@ class MipsSimulator:
             self.error_message = f"Invalid data segment hex format during load: '{e}'"
             logger.error(self.error_message)
             return False
+
+        if entry_point is not None:
+            if (entry_point & MASK32) not in self.instruction_map:
+                self.state = "error"
+                self.error_message = f"Entry point 0x{entry_point & MASK32:08x} is not the address of a loaded instruction"
+                logger.error(self.error_message)
+                return False
+            self.pc = entry_point & MASK32
 
         # Initialize stack pointer
         self.registers[29] = STACK_START # $sp
@@ -453,7 +511,7 @@ class MipsSimulator:
             decoded = self.decode(instruction)
             self.execute(decoded)
         except HardwareException:
-            pass # Exception handled, PC is at 0x80000180
+            pass # recorded in CP0; the PC is at the handler, or the program stopped
 
         delta = self.current_delta
         self.current_delta = None
@@ -517,24 +575,23 @@ class MipsSimulator:
         return self.get_state()
 
     def fetch(self):
-        if self.pc % 4 != 0:
-             # Address Error (Fetch) -> AdEL (exc_code 4)
-             self._trigger_exception(exc_code=4, bad_vaddr=self.pc, message=f"PC unaligned: 0x{self.pc:08x}")
-             return None
+        pc = self.pc & MASK32
+        instr_index = self.instruction_map.get(pc) if pc % 4 == 0 else None
+        if instr_index is not None:
+            return self.instructions[instr_index]
 
-        instr_index = self.instruction_map.get(self.pc)
-
-        if instr_index is None: # PC outside loaded instructions
-             if self.pc >= 0x10010000: # DATA_START check
-                  self._runtime_error(f"PC attempted to execute from data/stack/invalid region: 0x{self.pc:08x}")
-             else: # Ran off end of loaded code
-                  self.state = "finished"
-                  self.exit_code = 0
-                  self.termination_reason = "Execution ran off the end of the program."
-                  logger.info(self.termination_reason)
-             return None
-
-        return self.instructions[instr_index]
+        if pc % 4 == 0 and (TEXT_START <= pc < TEXT_LIMIT or KTEXT_START <= pc < KTEXT_LIMIT):
+            # Inside a text segment but past the loaded code (MARS: "dropped off bottom")
+            self.state = "finished"
+            self.exit_code = 0
+            self.termination_reason = "Execution ran off the end of the program."
+            logger.info(self.termination_reason)
+        else:
+            # Outside the text segments or unaligned: MARS stops with this message, recording an
+            # address error on fetch without running a handler.
+            self.coproc0.trigger_exception(EXC_ADEL, pc, pc)
+            self._runtime_error(f"invalid program counter value: 0x{pc:08x}")
+        return None
 
     def decode(self, instruction):
         return {
@@ -582,12 +639,12 @@ class MipsSimulator:
             if opcode == 0:
                 if funct == 0x20: # add
                     result = reg_rs_val + reg_rt_val
-                    if (reg_rs_val ^ result) & (reg_rt_val ^ result) & 0x80000000: self._runtime_error("Arithmetic overflow")
+                    if (reg_rs_val ^ result) & (reg_rt_val ^ result) & 0x80000000: self._raise_exception(EXC_OV, "arithmetic overflow")
                     else: self._set_register(rd, to_signed_32(result))
                 elif funct == 0x21: self._set_register(rd, (reg_rs_val + reg_rt_val))
                 elif funct == 0x22: # sub
                     result = reg_rs_val - reg_rt_val
-                    if (reg_rs_val ^ reg_rt_val) & (reg_rs_val ^ result) & 0x80000000: self._runtime_error("Arithmetic overflow")
+                    if (reg_rs_val ^ reg_rt_val) & (reg_rs_val ^ result) & 0x80000000: self._raise_exception(EXC_OV, "arithmetic overflow")
                     else: self._set_register(rd, to_signed_32(result))
                 elif funct == 0x23: self._set_register(rd, (reg_rs_val - reg_rt_val))
                 elif funct == 0x24: self._set_register(rd, reg_rs_val & reg_rt_val)
@@ -606,12 +663,12 @@ class MipsSimulator:
                 elif funct == 0x08: # jr
                      target_addr = reg_rs_val
                      if target_addr % 4 != 0:
-                          self._trigger_exception(exc_code=4, bad_vaddr=target_addr, message=f"Jump target address unaligned: 0x{target_addr:08x}")
+                          self._raise_exception(EXC_ADEL, f"jump target not aligned on word boundary 0x{target_addr & MASK32:08x}", bad_vaddr=target_addr)
                      else: pc_next = target_addr; branch_taken = True
                 elif funct == 0x09: # jalr
                      target_addr = reg_rs_val
                      if target_addr % 4 != 0:
-                          self._trigger_exception(exc_code=4, bad_vaddr=target_addr, message=f"Jump target address unaligned: 0x{target_addr:08x}")
+                          self._raise_exception(EXC_ADEL, f"jump target not aligned on word boundary 0x{target_addr & MASK32:08x}", bad_vaddr=target_addr)
                      else:
                           dest_reg = rd if rd != 0 else 31
                           self._set_register(dest_reg, link_addr)
@@ -628,7 +685,7 @@ class MipsSimulator:
                      self._set_lo(result & 0xFFFFFFFF); self._set_hi((result >> 32) & 0xFFFFFFFF)
                 elif funct == 0x1a: # div
                      rs_signed = to_signed_32(reg_rs_val); rt_signed = to_signed_32(reg_rt_val)
-                     if rt_signed == 0: raise ZeroDivisionError("Division by zero")
+                     if rt_signed == 0: pass # no exception, as in MIPS and MARS: HI and LO keep their values
                      else:
                           # Truncate toward zero; remainder takes the sign of the dividend (MIPS semantics)
                           quotient = abs(rs_signed) // abs(rt_signed)
@@ -637,18 +694,24 @@ class MipsSimulator:
                           self._set_lo(quotient & 0xFFFFFFFF); self._set_hi(remainder & 0xFFFFFFFF)
                 elif funct == 0x1b: # divu
                      rs_unsigned = reg_rs_val & 0xFFFFFFFF; rt_unsigned = reg_rt_val & 0xFFFFFFFF
-                     if rt_unsigned == 0: raise ZeroDivisionError("Division by zero")
+                     if rt_unsigned == 0: pass # no exception; HI and LO keep their values
                      else:
                           self._set_lo((rs_unsigned // rt_unsigned) & 0xFFFFFFFF)
                           self._set_hi((rs_unsigned % rt_unsigned) & 0xFFFFFFFF)
                 elif funct == 0x0c: pc_next = self._execute_syscall()
-                elif funct == 0x0d: self._runtime_error("BREAK instruction encountered", is_break=True)
+                elif funct == 0x0d: # break
+                     code = (instruction >> 6) & 0xFFFFF
+                     self._raise_exception(EXC_BREAK, f"break instruction executed; code = {code}." if code else "break instruction executed; no code given.")
                 else: self._unimplemented_instruction(instruction, "R-Type", funct=funct)
 
-            # --- SPECIAL2: mul rd, rs, rt (low 32 bits of the product; HI/LO unchanged) ---
+            # --- SPECIAL2: mul rd, rs, rt. rd and LO get the low 32 bits of the signed product, HI the
+            # high 32 bits, as in MARS and SPIM (MIPS32 leaves HI and LO unpredictable) ---
             elif opcode == 0x1C:
                 if funct == 0x02:
-                    self._set_register(rd, (to_signed_32(reg_rs_val) * to_signed_32(reg_rt_val)) & MASK32)
+                    product = to_signed_32(reg_rs_val) * to_signed_32(reg_rt_val)
+                    self._set_register(rd, product & MASK32)
+                    self._set_hi((product >> 32) & MASK32)
+                    self._set_lo(product & MASK32)
                 else: self._unimplemented_instruction(instruction, "SPECIAL2", funct=funct)
 
             # --- J-Type ---
@@ -682,7 +745,7 @@ class MipsSimulator:
             # --- Other I-Type Instructions ---
             elif opcode == 0x8:
                  result = reg_rs_val + imm_signed
-                 if (reg_rs_val ^ result) & (imm_signed ^ result) & 0x80000000: self._runtime_error("Arithmetic overflow")
+                 if (reg_rs_val ^ result) & (imm_signed ^ result) & 0x80000000: self._raise_exception(EXC_OV, "arithmetic overflow")
                  else: self._set_register(rt, to_signed_32(result))
             elif opcode == 0x9: self._set_register(rt, reg_rs_val + imm_signed)
             elif opcode == 0xa: self._set_register(rt, 1 if to_signed_32(reg_rs_val) < imm_signed else 0)
@@ -712,7 +775,7 @@ class MipsSimulator:
                  if is_double and rt % 2 != 0:
                      self._runtime_error(f"Double-precision access needs an even FP register, got $f{rt}")
                  elif is_double and mem_addr % 8 != 0:
-                     raise UnalignedAccessError(mem_addr, not is_store)
+                     raise AddressError(mem_addr, not is_store, f"{'store ' if is_store else ''}address not aligned on doubleword boundary 0x{mem_addr:08x}")
                  elif opcode == 0x31: # lwc1
                      value = self.read_memory_unsigned(mem_addr, 4)
                      self._last_mem = (mem_addr, 4, False)
@@ -766,15 +829,10 @@ class MipsSimulator:
             elif self.state == "paused" or self.state == "running": logger.debug(f"Instruction executed. New PC=0x{self.pc:08x}")
 
         except HardwareException:
-             # Exception already handled and routed to 0x80000180
-             pass
-        except ZeroDivisionError as e:
-             self.pc = prev_pc # Ensure PC is correct for EPC
-             self._trigger_exception(exc_code=12, message=str(e)) # 12 = Overflow / generic arithmetic exception for simplicity
-        except UnalignedAccessError as e:
+             pass # recorded in CP0 by _raise_exception
+        except AddressError as e:
              self.pc = prev_pc
-             exc_code = 4 if e.is_read else 5 # AdEL or AdES
-             self._trigger_exception(exc_code=exc_code, bad_vaddr=e.address, message=str(e))
+             self._raise_exception(EXC_ADEL if e.is_read else EXC_ADES, str(e), bad_vaddr=e.address)
         except Exception as e:
              self._runtime_error(f"Runtime exception: {e}")
              logger.error(f"Runtime exception at PC 0x{prev_pc:08x}", exc_info=True)
@@ -890,23 +948,28 @@ class MipsSimulator:
 
     def _unimplemented_instruction(self, instruction, kind, **fields):
         detail = ", ".join(f"{k}=0x{v:02x}" for k, v in fields.items())
-        self._runtime_error(f"Unimplemented {kind} instruction 0x{instruction:08x}" + (f" ({detail})" if detail else ""))
+        self._raise_exception(EXC_RI, f"unimplemented {kind} instruction 0x{instruction:08x}" + (f" ({detail})" if detail else ""))
 
-    def _trigger_exception(self, exc_code, bad_vaddr=0, message=""):
-        """Routes an exception to Coprocessor 0 and jumps to exception vector."""
-        logger.error(f"Hardware Exception (Code {exc_code}) at PC 0x{self.pc:08x}: {message}")
-        self.coproc0.trigger_exception(exc_code, self.pc, bad_vaddr)
-        self.pc = 0x80000180
+    def _raise_exception(self, exc_code, message, bad_vaddr=None):
+        """Records an exception in CP0 as MARS does: Cause.ExcCode, EPC (the faulting instruction),
+        Status.EXL and, for address errors, BadVAddr. If an instruction is loaded at the exception
+        vector, execution continues there; otherwise the program stops with MARS's message and the
+        PC stays on the faulting instruction. Always raises HardwareException to end execute()."""
+        epc = self.pc & MASK32
+        self.coproc0.trigger_exception(exc_code, epc, bad_vaddr)
+        if EXCEPTION_VECTOR in self.instruction_map:
+            logger.info(f"Exception {exc_code} at 0x{epc:08x}: {message}; continuing at the handler")
+            self.pc = EXCEPTION_VECTOR
+            if self.state == "loaded": self.state = "paused"
+        else:
+            self._runtime_error(f"Runtime exception at 0x{epc:08x}: {message}")
         raise HardwareException()
 
-    def _runtime_error(self, message, is_break=False):
+    def _runtime_error(self, message):
         """Sets the simulator state to error."""
         self.state = "error"
         self.error_message = message
-        if is_break:
-             logger.warning(f"BREAK encountered at PC 0x{self.pc:08x}: {message}")
-        else:
-             logger.error(f"Runtime Error at PC 0x{self.pc:08x}: {message}")
+        logger.error(f"Runtime Error at PC 0x{self.pc:08x}: {message}")
 
     def _execute_syscall(self):
         """Handles MIPS syscalls based on $v0. Appends to persistent_output. Returns next PC."""
@@ -927,6 +990,7 @@ class MipsSimulator:
                 self.persistent_output += format_double(self.fpu.registers[12] | (self.fpu.registers[13] << 32))
             elif syscall_code == 4: # print_string (address in $a0)
                  address = self.registers[4]; string_bytes = bytearray(); max_len = 1024; count = 0
+                 self._check_address(address, 1)
                  while count < max_len:
                      byte_val = self.memory[address + count];
                      if byte_val == 0: break
@@ -1001,10 +1065,10 @@ class MipsSimulator:
                  self._set_register(2, res)
                  logger.info(f"Syscall close: fd {fd}")
             else:
-                 # Unimplemented syscall is an error
-                 self._runtime_error(f"Unimplemented syscall: {syscall_code}")
-                 pc_next = self.pc # Stop PC on error
+                 self._raise_exception(EXC_SYSCALL, f"invalid or unimplemented syscall service: {syscall_code}")
 
+        except (AddressError, HardwareException):
+             raise # handled by execute() as an exception, as MARS does
         # Catch exceptions during syscall execution (e.g., memory access errors in print_string)
         except UnicodeDecodeError:
              self._runtime_error(f"Syscall print_string found non-ASCII data at address 0x{self.registers[4]:08x}")
@@ -1037,7 +1101,8 @@ class MipsSimulator:
         try:
             if syscall_code == 5: # read_int
                 value = int(input_data.strip()) # Attempt to parse integer
-                if not (-(1 << 31) <= value < (1 << 31)): raise ValueError("Input integer out of 32-bit signed range")
+                if not (-(1 << 31) <= value < (1 << 31)):
+                    raise RejectedInput(f"{value} does not fit in 32 bits. Enter an integer from {-(1 << 31)} to {(1 << 31) - 1}.")
                 self._set_register(2, value) # Store result in $v0
                 self.persistent_output += input_data.strip() + "\n" # Echo input
                 success = True
@@ -1054,20 +1119,21 @@ class MipsSimulator:
                 success = True
             elif syscall_code == 12: # read_char -> $v0
                 if not input_data:
-                    raise ValueError("Expected a character")
+                    raise RejectedInput("Enter a character.")
                 self._set_register(2, ord(input_data[0]) & 0xFF)
                 self.persistent_output += input_data[0]
                 success = True
             elif syscall_code == 8: # read_string
-                 buffer_addr = self.registers[4]; max_len = self.registers[5]
-                 self.persistent_output += input_data # Echo raw input (newline handling depends on input source)
-                 input_to_store = input_data[:max_len-1] # Truncate
-                 logger.info(f"Syscall read_string: Received '{input_data}', storing '{input_to_store}' (max len {max_len})")
-                 byte_count = 0
-                 for char in input_to_store:
-                     if not self.write_memory(buffer_addr + byte_count, _signed_bits(ord(char), 8), 1): raise MemoryError("Failed to write character")
-                     byte_count += 1
-                 if not self.write_memory(buffer_addr + byte_count, 0, 1): raise MemoryError("Failed to write null terminator") # Null term
+                 # As MARS: at most $a1 - 1 characters, then a newline if there is room, then a NUL.
+                 # With $a1 = 1 only the NUL is stored; with $a1 <= 0, nothing.
+                 buffer_addr = self.registers[4]
+                 room = to_signed_32(self.registers[5]) - 1
+                 text = input_data[:max(room, 0)]
+                 stored = text + ("\n" if len(text) < room else "") + ("\0" if room >= 0 else "")
+                 self.persistent_output += input_data + "\n" # Echo the line as typed
+                 logger.info(f"Syscall read_string: Received '{input_data}', storing {stored!r}")
+                 for i, char in enumerate(stored):
+                     if not self.write_memory(buffer_addr + i, _signed_bits(ord(char), 8), 1): raise MemoryError("Failed to write character")
                  success = True
             else:
                  logger.error(f"Provide_input called while waiting, but syscall code {syscall_code} is not a read syscall.")
@@ -1082,7 +1148,11 @@ class MipsSimulator:
 
         except ValueError as e: # Catch parsing errors (e.g., int("abc"))
             logger.error(f"Invalid input provided for syscall {syscall_code}: '{input_data}'. Error: {e}")
-            self.error_message = f"Invalid input format for syscall {syscall_code}: {e}" # Report format error
+            expected = INPUT_EXPECTED.get(syscall_code, "valid input")
+            shown = input_data.strip()
+            if isinstance(e, RejectedInput): self.error_message = str(e)
+            elif shown: self.error_message = f'"{shown}" is not {expected}. Enter {expected}.'
+            else: self.error_message = f"Enter {expected}."
             # $v0 still holds the syscall code, so the read stays pending and a retry can complete it
             self.input_needed = True # Still need input
             self.state = "input_wait" # Remain waiting
