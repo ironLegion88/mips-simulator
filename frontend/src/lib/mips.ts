@@ -184,7 +184,7 @@ export function rtl(d: Decoded): string {
     case 'slt': case 'sltu': return `${rd} ← (${rs} < ${rt}) ? 1 : 0`;
     case 'sll': return `${rd} ← ${rt} << ${d.shamt}`;
     case 'srl': case 'sra': return `${rd} ← ${rt} >> ${d.shamt}`;
-    case 'mul': return `${rd} ← ${rs} × ${rt}`;
+    case 'mul': return `${rd} ← ${rs} × ${rt};  HI:LO ← ${rs} × ${rt}`;
     case 'mult': case 'multu': return `HI:LO ← ${rs} × ${rt}`;
     case 'div': case 'divu': return `LO ← ${rs} ÷ ${rt};  HI ← ${rs} mod ${rt}`;
     case 'mfhi': return `${rd} ← HI`;

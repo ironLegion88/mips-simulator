@@ -51,7 +51,7 @@ export const REFERENCE: RefEntry[] = [
   e('mult', 'mult rs, rt', 'R', 'Multiply & divide', 'HI:LO ← rs × rt (64-bit signed product)'),
   e('multu', 'multu rs, rt', 'R', 'Multiply & divide', 'HI:LO ← rs × rt (unsigned)'),
   e('div', 'div rs, rt', 'R', 'Multiply & divide', 'LO ← rs ÷ rt, HI ← rs mod rt', 'Dividing by zero does not trap; HI and LO keep their old values. The pseudo-instruction div rd, rs, rt runs break when rt is zero, then copies LO to rd.'),
-  e('mul', 'mul rd, rs, rt', 'R', 'Multiply & divide', 'rd ← low 32 bits of rs × rt', 'A MIPS32 instruction; HI and LO are left alone.'),
+  e('mul', 'mul rd, rs, rt', 'R', 'Multiply & divide', 'rd ← low 32 bits of rs × rt', 'A MIPS32 instruction. As in MARS, HI and LO also receive the high and low words of the 64-bit product.'),
   e('mfhi', 'mfhi rd', 'R', 'Multiply & divide', 'rd ← HI'),
   e('mflo', 'mflo rd', 'R', 'Multiply & divide', 'rd ← LO'),
   e('lwc1', 'lwc1 ft, offset(rs)', 'FI', 'Floating point', 'ft ← the word at rs + offset, into Coprocessor 1'),
