@@ -704,10 +704,14 @@ class MipsSimulator:
                      self._raise_exception(EXC_BREAK, f"break instruction executed; code = {code}." if code else "break instruction executed; no code given.")
                 else: self._unimplemented_instruction(instruction, "R-Type", funct=funct)
 
-            # --- SPECIAL2: mul rd, rs, rt (low 32 bits of the product; HI/LO unchanged) ---
+            # --- SPECIAL2: mul rd, rs, rt. rd and LO get the low 32 bits of the signed product, HI the
+            # high 32 bits, as in MARS and SPIM (MIPS32 leaves HI and LO unpredictable) ---
             elif opcode == 0x1C:
                 if funct == 0x02:
-                    self._set_register(rd, (to_signed_32(reg_rs_val) * to_signed_32(reg_rt_val)) & MASK32)
+                    product = to_signed_32(reg_rs_val) * to_signed_32(reg_rt_val)
+                    self._set_register(rd, product & MASK32)
+                    self._set_hi((product >> 32) & MASK32)
+                    self._set_lo(product & MASK32)
                 else: self._unimplemented_instruction(instruction, "SPECIAL2", funct=funct)
 
             # --- J-Type ---
