@@ -665,6 +665,17 @@ def test_forwarding_paths_reported():
     assert state["stats"]["stalls"] == 0
 
 
+def test_mfhi_after_mul_waits_for_it():
+    # mul writes HI and LO, so without forwarding an adjacent mfhi stalls as for any register
+    sim = build("""
+        mul $t2, $t0, $t1
+        mfhi $t3
+    """, {"forwarding": False})
+    for _ in range(2):
+        state = sim.step()
+    assert state["stats"]["stalls"] == 2
+
+
 LOOP3 = """
     li $t0, 3
 loop:

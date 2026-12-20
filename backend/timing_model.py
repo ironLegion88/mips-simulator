@@ -294,6 +294,7 @@ def analyze(word):
         info.mnemonic, info.kind = "mul", "muldiv"
         srcs += [(rs, "A"), (rt, "B")]
         gdest(rd)
+        dests += [REG_HI, REG_LO]  # as in MARS, mul also writes HI and LO
     elif op in _LOADS:
         info.mnemonic, info.kind = _LOADS[op], "load"
         srcs.append((rs, "A"))
