@@ -1,5 +1,5 @@
 ---
-name: MIPS Studio
+name: Opcodile
 description: A MIPS editor and debugger drawn the way the textbook draws the processor, but live.
 colors:
   paper: "#F6F7F5"
@@ -216,7 +216,7 @@ components:
     textColor: "{colors.control}"
 ---
 
-# Design System: MIPS Studio
+# Design System: Opcodile
 
 ## Overview
 
