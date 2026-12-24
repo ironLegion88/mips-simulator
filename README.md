@@ -1,6 +1,6 @@
 <div align="center">
 
-# MIPS Studio
+# Opcodile
 
 **Write, run and look inside MIPS32 programs: the datapath, the pipeline, memory and caches, one step at a time.**
 
@@ -15,14 +15,14 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/workbench-dark.png">
-  <img alt="MIPS Studio paused inside a recursive factorial: the editor with a breakpoint, the current instruction spelled out, the single-cycle datapath and the register file" src="docs/images/workbench-light.png">
+  <img alt="Opcodile paused inside a recursive factorial: the editor with a breakpoint, the current instruction spelled out, the single-cycle datapath and the register file" src="docs/images/workbench-light.png">
 </picture>
 
 </div>
 
-## Why MIPS Studio?
+## Why Opcodile?
 
-Most MIPS simulators show you the registers after an instruction runs. MIPS Studio shows you *why* they changed: which wires of the datapath carried the instruction, which pipeline stage stalled and for how long, which cache access missed. You can step backward, change forwarding or the branch predictor, and watch the same program play out again.
+Most MIPS simulators show you the registers after an instruction runs. Opcodile shows you *why* they changed: which wires of the datapath carried the instruction, which pipeline stage stalled and for how long, which cache access missed. You can step backward, change forwarding or the branch predictor, and watch the same program play out again.
 
 It's a web app built for people learning computer architecture on their own: a Python backend does the simulating and a Next.js frontend draws what happened.
 
@@ -162,7 +162,7 @@ Besides unit tests, the backend suite runs the complete programs in [`backend/te
 
 Ideas being explored, roughly in order:
 
-- Run the simulator entirely in the browser (a Rust core compiled to WebAssembly), so MIPS Studio can be hosted as a static site
+- Run the simulator entirely in the browser (a Rust core compiled to WebAssembly), so Opcodile can be hosted as a static site
 - Map lines of C to the MIPS they compile to
 - More pipeline, hazard and cache policies to compare side by side
 - Guided challenges and progress tracking for self-study

@@ -1,6 +1,6 @@
-# MIPS Studio frontend
+# Opcodile frontend
 
-The Next.js app for MIPS Studio. The [root README](../README.md) explains what the project does and how to run the backend it talks to.
+The Next.js app for Opcodile. The [root README](../README.md) explains what the project does and how to run the backend it talks to.
 
 ## Run it
 
