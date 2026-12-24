@@ -165,7 +165,8 @@ Ideas being explored, roughly in order:
 - Run the simulator entirely in the browser (a Rust core compiled to WebAssembly), so Opcodile can be hosted as a static site
 - Map lines of C to the MIPS they compile to
 - More pipeline, hazard and cache policies to compare side by side
-- Guided challenges and progress tracking for self-study
+- Guided challenges and progress tracking for self-study, in a section called Opcade
+- More instruction sets on the same views, starting with RISC-V (RV32I)
 - RTL (Verilog/VHDL) and FPGA back ends, checked instruction by instruction against the software model
 
 ## Contributing
