@@ -16,7 +16,7 @@ Instructors and curators appear in `docs/requirements_specifications.md` as pers
 
 ## Product Purpose
 
-A web-based MIPS32 workbench that makes processor behaviour visible. A learner can:
+Opcodile is a web-based MIPS32 workbench that makes processor behaviour visible. A learner can:
 
 - assemble source to machine code and disassemble words back to assembly;
 - run programs step by step, forward and backward, and replay them through a five-stage pipeline timing model;
@@ -68,7 +68,6 @@ Terminology: GPR, FPU (Coprocessor 1), CP0, PC, HI/LO, IF/ID/EX/MEM/WB, latch, s
 
 Open:
 
-- The product name. "MIPS Studio" is the working name in `docs/prelim_ui_ux_spec.md` and the current header, but it is not a fixed commitment.
 - The deployment host within the free-tier constraint.
 
 ## Evidence on Hand
