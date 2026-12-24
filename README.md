@@ -4,7 +4,7 @@
 
 **Write, run and look inside MIPS32 programs: the datapath, the pipeline, memory and caches, one step at a time.**
 
-[![CI](https://github.com/ironLegion88/mips-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/ironLegion88/mips-simulator/actions/workflows/ci.yml)
+[![CI](https://github.com/ironLegion88/opcodile/actions/workflows/ci.yml/badge.svg)](https://github.com/ironLegion88/opcodile/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/flask-3.1-000000?logo=flask&logoColor=white)
@@ -82,8 +82,8 @@ Most programs written for MARS 4.5 assemble and run unchanged. The pseudo-instru
 You need Python 3.9+ and Node.js 18.18+ (tested with Python 3.13 and Node 22).
 
 ```bash
-git clone https://github.com/ironLegion88/mips-simulator.git
-cd mips-simulator
+git clone https://github.com/ironLegion88/opcodile.git
+cd opcodile
 
 # Backend, from the repo root
 python -m venv backend/venv
