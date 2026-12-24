@@ -117,7 +117,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="h-dvh grid grid-cols-1 md:grid-cols-[76px_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[auto_minmax(0,1fr)]">
       <nav aria-label="Modes" className="hidden md:flex row-span-2 flex-col items-center gap-1 bg-plate text-plate-ink py-3">
-        <Link href="/" className="mb-3 grid place-items-center w-11 h-11 rounded-xl text-plate-ink hover:bg-plate-2" aria-label="MIPS Studio home">
+        <Link href="/" className="mb-3 grid place-items-center w-11 h-11 rounded-xl text-plate-ink hover:bg-plate-2" aria-label="Opcodile home">
           <AluMark />
         </Link>
         {MODES.map((m) => {
@@ -141,8 +141,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 md:px-5 py-2.5 border-b border-rule bg-paper min-w-0">
         <div className="flex items-center gap-3 min-w-0">
-          <Link href="/" className="md:hidden text-plate" aria-label="MIPS Studio home"><AluMark size={24} /></Link>
-          <span className="font-bold text-[15px] tracking-[-0.01em] hidden sm:inline">MIPS Studio</span>
+          <Link href="/" className="md:hidden text-plate" aria-label="Opcodile home"><AluMark size={24} /></Link>
+          <span className="font-bold text-[15px] tracking-[-0.01em] hidden sm:inline">Opcodile</span>
           <span className="text-rule-2 hidden sm:inline" aria-hidden="true">/</span>
           <label className="relative flex items-center">
             <span className="sr-only">Open an example program</span>

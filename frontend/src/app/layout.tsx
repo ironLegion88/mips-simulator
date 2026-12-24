@@ -3,7 +3,7 @@ import './globals.css';
 import AppShell from '@/components/shell/AppShell';
 
 export const metadata: Metadata = {
-  title: 'MIPS Studio',
+  title: 'Opcodile',
   description: 'Write, run and look inside MIPS32 programs: the datapath, pipeline, memory and caches, step by step.',
 };
 
