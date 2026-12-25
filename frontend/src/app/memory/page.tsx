@@ -2,10 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import { api } from '@/lib/api';
 import { DATA_BASE, HEAP_BASE, KERNEL_BASE, MMIO_BASE, STACK_TOP, TEXT_BASE, hex, parseAddress, segmentOf } from '@/lib/format';
 import { decode } from '@/lib/mips';
-import { lineForAddress, useStudio } from '@/lib/store';
+import { engine, lineForAddress, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import WordGrid from '@/components/inspector/WordGrid';
 import type { CacheState, SimConfig } from '@/lib/types';
@@ -205,7 +204,7 @@ export default function MemoryPage() {
   const load = useCallback(async () => {
     if (segmentOf(base) === '.text') return;
     try {
-      const r = await api.memory(base, WORDS);
+      const r = await engine.memory(base, WORDS);
       setWords(r.words); setFetchErr(null);
     } catch {
       const mv = sim?.memory_view ?? {};

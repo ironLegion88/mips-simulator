@@ -1,5 +1,5 @@
-// Shapes returned by the Flask backend. Every field added in the API
-// extension is optional so the UI degrades gracefully against an older server.
+// Shapes the simulator returns (backend/session.py). Fields added later are optional, so the UI
+// degrades gracefully against an older server.
 
 export type RunState = 'idle' | 'loaded' | 'running' | 'paused' | 'finished' | 'error' | 'input_wait';
 
