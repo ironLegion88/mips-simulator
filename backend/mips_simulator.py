@@ -755,12 +755,14 @@ class MipsSimulator:
             elif syscall_code == 9: # sbrk (allocate heap memory, amount in $a0)
                  amount = to_signed_32(self.registers[4])
                  logger.info(f"Syscall sbrk: Requesting {amount} bytes.")
-                 allocated_address = self.program_break # Return current break
                  # Round the new break up to a word boundary, as MARS does, so the next block is aligned too
-                 self.program_break = _word_align(self.program_break + amount)
-                 self._set_register(2, allocated_address) # $v0 = allocated address
-                 if self.program_break >= self.registers[29]: # Basic heap/stack collision check
-                     self._runtime_error(f"sbrk failed: Heap collided with stack (break=0x{self.program_break:08x}, sp=0x{self.registers[29]:08x})")
+                 new_break = _word_align(self.program_break + amount)
+                 if amount < 0:
+                     self._raise_exception(EXC_SYSCALL, f"request ({amount}) is negative heap amount (syscall 9)")
+                 if new_break >= DATA_SEGMENT_LIMIT:
+                     self._raise_exception(EXC_SYSCALL, f"request ({amount}) exceeds available heap storage (syscall 9)")
+                 self._set_register(2, self.program_break) # $v0 = start of the new block
+                 self.program_break = new_break
             elif syscall_code == 10: # exit
                  self.state = "finished"; self.exit_code = 0; self.termination_reason = "Program exited via syscall 10."
                  logger.info(self.termination_reason); pc_next = self.pc # Stop PC
