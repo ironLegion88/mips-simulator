@@ -740,7 +740,7 @@ def test_bad_data_values_are_errors(assembler, directive, message):
     assert errors and errors[0]["message"] == message
 
 
-# The words MARS 4.5 assembles each arithmetic, logic, set and rotate form to.
+# The words MARS 4.5 assembles each arithmetic, logic, set, rotate and count-leading-bits form to.
 MARS_ALU_ENCODINGS = [
     ("add $t1, $t2, 1", "21490001"),
     ("add $t1, $t2, -1", "2149ffff"),
@@ -888,6 +888,12 @@ MARS_ALU_ENCODINGS = [
     ("ror $t1, $t2, 1", "000a0fc0 000a4842 01214825"),
     ("rol $t1, $t2, 31", "000a0842 000a4fc0 01214825"),
     ("ror $t1, $t2, 31", "000a0840 000a4fc2 01214825"),
+    ("clz $t0, $t1", "71204020"),
+    ("clo $s2, $a0", "70809021"),
+    ("clz $v0, $ra", "73e01020"),
+    ("clo $zero, $t9", "73200021"),
+    ("clz $ra, $zero", "7000f820"),
+    ("clo $k1, $s7", "72e0d821"),
 ]
 
 
