@@ -1185,6 +1185,14 @@ def test_cors_allows_both_frontend_origins(client):
     assert "Access-Control-Allow-Origin" not in resp.headers
 
 
+def test_the_socket_accepts_the_same_origins(client):
+    def connect(origin):
+        return client.get("/socket.io/?EIO=4&transport=polling", headers={"Origin": origin}).status_code
+
+    assert connect("http://localhost:3000") == connect("http://127.0.0.1:3000") == 200
+    assert connect("http://example.com") == 400
+
+
 def test_config_endpoint_get_post_and_validation(client):
     assert client.get("/api/simulate/config").get_json() == default_config()
     load_via_api(client, LOOP3)

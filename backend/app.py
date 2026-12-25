@@ -18,9 +18,12 @@ logger = logging.getLogger(__name__)
 session = Session()
 simulator = session.simulator
 
+# The pages that may use this server: the frontend's development server
+ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
 app = Flask(__name__)
-CORS(app, resources={r"/api/*": {"origins": ["http://localhost:3000", "http://127.0.0.1:3000"]}})
-socketio = SocketIO(app, cors_allowed_origins="*")
+CORS(app, resources={r"/api/*": {"origins": ORIGINS}})
+socketio = SocketIO(app, cors_allowed_origins=ORIGINS)
 
 
 def reply(answer):
