@@ -717,6 +717,17 @@ class MipsSimulator:
         self.error_message = message
         logger.error(f"Runtime Error at PC 0x{self.pc:08x}: {message}")
 
+    def _read_c_string(self, address, into):
+        """Appends the bytes from address up to a NUL to the bytearray `into`. Raises AddressError when
+        the string runs out of its segment; `into` then holds the bytes before that."""
+        while True:
+            self._check_address(address, 1)
+            byte = self.memory.get(address, 0)
+            if byte == 0:
+                return
+            into.append(byte)
+            address += 1
+
     def _execute_syscall(self):
         """Handles MIPS syscalls based on $v0. Appends to persistent_output. Returns next PC."""
         syscall_code = self.registers[2] # Get syscall code from $v0
@@ -735,17 +746,13 @@ class MipsSimulator:
             elif syscall_code == 3: # print_double ($f12/$f13)
                 self.persistent_output += format_double(self.fpu.registers[12] | (self.fpu.registers[13] << 32))
             elif syscall_code == 4: # print_string (address in $a0)
-                 address = self.registers[4]; string_bytes = bytearray(); max_len = 1024; count = 0
-                 self._check_address(address, 1)
-                 while count < max_len:
-                     byte_val = self.memory[address + count];
-                     if byte_val == 0: break
-                     string_bytes.append(byte_val); count += 1
-                 else: self._runtime_error(f"Syscall print_string exceeded max length ({max_len}) or no null terminator found starting at 0x{address:08x}")
-                 if self.state != "error":
-                      decoded_string = string_bytes.decode('ascii') # Assume ASCII
-                      self.persistent_output += decoded_string
-                      logger.info(f"Syscall print_string: '{decoded_string}'")
+                 # No length limit, as in MARS: a string with no NUL runs into an address error at the
+                 # end of its segment, after the characters before it are printed
+                 string_bytes = bytearray()
+                 try:
+                     self._read_c_string(self.registers[4], string_bytes)
+                 finally:
+                     self.persistent_output += string_bytes.decode('latin-1') # one character per byte, as print_char
             elif syscall_code in (5, 6, 7, 12): # read_int / read_float / read_double / read_char
                  logger.info(f"Syscall {syscall_code}: Waiting for {INPUT_SYSCALLS[syscall_code]} input.")
                  self.state = "input_wait"; self.input_needed = True; pc_next = self.pc # Halt PC
@@ -775,12 +782,9 @@ class MipsSimulator:
                  self.termination_reason = f"Program exited via syscall 17 with code {self.exit_code}."
                  logger.info(self.termination_reason); pc_next = self.pc # Stop PC
             elif syscall_code == 13: # open (filename in $a0, flags in $a1, mode in $a2)
-                 address = self.registers[4]; string_bytes = bytearray(); max_len = 1024; count = 0
-                 while count < max_len:
-                     byte_val = self.memory[address + count];
-                     if byte_val == 0: break
-                     string_bytes.append(byte_val); count += 1
-                 filename = string_bytes.decode('ascii')
+                 string_bytes = bytearray()
+                 self._read_c_string(self.registers[4], string_bytes)
+                 filename = string_bytes.decode('latin-1')
                  fd = self.vfs.open(filename, self.registers[5], self.registers[6])
                  self._set_register(2, fd)
                  logger.info(f"Syscall open: '{filename}' -> fd {fd}")
@@ -817,10 +821,6 @@ class MipsSimulator:
 
         except (AddressError, HardwareException):
              raise # handled by execute() as an exception, as MARS does
-        # Catch exceptions during syscall execution (e.g., memory access errors in print_string)
-        except UnicodeDecodeError:
-             self._runtime_error(f"Syscall print_string found non-ASCII data at address 0x{self.registers[4]:08x}")
-             pc_next = self.pc # Stop PC
         except KeyError: # Should not happen with defaultdict
              self._runtime_error(f"Syscall accessed potentially invalid memory address")
              pc_next = self.pc # Stop PC
