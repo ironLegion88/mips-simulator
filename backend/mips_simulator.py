@@ -3,7 +3,7 @@ import copy
 import logging
 import math
 import re
-from decimal import Decimal, ROUND_HALF_EVEN
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN
 import struct # For packing/unpacking bytes to/from byte representations
 import time # For run loop timing/throttling
 from collections import defaultdict, deque # defaultdict for efficient sparse memory representation
@@ -146,13 +146,17 @@ def format_float32(bits):
     special = _format_special(value)
     if special:
         return special
-    text = repr(value)
-    for precision in range(1, 10):
-        candidate = '%.*g' % (precision, value)
-        if bits_to_float32(float_to_bits32(float(candidate))) == value:
-            text = candidate
-            break
-    return _java_text(value, text, lambda t: bits_to_float32(float_to_bits32(float(t))) == value)
+
+    def round_trips(text):
+        return bits_to_float32(float_to_bits32(float(text))) == value
+
+    # The nearest decimal of each length is tried first, then its neighbours on both sides: next to a
+    # power of two the nearest one can fail where the one on the other side round-trips
+    exact = Decimal(value)
+    candidates = (str(exact.quantize(Decimal(1).scaleb(exact.adjusted() - precision + 1), rounding=rounding))
+                  for precision in range(1, 10)     # nine digits always do
+                  for rounding in (ROUND_HALF_EVEN, ROUND_FLOOR, ROUND_CEILING))
+    return _java_text(value, next(filter(round_trips, candidates)), round_trips)
 
 
 def format_double(bits64):
