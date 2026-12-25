@@ -39,7 +39,8 @@ import copy
 from collections import deque
 
 from backend.cache_simulator import CacheLevel
-from backend.mips_consts import COP1_REV
+from backend.isa import codec
+from backend.isa.mips32._table import DECODE, FORMATS, INSTRUCTIONS, OPERAND_TYPES
 
 MASK32 = 0xFFFFFFFF
 
@@ -190,13 +191,24 @@ class InstrInfo:
         return (pc + 4 + (self.simm << 2)) & MASK32
 
 
-_R_ALU3 = {0x20: "add", 0x21: "addu", 0x22: "sub", 0x23: "subu", 0x24: "and", 0x25: "or",
-           0x26: "xor", 0x27: "nor", 0x2a: "slt", 0x2b: "sltu", 0x04: "sllv", 0x06: "srlv", 0x07: "srav"}
-_R_SHIFT = {0x00: "sll", 0x02: "srl", 0x03: "sra"}
-_I_ALU = {0x08: "addi", 0x09: "addiu", 0x0a: "slti", 0x0b: "sltiu", 0x0c: "andi", 0x0d: "ori", 0x0e: "xori"}
-_LOADS = {0x20: "lb", 0x21: "lh", 0x23: "lw", 0x24: "lbu", 0x25: "lhu"}
-_STORES = {0x28: "sb", 0x29: "sh", 0x2b: "sw"}
-_REGIMM = {0x00: "bltz", 0x01: "bgez", 0x10: "bltzal", 0x11: "bgezal"}
+# Timing ids of registers an instruction uses without naming them ("file.register" in the table).
+# CP0 registers are not tracked.
+_IMPLICIT_REGISTER = {"hilo.hi": REG_HI, "hilo.lo": REG_LO, "fcc.0": REG_FCC}
+
+
+def _register_ids(file, number, pair=False):
+    """Timing ids of a register, and of the next one when it holds half of a double."""
+    if file == "fpr":
+        return [REG_FPR_BASE + number, REG_FPR_BASE + ((number + 1) & 31)] if pair else [REG_FPR_BASE + number]
+    return [number]
+
+
+def _implicit_ids(item):
+    if item in _IMPLICIT_REGISTER:
+        return [_IMPLICIT_REGISTER[item]]
+    file, _, number = item.partition(".")
+    return [] if file == "cp0" else _register_ids(file, int(number))
+
 
 _ANALYZE_CACHE = {}
 
@@ -219,162 +231,50 @@ def analyze(word):
     info.fields = {"opcode": op, "rs": rs, "rt": rt, "rd": rd, "shamt": shamt, "funct": funct,
                    "imm": imm, "addr": word & 0x03FFFFFF}
     srcs, dests = [], []
-    F = REG_FPR_BASE
 
-    def gdest(r):
-        if r != 0:
-            dests.append(r)
-
-    if word == 0:
-        info.mnemonic, info.kind = "nop", "other"
-    elif op == 0x00:
-        if funct in _R_ALU3:
-            info.mnemonic, info.kind = _R_ALU3[funct], "alu"
-            srcs += [(rs, "A"), (rt, "B")]
-            gdest(rd)
-        elif funct in _R_SHIFT:
-            info.mnemonic, info.kind = _R_SHIFT[funct], "alu"
-            srcs.append((rt, "B"))
-            gdest(rd)
-        elif funct == 0x08:
-            info.mnemonic, info.kind = "jr", "jump"
-            srcs.append((rs, "A"))
-            info.is_jump = info.id_resolve = True
-        elif funct == 0x09:
-            info.mnemonic, info.kind = "jalr", "jump"
-            srcs.append((rs, "A"))
-            gdest(rd if rd != 0 else 31)
-            info.is_jump = info.id_resolve = True
-        elif funct in (0x10, 0x12):
-            info.mnemonic, info.kind = ("mfhi" if funct == 0x10 else "mflo"), "muldiv"
-            srcs.append((REG_HI if funct == 0x10 else REG_LO, "A"))
-            gdest(rd)
-        elif funct in (0x11, 0x13):
-            info.mnemonic, info.kind = ("mthi" if funct == 0x11 else "mtlo"), "muldiv"
-            srcs.append((rs, "A"))
-            dests.append(REG_HI if funct == 0x11 else REG_LO)
-        elif funct in (0x18, 0x19, 0x1a, 0x1b):
-            info.mnemonic = {0x18: "mult", 0x19: "multu", 0x1a: "div", 0x1b: "divu"}[funct]
-            info.kind = "muldiv"
-            srcs += [(rs, "A"), (rt, "B")]
-            dests += [REG_HI, REG_LO]
-        elif funct == 0x0c:
-            info.mnemonic, info.kind = "syscall", "syscall"
-            srcs += [(2, "A"), (4, "B"), (5, "B"), (6, "B"), (F + 12, "B"), (F + 13, "B")]
-            dests += [2]
-        elif funct == 0x0d:
-            info.mnemonic, info.kind = "break", "other"
-    elif op in (0x02, 0x03):
-        info.mnemonic, info.kind = ("j" if op == 0x02 else "jal"), "jump"
-        info.is_jump = True
-        if op == 0x03:
-            dests.append(31)
-    elif op in (0x04, 0x05):
-        info.mnemonic, info.kind = ("beq" if op == 0x04 else "bne"), "branch"
-        srcs += [(rs, "A"), (rt, "B")]
-        info.is_branch = info.id_resolve = True
-    elif op in (0x06, 0x07):
-        info.mnemonic, info.kind = ("blez" if op == 0x06 else "bgtz"), "branch"
-        srcs.append((rs, "A"))
-        info.is_branch = info.id_resolve = True
-    elif op == 0x01 and rt in _REGIMM:
-        info.mnemonic, info.kind = _REGIMM[rt], "branch"
-        srcs.append((rs, "A"))
-        info.is_branch = info.id_resolve = True
-        if rt in (0x10, 0x11):
-            dests.append(31)
-    elif op in _I_ALU:
-        info.mnemonic, info.kind = _I_ALU[op], "alu"
-        srcs.append((rs, "A"))
-        gdest(rt)
-    elif op == 0x0f:
-        info.mnemonic, info.kind = "lui", "alu"
-        gdest(rt)
-    elif op == 0x1c and funct == 0x02:
-        info.mnemonic, info.kind = "mul", "muldiv"
-        srcs += [(rs, "A"), (rt, "B")]
-        gdest(rd)
-        dests += [REG_HI, REG_LO]  # as in MARS, mul also writes HI and LO
-    elif op in _LOADS:
-        info.mnemonic, info.kind = _LOADS[op], "load"
-        srcs.append((rs, "A"))
-        gdest(rt)
-        info.is_load = True
-    elif op in _STORES:
-        info.mnemonic, info.kind = _STORES[op], "store"
-        srcs += [(rs, "A"), (rt, "B")]
-        info.is_store = True
-    elif op == 0x31:
-        info.mnemonic, info.kind = "lwc1", "load"
-        srcs.append((rs, "A"))
-        dests.append(F + rt)
-        info.is_load = True
-    elif op == 0x35:
-        info.mnemonic, info.kind = "ldc1", "load"
-        srcs.append((rs, "A"))
-        dests += [F + rt, F + ((rt + 1) & 31)]
-        info.is_load = True
-    elif op == 0x39:
-        info.mnemonic, info.kind = "swc1", "store"
-        srcs += [(rs, "A"), (F + rt, "B")]
-        info.is_store = True
-    elif op == 0x3d:
-        info.mnemonic, info.kind = "sdc1", "store"
-        srcs += [(rs, "A"), (F + rt, "B"), (F + ((rt + 1) & 31), "B")]
-        info.is_store = True
-    elif op == 0x11:
-        info.kind = "fp"
-        if rs == 0x00:
-            info.mnemonic = "mfc1"
-            srcs.append((F + rd, "A"))
-            gdest(rt)
-        elif rs == 0x04:
-            info.mnemonic = "mtc1"
-            srcs.append((rt, "A"))
-            dests.append(F + rd)
-        elif rs == 0x08:
-            info.mnemonic, info.kind = ("bc1t" if rt & 1 else "bc1f"), "branch"
-            srcs.append((REG_FCC, "A"))
-            info.is_branch = info.id_resolve = True
-        elif rs in (0x10, 0x11, 0x14):
-            name = COP1_REV.get((rs, funct))
-            src_double = rs == 0x11
-            fs, ft, fd = rd, rt, shamt
-
-            def fregs(r, dbl):
-                return [F + r, F + ((r + 1) & 31)] if dbl else [F + r]
-
-            if name is None:
-                info.mnemonic = "cop1"
+    index = codec.lookup(DECODE, word)
+    if index is None:
+        # A word that matches no instruction: name the coprocessor it belongs to, if any
+        info.mnemonic, info.kind = {0x11: ("cop1", "fp"), 0x10: ("cop0", "other")}.get(op, ("unknown", "other"))
+    else:
+        entry = INSTRUCTIONS[index]
+        info.mnemonic, info.kind = entry["name"], entry["class"]
+        info.is_load = entry["class"] == "load"
+        info.is_store = entry["class"] == "store"
+        info.is_branch = entry["class"] == "branch"
+        info.is_jump = entry["class"] == "jump"
+        fmt = FORMATS[entry["format"]]
+        operands = {name: (OPERAND_TYPES[type_name], field) for name, type_name, field in entry["operands"]}
+        reads = entry["reads"]
+        reads_gpr_operand = False
+        for n, item in enumerate(reads):
+            if item in operands:
+                spec, field = operands[item]
+                if spec["file"] == "cp0":
+                    continue
+                reads_gpr_operand = reads_gpr_operand or spec["file"] == "gpr"
+                ids = _register_ids(spec["file"], codec.extract(word, fmt["fields"][field]), spec.get("even", False))
+                # The format's first source field feeds ALU input A, the second input B
+                port = "A" if fmt["sources"] and field == fmt["sources"][0] else "B"
             else:
-                info.mnemonic = name
-                if name.startswith("c."):
-                    srcs += [(r, "A") for r in fregs(fs, src_double)]
-                    srcs += [(r, "B") for r in fregs(ft, src_double)]
-                    dests.append(REG_FCC)
-                elif name.startswith("cvt."):
-                    dst_double = name.startswith("cvt.d")
-                    srcs += [(r, "A") for r in fregs(fs, src_double)]
-                    dests += fregs(fd, dst_double)
-                else:
-                    srcs += [(r, "A") for r in fregs(fs, src_double)]
-                    if name.split(".")[0] in ("add", "sub", "mul", "div"):
-                        srcs += [(r, "B") for r in fregs(ft, src_double)]
-                    dests += fregs(fd, src_double)
-        else:
-            info.mnemonic = "cop1"
-    elif op == 0x10:
-        if word == 0x42000018:
-            info.mnemonic, info.kind = "eret", "jump"
-            info.is_jump = True
-        elif rs == 0x00:
-            info.mnemonic, info.kind = "mfc0", "other"
-            gdest(rt)
-        elif rs == 0x04:
-            info.mnemonic, info.kind = "mtc0", "other"
-            srcs.append((rt, "A"))
-        else:
-            info.mnemonic = "cop0"
+                ids = _implicit_ids(item)
+                port = "A" if n == 0 else "B"
+            if len(reads) == 1 and entry["class"] != "alu":
+                port = "A"      # the only value a non-ALU instruction reads goes in on A (mtc1, mfc1, mtc0)
+            srcs += [(r, port) for r in ids]
+        for item in entry["writes"]:
+            if item in operands:
+                spec, field = operands[item]
+                if spec["file"] == "cp0":
+                    continue
+                number = codec.extract(word, fmt["fields"][field])
+                if entry["name"] == "jalr" and number == 0:
+                    number = 31     # jalr with rd = $zero links $ra, as the simulator does
+                ids = _register_ids(spec["file"], number, spec.get("even", False))
+            else:
+                ids = _implicit_ids(item)
+            dests += [r for r in ids if r != 0]     # a write to $zero is no hazard (FP and HI/LO ids are 32 up)
+        info.id_resolve = info.is_branch or (info.is_jump and reads_gpr_operand)
 
     info.srcs = tuple((r, p) for r, p in srcs if r != 0)
     info.dests = tuple(dests)
