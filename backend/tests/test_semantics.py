@@ -106,7 +106,7 @@ def test_load_records_its_access_and_step_back_restores():
     sim.registers[8] = DATA
     sim.step()
     assert sim.registers[9] == 0x12345678
-    assert sim._last_mem == (DATA + 4, 4, False)
+    assert sim._last_mem == (DATA + 4, 4, False, 0x12345678)
     sim.step_backward()
     assert sim.registers[9] == 0 and sim.pc == 0x00400000
 

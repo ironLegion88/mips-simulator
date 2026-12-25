@@ -2,9 +2,11 @@
 
 A semantic function takes the simulator and the decoded fields of the word (the dict that
 MipsSimulator.decode returns) and changes machine state only through the simulator's undoable
-setters (_set_register, _set_hi, _set_lo, _set_fpr, write_memory). It returns the target address
-when it transfers control, and None when execution continues at PC + 4. Every operand is read
-before anything is written, so `jalr $t0, $t0` jumps to the old $t0.
+setters (_set_register, _set_hi, _set_lo, _set_fpr, _set_fcc, write_memory) and coproc0's methods,
+which is how the undo history and the retirement record learn of it. A load or store leaves its
+access in sim._last_mem as (address, size, is_write, data), data an unsigned number of size bytes.
+A function returns the target address when it transfers control, and None when execution continues at
+PC + 4. Every operand is read before anything is written, so `jalr $t0, $t0` jumps to the old $t0.
 
 DISPATCH lines up with the generated table's INSTRUCTIONS: entry i of DISPATCH runs entry i of the
 table, so the simulator turns a decoded word straight into a call.
@@ -245,21 +247,25 @@ def mtlo(sim, d):
 # --- Loads and stores ----------------------------------------------------------------------------
 
 def _load(size, signed):
+    ones = (1 << 8 * size) - 1
+
     def load(sim, d):
         mem_addr = (sim.registers[d['rs']] + d['imm_signed']) & MASK32
         value = sim.read_memory(mem_addr, size) if signed else sim.read_memory_unsigned(mem_addr, size)
-        sim._last_mem = (mem_addr, size, False)
+        sim._last_mem = (mem_addr, size, False, value & ones)
         if sim.state != 'error':
             sim._set_register(d['rt'], value)
     return load
 
 
 def _store(size):
+    ones = (1 << 8 * size) - 1
+
     def store(sim, d):
         value = sim.registers[d['rt']]
         mem_addr = (sim.registers[d['rs']] + d['imm_signed']) & MASK32
         sim.write_memory(mem_addr, _signed_bits(value, size * 8), size)    # the low bits of rt
-        sim._last_mem = (mem_addr, size, True)
+        sim._last_mem = (mem_addr, size, True, value & ones)
     return store
 
 
@@ -270,15 +276,16 @@ sb, sh, sw = _store(1), _store(2), _store(4)
 def lwc1(sim, d):
     mem_addr = (sim.registers[d['rs']] + d['imm_signed']) & MASK32
     value = sim.read_memory_unsigned(mem_addr, 4)
-    sim._last_mem = (mem_addr, 4, False)
+    sim._last_mem = (mem_addr, 4, False, value)
     if sim.state != 'error':
         sim._set_fpr(d['rt'], value)
 
 
 def swc1(sim, d):
     mem_addr = (sim.registers[d['rs']] + d['imm_signed']) & MASK32
-    sim.write_memory(mem_addr, to_signed_32(sim.fpu.registers[d['rt']]), 4)
-    sim._last_mem = (mem_addr, 4, True)
+    value = sim.fpu.registers[d['rt']]
+    sim.write_memory(mem_addr, to_signed_32(value), 4)
+    sim._last_mem = (mem_addr, 4, True, value)
 
 
 def _double_access_ok(sim, ft, mem_addr, is_store):
@@ -297,7 +304,7 @@ def ldc1(sim, d):
     if _double_access_ok(sim, ft, mem_addr, False):
         low = sim.read_memory_unsigned(mem_addr, 4)
         high = sim.read_memory_unsigned(mem_addr + 4, 4)
-        sim._last_mem = (mem_addr, 8, False)
+        sim._last_mem = (mem_addr, 8, False, high << 32 | low)
         if sim.state != 'error':
             sim._set_fpr(ft, low)
             sim._set_fpr(ft + 1, high)
@@ -307,9 +314,10 @@ def sdc1(sim, d):
     ft = d['rt']
     mem_addr = (sim.registers[d['rs']] + d['imm_signed']) & MASK32
     if _double_access_ok(sim, ft, mem_addr, True):
-        sim.write_memory(mem_addr, to_signed_32(sim.fpu.registers[ft]), 4)
-        sim.write_memory(mem_addr + 4, to_signed_32(sim.fpu.registers[ft + 1]), 4)
-        sim._last_mem = (mem_addr, 8, True)
+        low, high = sim.fpu.registers[ft], sim.fpu.registers[ft + 1]
+        sim.write_memory(mem_addr, to_signed_32(low), 4)
+        sim.write_memory(mem_addr + 4, to_signed_32(high), 4)
+        sim._last_mem = (mem_addr, 8, True, high << 32 | low)
 
 
 # --- Branches and jumps --------------------------------------------------------------------------
@@ -489,9 +497,9 @@ def _fp_compare(name):
         a, b = read(sim, d['rd']), read(sim, d['rt'])
         cond = d['funct'] & 0xF     # the low funct bits: 1 unordered, 2 equal, 4 less than
         if math.isnan(a) or math.isnan(b):
-            sim.fpu.fcc = bool(cond & 0x1)      # unordered
+            sim._set_fcc(bool(cond & 0x1))      # unordered
         else:
-            sim.fpu.fcc = bool((cond & 0x2 and a == b) or (cond & 0x4 and a < b))
+            sim._set_fcc(bool((cond & 0x2 and a == b) or (cond & 0x4 and a < b)))
     return compare
 
 

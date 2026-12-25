@@ -421,7 +421,7 @@ class TimingModel:
 
     # -- main entry --------------------------------------------------------
     def record(self, pc, word, taken=False, mem=None, want_undo=True):
-        """Feeds one executed instruction. mem = (addr, size, is_write) or None.
+        """Feeds one executed instruction. mem = (addr, size, is_write, data) or None; data is not used.
         Returns an undo token (or None when want_undo is False)."""
         pc &= MASK32
         word &= MASK32
@@ -497,7 +497,7 @@ class TimingModel:
 
         # Data cache
         if mem is not None:
-            addr, size, is_write = mem
+            addr, size, is_write = mem[:3]
             addr &= MASK32
             kind = "write" if is_write else "read"
             self.l1d.access(addr, kind, set_log)

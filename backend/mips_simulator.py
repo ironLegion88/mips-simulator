@@ -17,6 +17,7 @@ from backend.isa.mips32.semantics import (  # noqa: F401 (AddressError and to_si
     _float_to_word, _signed_bits, to_signed_32, unimplemented,
 )
 from backend.vfs import STDERR, STDIN, STDOUT, VirtualFileSystem
+from backend.trace import RetireRecord
 from backend.timing_model import TimingModel, default_config, merge_config, ConfigError  # noqa: F401 (re-exported)
 
 class HardwareException(Exception):
@@ -238,8 +239,10 @@ class MipsSimulator:
         self.config_pending = False
         self.exec_trace = []
         self.exec_trace_truncated = False
-        self._last_mem = None
-        self._last_taken = False
+        self._clear_effects()
+        # The RetireRecord of the last step: None if nothing retired. While a read syscall waits for
+        # input it is incomplete; provide_input fills it in.
+        self.retired = None
 
         logger.info("Simulator reset complete.")
 
@@ -471,7 +474,7 @@ class MipsSimulator:
         start = max(0, n - len(timing_deltas))
         tokens = []
         for i, rec in enumerate(self.exec_trace):
-            tok = model.record(*rec, want_undo=i >= start)
+            tok = model.record(rec.pc, rec.insn, rec.taken, rec.mem, want_undo=i >= start)
             if i >= start:
                 tokens.append(tok)
         for delta, tok in zip(timing_deltas[len(timing_deltas) - len(tokens):], tokens):
@@ -524,13 +527,16 @@ class MipsSimulator:
             "hi_w": False,
             "lo_w": False,
         }
-        self._last_mem = None
-        self._last_taken = False
+        self._clear_effects()
+        self.retired = None
         instruction = None
 
         try:
             instruction = self.fetch()
             if instruction is None:
+                if self._last_trap is not None:         # the fetch failed, which is a record of its own
+                    self.retired = RetireRecord(pc_before & MASK32, None, self.pc & MASK32)
+                    self._complete_record(self.retired, self.current_delta)
                 self.current_delta = None
                 return False
 
@@ -544,15 +550,62 @@ class MipsSimulator:
         if delta is None:
             return False
         if instruction is not None:
-            record = (pc_before, instruction, self._last_taken, self._last_mem)
-            delta["timing"] = self.timing.record(*record)
+            record = self.retired = delta["record"] = RetireRecord(
+                pc_before, instruction, self.pc, self._last_taken, mem=self._last_mem)
+            if self.state != "input_wait":
+                self._complete_record(record, delta)
+            delta["timing"] = self.timing.record(pc_before, instruction, self._last_taken, self._last_mem)
             if not self.exec_trace_truncated:
+                if delta["blocks"]:
+                    # Replaying needs no syscall data, and a loop reading a file would fill the memory with it
+                    record = RetireRecord(pc_before, instruction, record.next_pc)
                 self.exec_trace.append(record)
                 if len(self.exec_trace) > MAX_RETAINED_TRACE:
                     self.exec_trace_truncated = True
                     self.exec_trace = []
         self.history.append(delta)
         return True
+
+    def _clear_effects(self):
+        """Forgets the last instruction's effects that the undo delta does not keep."""
+        self._last_mem = None       # (address, size, is_write, data)
+        self._last_taken = False
+        self._last_trap = None      # exception code
+        self._last_fcc = None
+        self._last_env = {}         # what a syscall reports of itself: in, rejected, brk
+        self.coproc0.written.clear()
+
+    def _complete_record(self, record, delta):
+        """Fills in what the instruction did, from its undo delta and the state it left."""
+        record.next_pc = self.pc & MASK32
+        written = delta["registers_modified"]
+        if written:
+            registers = self.registers
+            record.gpr = tuple([(n, registers[n]) for n in (sorted(written) if len(written) > 1 else written)])
+        written = delta["fpu_modified"]
+        if written:
+            registers = self.fpu.registers
+            record.fpr = tuple([(n, registers[n]) for n in sorted(written)])
+        if delta["hi_w"]:
+            record.hi = self.hi
+        if delta["lo_w"]:
+            record.lo = self.lo
+        record.fcc = self._last_fcc
+        if self.coproc0.written:
+            record.cp0 = tuple([(n, self.coproc0.registers[n]) for n in sorted(self.coproc0.written)])
+        record.trap = self._last_trap
+        env, shown = self._last_env, self.persistent_output
+        if shown is not delta["persistent_output"]:
+            # Only the console adds text while an input line is taken in
+            text = shown[len(delta["persistent_output"]):]
+            if text:
+                env["echo" if "in" in env else "out"] = text
+        if delta["blocks"]:
+            env["mem"] = tuple((start, bytes(self.memory[start + i] for i in range(len(old))))
+                               for start, old in delta["blocks"])
+        record.env = env or None
+        if self.state in ("finished", "error"):
+            record.halt = self.state
 
     def step_backward(self):
         """
@@ -598,6 +651,7 @@ class MipsSimulator:
             self.timing.undo(delta["timing"])
             if not self.exec_trace_truncated and self.exec_trace:
                 self.exec_trace.pop()
+        self.retired = None
 
         # Ensure simulator is in a ready state
         if self.state in ["running", "input_wait"]:
@@ -620,6 +674,7 @@ class MipsSimulator:
         else:
             # Outside the text segments or unaligned: MARS stops with this message, recording an
             # address error on fetch without running a handler.
+            self._last_trap = EXC_ADEL
             self.coproc0.trigger_exception(EXC_ADEL, pc, pc)
             self._runtime_error(f"invalid program counter value: 0x{pc:08x}")
         return None
@@ -641,7 +696,6 @@ class MipsSimulator:
     def execute(self, decoded):
         """Runs one decoded instruction through its semantic function (backend/isa/mips32/semantics.py),
         then moves the PC on: to the target the function returns, or to PC + 4."""
-        opcode = decoded['opcode']
         instruction = decoded['instruction']
 
         pc_next = self.pc + 4
@@ -652,7 +706,6 @@ class MipsSimulator:
         self.coproc0.tick() # CP0 Count advances once per executed instruction
 
         prev_pc = self.pc
-        logger.debug(f"Step {self.steps_executed}: PC=0x{self.pc:08x}, Instr=0x{instruction:08x}, Opcode=0x{opcode:02x}")
 
         try:
             semantic = _SEMANTIC_CACHE.get(instruction)
@@ -671,9 +724,6 @@ class MipsSimulator:
                 self.pc = pc_next & MASK32
                 if self.state != "running":
                      self.state = "paused"
-
-            if branch_taken: logger.debug(f"Branch/Jump taken. New PC=0x{self.pc:08x}")
-            elif self.state == "paused" or self.state == "running": logger.debug(f"Instruction executed. New PC=0x{self.pc:08x}")
 
         except HardwareException:
              pass # recorded in CP0 by _raise_exception
@@ -705,6 +755,10 @@ class MipsSimulator:
         self._set_fpr(reg, bits & MASK32)
         self._set_fpr(reg + 1, bits >> 32)
 
+    def _set_fcc(self, value):
+        """Writes the FP condition flag (the undo delta always holds the old one)."""
+        self.fpu.fcc = self._last_fcc = value
+
     # --- Register helpers ---
 
     def _set_register(self, reg_index, value):
@@ -714,7 +768,6 @@ class MipsSimulator:
              if self.current_delta is not None and reg_index not in self.current_delta["registers_modified"]:
                  self.current_delta["registers_modified"][reg_index] = self.registers[reg_index]
              self.registers[reg_index] = unsigned_value
-             logger.debug(f"Set Register ${reg_index} = 0x{unsigned_value:08x} ({to_signed_32(unsigned_value)})")
         elif reg_index == 0: pass # Ignore writes to $zero
         else: logger.error(f"Attempted to write to invalid register index {reg_index}")
 
@@ -738,6 +791,7 @@ class MipsSimulator:
         vector, execution continues there; otherwise the program stops with MARS's message and the
         PC stays on the faulting instruction. Always raises HardwareException to end execute()."""
         epc = self.pc & MASK32
+        self._last_trap = exc_code
         self.coproc0.trigger_exception(exc_code, epc, bad_vaddr)
         if EXCEPTION_VECTOR in self.instruction_map:
             logger.info(f"Exception {exc_code} at 0x{epc:08x}: {message}; continuing at the handler")
@@ -828,7 +882,7 @@ class MipsSimulator:
                  if new_break >= DATA_SEGMENT_LIMIT:
                      self._raise_exception(EXC_SYSCALL, f"request ({amount}) exceeds available heap storage (syscall 9)")
                  self._set_register(2, self.program_break) # $v0 = start of the new block
-                 self.program_break = new_break
+                 self.program_break = self._last_env["brk"] = new_break
             elif syscall_code == 10: # exit
                  self.state = "finished"; self.exit_code = 0; self.termination_reason = "Program exited via syscall 10."
                  logger.info(self.termination_reason); pc_next = self.pc # Stop PC
@@ -886,11 +940,17 @@ class MipsSimulator:
             logger.warning("Provide_input called when simulator was not waiting for input.")
             return False # Indicate input was not processed
 
-        self.current_delta = self.history[-1] if self.history else None
+        delta = self.current_delta = self.history[-1]
         try:
-            return self._provide_input(input_data)
+            taken = self._provide_input(input_data)
         finally:
             self.current_delta = None
+        if self.state == "input_wait":
+            self._last_env.setdefault("rejected", []).append(input_data)
+        else:
+            self._last_env["in"] = input_data
+            self._complete_record(delta["record"], delta)
+        return taken
 
     def _provide_input(self, input_data):
         syscall_code = self.registers[2] # Check which syscall was waiting
