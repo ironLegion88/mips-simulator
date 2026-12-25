@@ -33,10 +33,10 @@ def test_jalr_reads_its_target_before_writing_the_link():
     assert sim.registers[8] == 0x00400004
 
 
-def test_jalr_with_rd_zero_links_ra():
+def test_jalr_with_rd_zero_throws_the_link_away():
     sim = run_words([0x01000009, 0, 0], r8=0x00400008)         # jalr $zero, $t0
     assert sim.pc == 0x00400008
-    assert sim.registers[31] == 0x00400004
+    assert sim.registers[31] == 0           # MARS leaves $ra alone too
     assert sim.registers[0] == 0
 
 

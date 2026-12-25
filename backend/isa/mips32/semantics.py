@@ -373,7 +373,7 @@ def jr(sim, d):
 
 def jalr(sim, d):
     target_addr = sim.registers[d['rs']]
-    sim._set_register(d['rd'] if d['rd'] != 0 else 31, _link(sim))    # rd = $zero links $ra
+    sim._set_register(d['rd'], _link(sim))      # rd = $zero throws the link away
     return target_addr
 
 

@@ -268,8 +268,6 @@ def analyze(word):
                 if spec["file"] == "cp0":
                     continue
                 number = codec.extract(word, fmt["fields"][field])
-                if entry["name"] == "jalr" and number == 0:
-                    number = 31     # jalr with rd = $zero links $ra, as the simulator does
                 ids = _register_ids(spec["file"], number, spec.get("even", False))
             else:
                 ids = _implicit_ids(item)
