@@ -1247,6 +1247,48 @@ def test_run_endpoint_streams_throttled_updates_and_final_state(client):
         sock.disconnect()
 
 
+@pytest.fixture
+def pushed(client):
+    """Waits for the pushed states to stop, then returns those that arrived since the last call."""
+    from backend import app as app_module
+    sock = app_module.socketio.test_client(app_module.app)
+
+    def states(seconds=0.3):
+        app_module.socketio.sleep(seconds)
+        return [e["args"][0] for e in sock.get_received() if e["name"] == "state_update"]
+
+    yield states
+    sock.disconnect()
+
+
+def test_loading_during_a_run_leaves_one_loop_stepping(client, pushed):
+    load_via_api(client, INFINITE)
+    client.post("/api/simulate/run", json={})
+    pushed(0.1)
+    load_via_api(client, INFINITE)
+    client.post("/api/simulate/run", json={"steps": 3000})
+    last = pushed(1.0)[-1]
+    assert last["state"] == "paused" and last["steps"] == 3000
+
+
+def test_pause_replies_with_the_paused_state_and_every_state_names_its_run(client, pushed):
+    load_via_api(client, INFINITE)
+    run = client.post("/api/simulate/run", json={}).get_json()["run"]
+    before = pushed(0.15)
+    paused = client.post("/api/simulate/pause", json={}).get_json()
+    assert paused["state"] == "paused" and paused["steps"] > 0
+    after = pushed()
+    assert after == [paused]
+    assert run and {s["run"] for s in before + after} == {run}
+
+
+def test_step_endpoint_takes_a_count(client):
+    load_via_api(client, INFINITE)
+    assert client.post("/api/simulate/step", json={"count": 25}).get_json()["steps"] == 25
+    assert client.post("/api/simulate/step").get_json()["steps"] == 26       # no body: one step
+    assert client.post("/api/simulate/step", json={"count": 0}).status_code == 400
+
+
 def test_state_endpoint_matches_contract(client):
     check_contract(client.get("/api/simulate/state").get_json())
     load_via_api(client, UNDO_PROG)
