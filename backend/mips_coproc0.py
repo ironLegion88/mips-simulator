@@ -24,6 +24,8 @@ class MipsCoproc0:
             13: 0,
             14: 0,
         }
+        # Registers written since the simulator last cleared this, Count's own ticking left out
+        self.written = set()
 
     def read_reg(self, reg_num):
         """Reads from a CP0 register."""
@@ -33,6 +35,7 @@ class MipsCoproc0:
         """Writes to a CP0 register."""
         if reg_num in self.registers:
             self.registers[reg_num] = value & 0xFFFFFFFF
+            self.written.add(reg_num)
 
     def tick(self):
         """Advances Count by one (called once per executed instruction)."""
@@ -41,6 +44,7 @@ class MipsCoproc0:
     def eret(self):
         """Returns the exception return address and clears Status.EXL."""
         self.registers[self.STATUS] &= ~self.STATUS_EXL & 0xFFFFFFFF
+        self.written.add(self.STATUS)
         return self.registers[self.EPC]
 
     def to_dict(self):
@@ -66,6 +70,7 @@ class MipsCoproc0:
         # Save Bad Virtual Address if applicable (e.g. unaligned access)
         if bad_vaddr is not None:
             self.registers[8] = bad_vaddr & 0xFFFFFFFF
+            self.written.add(8)
 
         # Update Cause register (ExcCode is in bits 2-6)
         current_cause = self.registers[13]
@@ -77,3 +82,4 @@ class MipsCoproc0:
 
         # Enter exception level
         self.registers[12] |= self.STATUS_EXL
+        self.written.update((12, 13, 14))
