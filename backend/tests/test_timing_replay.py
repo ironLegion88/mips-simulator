@@ -36,7 +36,8 @@ def test_a_replayed_program_has_the_same_timing(program):
 
 def test_exceptions_doubles_and_a_failed_fetch():
     handler = "mfc0 $k0, $14\naddiu $k0, $k0, 4\nmtc0 $k0, $14\neret"
-    source = f""".text
+    source = f"""#! text_base: 0x80000000
+.text
 main:   lui   $t0, {DATA >> 16}
         ldc1  $f2, 8($t0)
         sdc1  $f2, 16($t0)
@@ -44,7 +45,7 @@ main:   lui   $t0, {DATA >> 16}
         addiu $t1, $t1, 1
         jr    $t0
 """ + "nop\n" * 90 + handler
-    sim = tracer.load(source, text_base=0x80000000)
+    sim = tracer.load(source)
     lines = list(tracer.run(sim))
     assert sim.state == "error" and "insn" not in json.loads(lines[-2])
     for patch in CONFIGS:

@@ -1,4 +1,14 @@
-"""Runs a program in the simulator and yields its retirement trace (docs/spec/trace-v1.md)."""
+"""Runs a program in the simulator and yields its retirement trace (docs/spec/trace-v1.md).
+
+Two comments in a program let it do what the assembler has no notation for:
+
+    #! text_base: 0x80000000        on a line of its own: the program is loaded there. In the kernel
+                                    text segment, word 96 is where exception handlers start. The code
+                                    cannot use absolute text addresses (j, jal, or la of a text label)
+    nop   #= 0x00294842  rotr       the word after #= takes the place of the instruction on this line
+"""
+import re
+
 from backend import trace
 from backend.mips_assembler import MipsAssembler
 from backend.mips_simulator import DATA_START, TEXT_START, MipsSimulator
@@ -6,20 +16,31 @@ from backend.mips_simulator import DATA_START, TEXT_START, MipsSimulator
 STEP_LIMIT = 1_000_000
 
 
-def load(source, text_base=TEXT_START):
-    """A simulator with the assembled program loaded. Raises ValueError if it has errors.
-    Another text_base places the program there, in the kernel text segment say; its code must then not
-    hold absolute text addresses, which the assembler works out for the usual base."""
+_TEXT_BASE = re.compile(r"^#! text_base: (0x[0-9a-fA-F]{8})\s*$", re.M)
+_WORD = re.compile(r"#=\s*(0x[0-9a-fA-F]{8})\b")
+
+
+def load(source):
+    """A simulator with the assembled program loaded. Raises ValueError if it has errors."""
     built = MipsAssembler().assemble(source)
     if built["errors"]:
         first = built["errors"][0]
         raise ValueError(f"line {first['line']}: {first['message']}")
-    sim = MipsSimulator()
+    words = [m["hex"] for m in built["machine_code"]]
+    places = {line: (address - TEXT_START) // 4 for address, line in built["address_map"].items()}
+    for number, line in enumerate(source.splitlines(), 1):
+        given = _WORD.search(line)
+        if given:
+            if number not in places:
+                raise ValueError(f"line {number}: #= needs an instruction to replace")
+            words[places[number]] = given[1]
+    base = _TEXT_BASE.search(source)
+    text_base = int(base[1], 16) if base else TEXT_START
     entry = built["entry_point"]
     if entry is not None:
         entry += text_base - TEXT_START
-    if not sim.load_program([m["hex"] for m in built["machine_code"]], built["data_segment"],
-                            base_text=text_base, base_data=DATA_START, entry_point=entry):
+    sim = MipsSimulator()
+    if not sim.load_program(words, built["data_segment"], base_text=text_base, base_data=DATA_START, entry_point=entry):
         raise ValueError(sim.error_message)
     return sim
 
