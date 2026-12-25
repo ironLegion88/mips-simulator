@@ -1,0 +1,105 @@
+{
+ "stats": {
+  "instructions": 1196,
+  "cycles": 1483,
+  "cpi": 1.24,
+  "stalls": 177,
+  "flushes": 106,
+  "branches": 205,
+  "taken": 102,
+  "mispredicts": 102,
+  "mix": {
+   "alu": 771,
+   "load": 113,
+   "store": 58,
+   "branch": 205,
+   "jump": 4,
+   "muldiv": 0,
+   "fp": 0,
+   "syscall": 45,
+   "other": 0
+  },
+  "hot": [
+   {
+    "pc": 4194452,
+    "count": 54,
+    "cycles": 117,
+    "stall": 63
+   },
+   {
+    "pc": 4194492,
+    "count": 45,
+    "cycles": 106,
+    "stall": 61
+   },
+   {
+    "pc": 4194488,
+    "count": 45,
+    "cycles": 90,
+    "stall": 45
+   },
+   {
+    "pc": 4194524,
+    "count": 45,
+    "cycles": 90,
+    "stall": 45
+   },
+   {
+    "pc": 4194448,
+    "count": 54,
+    "cycles": 54,
+    "stall": 0
+   },
+   {
+    "pc": 4194316,
+    "count": 22,
+    "cycles": 46,
+    "stall": 24
+   },
+   {
+    "pc": 4194456,
+    "count": 45,
+    "cycles": 45,
+    "stall": 0
+   },
+   {
+    "pc": 4194460,
+    "count": 45,
+    "cycles": 45,
+    "stall": 0
+   },
+   {
+    "pc": 4194464,
+    "count": 45,
+    "cycles": 45,
+    "stall": 0
+   },
+   {
+    "pc": 4194468,
+    "count": 45,
+    "cycles": 45,
+    "stall": 0
+   }
+  ]
+ },
+ "l1i": {
+  "accesses": 1302,
+  "hits": 1285,
+  "misses": 17,
+  "evictions": 0,
+  "read_hits": 1285,
+  "read_misses": 17,
+  "write_hits": 0,
+  "write_misses": 0
+ },
+ "l1d": {
+  "accesses": 171,
+  "hits": 168,
+  "misses": 3,
+  "evictions": 0,
+  "read_hits": 110,
+  "read_misses": 3,
+  "write_hits": 58,
+  "write_misses": 0
+ }
+}

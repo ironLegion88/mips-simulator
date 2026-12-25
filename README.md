@@ -135,7 +135,8 @@ The assembler, disassembler and simulator are written from scratch in Python. Ev
 
 ```text
 isa/mips32/               instructions.toml, the instruction table; generated table.json and golden.json
-tools/gen_isa.py          generates the instruction tables from it
+tools/                    gen_isa.py generates the instruction tables from it; traces.py records and compares traces
+conformance/mips32/       reference traces of the test programs
 backend/
   isa/                    generated _table.py, bit-field helpers, semantics.py (one function per instruction)
   app.py                  Flask REST + Socket.IO API
@@ -173,7 +174,16 @@ npm run lint
 npm run build                       # fails on type or lint errors too
 ```
 
-Besides unit tests, the backend suite runs the complete programs in [`backend/tests/mars_programs/`](backend/tests/mars_programs/) (strings, arithmetic, sorting and searching, recursion, procedures and the stack, jump tables, linked data, bit operations and console input) and checks that each prints exactly what MARS 4.5 printed for it. To add a program, put `NN_name.asm` (and `NN_name.in` if it reads input) in that folder and capture its output with `python backend/tests/mars_programs/regenerate.py path/to/Mars4_5.jar NN_name`.
+Besides unit tests, the backend suite runs the complete programs in [`backend/tests/mars_programs/`](backend/tests/mars_programs/) (strings, arithmetic, sorting and searching, recursion, procedures and the stack, jump tables, linked data, bit operations and console input) and checks that each prints exactly what MARS 4.5 printed for it. To add a program, put `NN_name.asm` (and `NN_name.in` if it reads input) in that folder and capture its output with `python backend/tests/mars_programs/regenerate.py path/to/Mars4_5.jar NN_name`, then record its trace as below.
+
+The same programs have reference traces in [`conformance/mips32/traces/`](conformance/mips32/traces/), which say what every executed instruction did, in the format of [`docs/spec/trace-v1.md`](docs/spec/trace-v1.md). The suite compares each run with its trace and names the first instruction that differs, so no change to what the simulator does goes unnoticed. When a change is intended, rewrite the traces and commit them with it:
+
+```bash
+python tools/traces.py check                    # what the tests check, with every difference listed
+python tools/traces.py update                   # rewrite the traces that differ
+python tools/traces.py run program.asm          # the trace of any program
+python tools/traces.py diff one.jsonl two.jsonl # where two traces part
+```
 
 To add an instruction, add an entry to `isa/mips32/instructions.toml`, run `python tools/gen_isa.py`, and write its function in `backend/isa/mips32/semantics.py`; the assembler, disassembler, timing model, the browser's decoder and the Learn page's reference read it from the generated tables. `clz` and `clo` were added this way. CI fails if a generated file is out of date, and both decoders are checked against `isa/mips32/golden.json`, one word per instruction. A separate CI job assembles one line per instruction with GNU binutils for MIPS (`python tools/check_gnu_encodings.py`, which needs `binutils-mips-linux-gnu`) and checks that every word matches, apart from `clz` and `clo`, whose rt field GNU as fills with rd where MARS leaves it 0.
 
