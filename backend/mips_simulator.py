@@ -16,6 +16,7 @@ from backend.isa.mips32.semantics import (  # noqa: F401 (AddressError and to_si
     DISPATCH, AddressError, EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_BREAK, EXC_RI, EXC_OV,
     _float_to_word, _signed_bits, to_signed_32, unimplemented,
 )
+from backend.vfs import STDERR, STDIN, STDOUT, VirtualFileSystem
 from backend.timing_model import TimingModel, default_config, merge_config, ConfigError  # noqa: F401 (re-exported)
 
 class HardwareException(Exception):
@@ -50,7 +51,7 @@ MAX_RETAINED_TRACE = 200000
 HISTORY_DEPTH = 1000
 
 # Syscall code -> kind of input the pending read syscall wants
-INPUT_SYSCALLS = {5: "int", 6: "float", 7: "double", 8: "string", 12: "char"}
+INPUT_SYSCALLS = {5: "int", 6: "float", 7: "double", 8: "string", 12: "char", 14: "string"}
 # What each read syscall accepts, for the message shown when input is rejected
 INPUT_EXPECTED = {5: "an integer", 6: "a number", 7: "a number", 12: "a character"}
 
@@ -175,7 +176,6 @@ class MipsSimulator:
 
     def reset(self):
         """Resets the simulator to its initial state before loading a program."""
-        from backend.vfs import VirtualFileSystem
         from backend.mips_mmu import MipsMMU
         self.history = deque(maxlen=HISTORY_DEPTH)
         self.current_delta = None
@@ -585,6 +585,8 @@ class MipsSimulator:
             self.fpu.fcc = delta["fcc"]
         if "cp0" in delta:
             self.coproc0.registers = dict(delta["cp0"])
+        if "files" in delta:
+            self.vfs.restore(delta["files"])
 
         if delta.get("timing") is not None:
             self.timing.undo(delta["timing"])
@@ -745,6 +747,16 @@ class MipsSimulator:
         self.error_message = message
         logger.error(f"Runtime Error at PC 0x{self.pc:08x}: {message}")
 
+    def _files(self):
+        """The file system, about to change: keeps a copy in the undo delta first."""
+        if self.current_delta is not None:
+            self.current_delta.setdefault("files", self.vfs.snapshot())
+        return self.vfs
+
+    def _store_bytes(self, address, data):
+        for i, byte in enumerate(data):
+            self.write_memory(address + i, _signed_bits(byte, 8), 1)
+
     def _read_c_string(self, address, into):
         """Appends the bytes from address up to a NUL to the bytearray `into`. Raises AddressError when
         the string runs out of its segment; `into` then holds the bytes before that."""
@@ -809,41 +821,28 @@ class MipsSimulator:
                  self.state = "finished"; self.exit_code = to_signed_32(self.registers[4])
                  self.termination_reason = f"Program exited via syscall 17 with code {self.exit_code}."
                  logger.info(self.termination_reason); pc_next = self.pc # Stop PC
-            elif syscall_code == 13: # open (filename in $a0, flags in $a1, mode in $a2)
-                 string_bytes = bytearray()
-                 self._read_c_string(self.registers[4], string_bytes)
-                 filename = string_bytes.decode('latin-1')
-                 fd = self.vfs.open(filename, self.registers[5], self.registers[6])
-                 self._set_register(2, fd)
-                 logger.info(f"Syscall open: '{filename}' -> fd {fd}")
+            elif syscall_code == 13: # open (filename in $a0, flags in $a1; MARS ignores the mode in $a2)
+                 name = bytearray()
+                 self._read_c_string(self.registers[4], name)
+                 self._set_register(2, self._files().open(name.decode('latin-1'), self.registers[5]))
+            elif syscall_code == 14 and self.registers[4] == STDIN: # read from the console
+                 self.state = "input_wait"; self.input_needed = True; pc_next = self.pc # Halt PC
             elif syscall_code == 14: # read (fd in $a0, buffer in $a1, length in $a2)
-                 fd = self.registers[4]
-                 buf = self.registers[5]
-                 length = self.registers[6]
-                 data = self.vfs.read(fd, length)
-                 if isinstance(data, str):
-                     for i, char in enumerate(data):
-                         self.write_memory(buf + i, _signed_bits(ord(char), 8), 1)
-                     self._set_register(2, len(data))
-                 else:
-                     self._set_register(2, -1)
-                 logger.info(f"Syscall read: fd {fd} -> {len(data) if isinstance(data, str) else -1} bytes")
+                 data = self._files().read(self.registers[4], self.registers[6])
+                 self._set_register(2, -1 if data is None else len(data))
+                 self._store_bytes(self.registers[5], data or b"")
             elif syscall_code == 15: # write (fd in $a0, buffer in $a1, length in $a2)
-                 fd = self.registers[4]
-                 buf = self.registers[5]
-                 length = self.registers[6]
-                 # Read data from memory
-                 out_bytes = bytearray()
-                 for i in range(length):
-                     out_bytes.append(self.memory[buf + i])
-                 written = self.vfs.write(fd, out_bytes.decode('ascii', errors='replace'))
+                 fd, buf = self.registers[4], self.registers[5]
+                 data = bytearray()
+                 for i in range(self.registers[6]):
+                     self._check_address(buf + i, 1)
+                     data.append(self.memory.get(buf + i, 0))
+                 written = self._files().write(fd, bytes(data))
+                 if fd in (STDOUT, STDERR):
+                     self.persistent_output += data.decode('latin-1')
                  self._set_register(2, written)
-                 logger.info(f"Syscall write: fd {fd} -> {written} bytes")
-            elif syscall_code == 16: # close (fd in $a0)
-                 fd = self.registers[4]
-                 res = self.vfs.close(fd)
-                 self._set_register(2, res)
-                 logger.info(f"Syscall close: fd {fd}")
+            elif syscall_code == 16: # close (fd in $a0); returns nothing, as in MARS
+                 self._files().close(self.registers[4])
             else:
                  self._raise_exception(EXC_SYSCALL, f"invalid or unimplemented syscall service: {syscall_code}")
 
@@ -910,6 +909,12 @@ class MipsSimulator:
                  logger.info(f"Syscall read_string: Received '{input_data}', storing {stored!r}")
                  for i, char in enumerate(stored):
                      self.write_memory(buffer_addr + i, _signed_bits(ord(char), 8), 1)
+                 success = True
+            elif syscall_code == 14: # read from descriptor 0: the line and its newline, up to $a2 bytes
+                 data = (input_data + "\n").encode('latin-1', errors='replace')[:self.registers[6]]
+                 self.persistent_output += input_data + "\n"
+                 self._set_register(2, len(data))
+                 self._store_bytes(self.registers[5], data)
                  success = True
             else:
                  logger.error(f"Provide_input called while waiting, but syscall code {syscall_code} is not a read syscall.")

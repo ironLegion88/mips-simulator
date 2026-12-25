@@ -1,65 +1,68 @@
-class VirtualFileSystem:
-    """
-    Sandboxed Virtual File System to intercept SPIM/MARS file I/O syscalls.
-    Prevents the simulator from accessing the host OS file system.
-    """
-    def __init__(self):
-        self.files = {} # fd -> file object or mock
-        self.next_fd = 3 # 0: stdin, 1: stdout, 2: stderr
-        
-        # We can simulate in-memory files using strings or byte arrays
-        # For simplicity, we store the content as a string
-        self.file_contents = {} # path -> content
+"""In-memory files for the file syscalls (13 to 16), with MARS 4.5's descriptor rules.
 
-    def open(self, filename, flags, mode):
-        """Syscall 13: Open file"""
-        fd = self.next_fd
-        self.next_fd += 1
-        
-        if flags == 0: # Read
-            content = self.file_contents.get(filename, "")
-            self.files[fd] = {"content": content, "pos": 0, "mode": "r"}
-        elif flags == 1: # Write
-            self.files[fd] = {"content": "", "pos": 0, "mode": "w"}
-        else: # Append or other
-            content = self.file_contents.get(filename, "")
-            self.files[fd] = {"content": content, "pos": len(content), "mode": "w"}
-            
+Programs never reach the host's file system. Files live as long as the loaded program: loading or
+resetting starts with none.
+"""
+
+READ, WRITE, APPEND = 0, 1, 9       # the only flags open accepts, as in MARS
+STDIN, STDOUT, STDERR = 0, 1, 2
+MAX_DESCRIPTORS = 32
+
+
+class VirtualFileSystem:
+    """File contents by name, and a table of open descriptors.
+
+    Contents are bytes and table entries are tuples (name, flags, position), so snapshot() only has
+    to copy the two containers and step-back can restore them."""
+
+    def __init__(self):
+        self.files = {}
+        self.table = {STDIN: ("STDIN", READ, 0), STDOUT: ("STDOUT", WRITE, 0), STDERR: ("STDERR", WRITE, 0)}
+
+    def snapshot(self):
+        return dict(self.files), dict(self.table)
+
+    def restore(self, snapshot):
+        files, table = snapshot
+        self.files, self.table = dict(files), dict(table)
+
+    def open(self, name, flags):
+        """Returns the lowest free descriptor, or -1 for other flags, a name that is already open, a
+        full table, or a missing file opened for reading."""
+        if flags not in (READ, WRITE, APPEND) or any(entry[0] == name for entry in self.table.values()):
+            return -1
+        fd = next((n for n in range(MAX_DESCRIPTORS) if n not in self.table), None)
+        if fd is None:
+            return -1
+        # MARS takes the descriptor before it looks for the file, and keeps it (and the name) in use
+        # until the program closes it, even though a missing file makes open return -1.
+        self.table[fd] = (name, flags, 0)
+        if flags == READ:
+            return fd if name in self.files else -1
+        if flags == WRITE or name not in self.files:
+            self.files[name] = b""
         return fd
 
     def read(self, fd, length):
-        """Syscall 14: Read from file"""
-        if fd == 0: # stdin not handled here usually
-            return ""
-        if fd not in self.files or self.files[fd]["mode"] != "r":
-            return -1
-            
-        f = self.files[fd]
-        pos = f["pos"]
-        data = f["content"][pos:pos+length]
-        f["pos"] += len(data)
+        """Returns up to length bytes from the descriptor's position (b"" at the end of the file), or
+        None if it is not open for reading."""
+        entry = self.table.get(fd)
+        if entry is None or entry[1] != READ or entry[0] not in self.files:
+            return None
+        name, flags, position = entry
+        data = self.files[name][position:position + length]
+        self.table[fd] = (name, flags, position + len(data))
         return data
 
     def write(self, fd, data):
-        """Syscall 15: Write to file"""
-        if fd == 1 or fd == 2:
-            return len(data)
-            
-        if fd not in self.files or self.files[fd]["mode"] != "w":
+        """Appends data to the file. Returns its length, or -1 if fd is not open for writing."""
+        entry = self.table.get(fd)
+        if entry is None or not entry[1] & WRITE:
             return -1
-            
-        f = self.files[fd]
-        f["content"] += data
-        f["pos"] += len(data)
+        if fd not in (STDOUT, STDERR):
+            self.files[entry[0]] += data
         return len(data)
 
     def close(self, fd):
-        """Syscall 16: Close file"""
-        if fd in self.files:
-            # If writing, we could optionally commit it to file_contents
-            if self.files[fd]["mode"] == "w":
-                 # Find filename? We don't track it in this simple dict, but we could.
-                 pass
-            del self.files[fd]
-            return 0
-        return -1
+        if fd > STDERR:
+            self.table.pop(fd, None)

@@ -34,9 +34,9 @@ export const SYSCALLS: { code: number; name: string; args: string; result: strin
   { code: 10, name: 'exit', args: '', result: '' },
   { code: 11, name: 'print_char', args: '$a0 = character', result: '' },
   { code: 12, name: 'read_char', args: '', result: '$v0 = character read' },
-  { code: 13, name: 'open', args: '$a0 = file name, $a1 = flags', result: '$v0 = file descriptor' },
-  { code: 14, name: 'read', args: '$a0 = fd, $a1 = buffer, $a2 = length', result: '$v0 = bytes read' },
-  { code: 15, name: 'write', args: '$a0 = fd, $a1 = buffer, $a2 = length', result: '$v0 = bytes written' },
+  { code: 13, name: 'open', args: '$a0 = file name, $a1 = 0 read, 1 write, 9 append', result: '$v0 = file descriptor, or -1' },
+  { code: 14, name: 'read', args: '$a0 = fd, $a1 = buffer, $a2 = length', result: '$v0 = bytes read, 0 at the end, or -1' },
+  { code: 15, name: 'write', args: '$a0 = fd, $a1 = buffer, $a2 = length', result: '$v0 = bytes written, or -1' },
   { code: 16, name: 'close', args: '$a0 = fd', result: '' },
   { code: 17, name: 'exit2', args: '$a0 = exit code', result: '' },
 ];

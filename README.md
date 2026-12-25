@@ -69,7 +69,7 @@ It's a web app built for people learning computer architecture on their own: a P
 | Operands | Loads, stores and `la` take `offset($reg)`, `($reg)`, a label, `label+N`, `label($reg)` or a constant address. Character literals such as `'a'` and `'\n'` work wherever an integer does |
 | Directives | `.data` `.text` `.globl` `.extern` `.word` `.half` `.byte` `.space` `.ascii` `.asciiz` `.align` `.float` `.double` (a `.word` may name a label, storing its address, and any value may be repeated as `value:count`, as in `.word 0:100`), and `.eqv NAME value`, which substitutes value for NAME on later lines as in MARS |
 | Macros | `%macro name(args)` … `%end_macro`; multi-file assembly through the API |
-| Syscalls | 1–17 in the MARS/SPIM numbering: print and read for int, float, double, string and char; `sbrk`; `exit` and `exit2`. File `open`/`read`/`write`/`close` run against a sandboxed in-memory file system, but written data isn't kept yet |
+| Syscalls | 1–17 in the MARS/SPIM numbering: print and read for int, float, double, string and char; `sbrk`; `exit` and `exit2`. File `open`/`read`/`write`/`close` follow MARS's descriptor rules on in-memory files that last until the program is loaded again; descriptor 0 reads the console and 1 and 2 print to it |
 | Memory map | MARS's: 4 MiB each for text, data, stack and the kernel segments, and the memory-mapped I/O page at `0xFFFF0000`; any other access, or one to the text segment, is an address error. No device is attached to the I/O page yet, so it reads as plain memory |
 | Timing model | Trace-driven, in-order five-stage pipeline; forwarding on or off; branches resolved in ID; the four predictors above; LRU, write-allocate L1 instruction and data caches (latency is reported but not added to CPI) |
 
