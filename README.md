@@ -77,6 +77,16 @@ Most programs written for MARS 4.5 assemble and run unchanged. The pseudo-instru
 
 </details>
 
+### Differences from MARS
+
+Three things differ from MARS 4.5 on purpose. The app says so where each one comes up, and the Learn page lists them.
+
+| When | Opcodile | MARS 4.5 | Why |
+| :--- | :--- | :--- | :--- |
+| Console input cannot be read, such as `12abc` for an integer | says what is wrong and asks again | stops the program with a runtime exception | a typing slip should not cost the run |
+| `cvt.w.s` and `cvt.w.d` | round to nearest, ties to even: 2.5 gives 2, 3.5 gives 4; NaN and values that do not fit give 2147483647 | cut the fraction off: 3.5 gives 3; NaN gives 0 and values that do not fit give the nearest limit | MIPS32 processors start in round-to-nearest mode, and `cvt.w` follows the mode |
+| Count (CP0 register `$9`) | goes up by 1 for each instruction | does not exist; `mfc0` reads 0 | MIPS32 has it, and a program can use it to measure itself |
+
 ## Quick start
 
 You need Python 3.9+ and Node.js 18.18+ (tested with Python 3.13 and Node 22).

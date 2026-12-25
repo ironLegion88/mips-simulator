@@ -205,7 +205,8 @@ def test_client_maps():
 
 
 def test_reference():
-    listed = [e for e in T.INSTRUCTIONS if e["does"] and e["name"] not in ADDED]
+    described_since = {"cvt.w.s", "cvt.w.d"}                   # not on the Learn page when the lists were captured
+    listed = [e for e in T.INSTRUCTIONS if e["does"] and e["name"] not in ADDED | described_since]
     reference = [[e["name"], f"{e['name']} {e['syntax']}".strip(),
                   "pseudo" if e["kind"] == "pseudo" else T.FORMATS[e["format"]]["family"],
                   e["group"], e["does"], e["note"]] for e in listed]

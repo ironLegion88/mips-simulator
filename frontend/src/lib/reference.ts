@@ -40,3 +40,25 @@ export const SYSCALLS: { code: number; name: string; args: string; result: strin
   { code: 16, name: 'close', args: '$a0 = fd', result: '' },
   { code: 17, name: 'exit2', args: '$a0 = exit code', result: '' },
 ];
+
+/** Where the simulator behaves differently from MARS 4.5 on purpose; README.md has the same list. */
+export const MARS_DIFFERENCES: { when: string; here: string; mars: string; why: string }[] = [
+  {
+    when: 'You type something the program cannot read, such as 12abc for an integer',
+    here: 'The console says what is wrong and asks again.',
+    mars: 'The program stops with a runtime exception.',
+    why: 'A typing slip should not cost you the run. No instruction executes until the input is accepted.',
+  },
+  {
+    when: 'cvt.w.s and cvt.w.d turn a fraction into an integer',
+    here: 'They round to the nearest integer, and a half goes to the even one: 2.5 gives 2, 3.5 gives 4. NaN and values that do not fit give 2147483647.',
+    mars: 'They cut the fraction off: 3.5 gives 3. NaN gives 0, and a value that does not fit gives the nearest integer that does.',
+    why: 'MIPS32 processors start in round-to-nearest mode, and cvt.w follows the mode.',
+  },
+  {
+    when: 'A program reads Count, Coprocessor 0 register $9',
+    here: 'It goes up by 1 for each instruction executed.',
+    mars: 'There is no Count, and mfc0 reads 0.',
+    why: 'MIPS32 has the register, and it lets a program measure itself: read it before and after a loop and subtract.',
+  },
+];

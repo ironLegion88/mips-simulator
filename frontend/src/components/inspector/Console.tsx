@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { CornerDownLeft } from 'lucide-react';
 import { useStudio } from '@/lib/store';
 
@@ -56,6 +57,11 @@ export default function Console() {
           Send <CornerDownLeft size={15} />
         </button>
       </form>
+      {rejected && (
+        <p className="m-0 text-[12.5px] text-ink-2">
+          MARS would stop the program here; Opcodile lets you try again. <Link href="/learn#mars" className="text-control underline">Differences from MARS</Link>
+        </p>
+      )}
     </div>
   );
 }

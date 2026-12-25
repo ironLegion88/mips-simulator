@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { EXAMPLES, type Example } from '@/lib/examples';
-import { REFERENCE, SYSCALLS } from '@/lib/reference';
+import { MARS_DIFFERENCES, REFERENCE, SYSCALLS } from '@/lib/reference';
 import { useStudio } from '@/lib/store';
 
 const TOPICS: ('All' | Example['topic'])[] = ['All', 'Procedures & stack', 'Basics', 'Console I/O', 'Memory & cache', 'Pipeline', 'Floating point'];
@@ -44,7 +44,7 @@ export default function LearnPage() {
       <div className="max-w-[1200px] mx-auto px-5 md:px-8 py-8 grid grid-cols-1 lg:grid-cols-[200px_minmax(0,1fr)] gap-x-12 gap-y-6">
         <nav aria-label="On this page" className="hidden lg:block">
           <ol className="sticky top-6 m-0 p-0 list-none flex flex-col gap-2 text-[14px]">
-            {[['examples', 'Examples'], ['guides', 'Guides'], ['reference', 'Instruction reference'], ['syscalls', 'Syscalls'], ['faq', 'Questions']].map(([id, l]) => (
+            {[['examples', 'Examples'], ['guides', 'Guides'], ['reference', 'Instruction reference'], ['syscalls', 'Syscalls'], ['mars', 'Differences from MARS'], ['faq', 'Questions']].map(([id, l]) => (
               <li key={id}><a href={`#${id}`} className="text-ink-2 no-underline hover:text-ink hover:underline">{l}</a></li>
             ))}
           </ol>
@@ -139,6 +139,23 @@ export default function LearnPage() {
                   {SYSCALLS.map((s) => (
                     <tr key={s.code} className="border-b border-rule last:border-b-0">
                       <td className="py-2 mono">{s.code}</td><td className="py-2 mono font-semibold">{s.name}</td><td className="py-2 text-ink-2">{s.args || '—'}</td><td className="py-2 text-ink-2">{s.result || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="mars" aria-labelledby="ms-h" className="scroll-mt-6 flex flex-col gap-4">
+            <h2 id="ms-h" className="m-0 text-[24px] font-bold tracking-[-0.01em]">Differences from MARS</h2>
+            <p className="m-0 serif text-[16.5px] leading-[1.65] max-w-[70ch]">Opcodile aims to run a program the way MARS 4.5 does, down to the addresses and the error messages. In three places it does something else on purpose. If the two disagree about your program, look here first.</p>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] border-collapse border-y-2 border-ink text-[14px]">
+                <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 pr-4 font-semibold w-[19%]">When</th><th className="py-2 pr-4 font-semibold w-[27%]">Opcodile</th><th className="py-2 pr-4 font-semibold w-[24%]">MARS 4.5</th><th className="py-2 font-semibold">Why</th></tr></thead>
+                <tbody>
+                  {MARS_DIFFERENCES.map((d) => (
+                    <tr key={d.when} className="border-b border-rule last:border-b-0 align-top">
+                      <td className="py-2 pr-4 font-semibold">{d.when}</td><td className="py-2 pr-4">{d.here}</td><td className="py-2 pr-4 text-ink-2">{d.mars}</td><td className="py-2 text-ink-2">{d.why}</td>
                     </tr>
                   ))}
                 </tbody>
