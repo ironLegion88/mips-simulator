@@ -2,9 +2,10 @@
 """
 Trace-driven timing model for the functional MIPS simulator.
 
-The functional simulator executes instructions; after each one it hands this model a
-record (pc, 32-bit word, branch outcome, data-memory access). From the word the model
-derives the decoded fields, source/destination registers and instruction class, and
+The functional simulator executes instructions; after each one it hands this model the
+instruction's RetireRecord (backend/trace.py). The model reads the address, the word, whether
+control was transferred and the data-memory access; replay() feeds it a saved trace instead. From
+the word it derives the decoded fields, source/destination registers and instruction class, and
 computes when the instruction would occupy each stage of a classic 5-stage in-order
 pipeline (IF ID EX MEM WB):
 
@@ -38,6 +39,7 @@ record() returns an undo token that undo() uses to restore the model exactly
 import copy
 from collections import deque
 
+from backend import trace
 from backend.cache_simulator import CacheLevel
 from backend.isa import codec
 from backend.isa.mips32._table import DECODE, FORMATS, INSTRUCTIONS, OPERAND_TYPES
@@ -420,13 +422,13 @@ class TimingModel:
         return pred
 
     # -- main entry --------------------------------------------------------
-    def record(self, pc, word, taken=False, mem=None, want_undo=True):
-        """Feeds one executed instruction. mem = (addr, size, is_write, data) or None; data is not used.
+    def record(self, rec, want_undo=True):
+        """Feeds one executed instruction, a RetireRecord.
         Returns an undo token (or None when want_undo is False)."""
-        pc &= MASK32
-        word &= MASK32
+        pc = rec.pc
+        word = rec.insn
         info = analyze(word)
-        taken = bool(taken)
+        taken = rec.taken
         set_log = [] if want_undo else None
         undo = None
         if want_undo:
@@ -496,12 +498,11 @@ class TimingModel:
                   "prod_mn": analyze(p[6]).mnemonic}
 
         # Data cache
-        if mem is not None:
-            addr, size, is_write = mem[:3]
-            addr &= MASK32
+        if rec.mem is not None:
+            addr, size, is_write, _ = rec.mem
             kind = "write" if is_write else "read"
             self.l1d.access(addr, kind, set_log)
-            last_byte = (addr + max(int(size), 1) - 1) & MASK32
+            last_byte = (addr + size - 1) & MASK32
             if last_byte // self.l1d.block != addr // self.l1d.block:
                 self.l1d.access(last_byte, kind, set_log)
 
@@ -712,3 +713,18 @@ class TimingModel:
             "cache": {"l1d": self.l1d.view(), "l1i": self.l1i.view()},
             "config": copy.deepcopy(self.config),
         }
+
+
+def replay(lines, config=None):
+    """A TimingModel that has run a whole trace, given as its lines (docs/spec/trace-v1.md). Its view()
+    is the one the simulator shows after the same run, except that a read syscall still waiting for
+    input when the trace ends is not in the trace."""
+    model = None
+    for kind, obj in trace.read(lines):
+        if kind == "header":
+            model = TimingModel(config, peek_word=trace.image_word(obj))
+        elif kind == "checkpoint":
+            raise trace.TraceError("a shortened trace cannot be replayed")
+        elif kind == "record" and "insn" in obj:        # a fetch that failed never enters the pipeline
+            model.record(trace.from_json(obj), want_undo=False)
+    return model

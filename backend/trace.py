@@ -144,6 +144,13 @@ def from_json(obj):
         cp0=pairs("cp0"), trap=obj["trap"]["exc"] if "trap" in obj else None, env=env, halt=obj.get("halt"))
 
 
+def image_word(header):
+    """A function giving the instruction word at an address of the header's image, or 0 outside it."""
+    base, text = int(header["image"]["text_base"], 16), [int(insn, 16) for insn in header["image"]["text"]]
+    words = {base + 4 * i: insn for i, insn in enumerate(text)}
+    return lambda address: words.get(address, 0)
+
+
 # --- Checking one line ---------------------------------------------------------------------------
 
 _HEX = frozenset("0123456789abcdef")
