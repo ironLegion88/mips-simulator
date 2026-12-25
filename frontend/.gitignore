@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Monaco is copied from node_modules by scripts/copy-monaco.mjs
 /public/monaco
+
+# compiled by scripts/tsconfig.isa.json for the golden-word check
+/.isa-check
