@@ -173,6 +173,12 @@ def test_key_fields_must_be_fixed():
     assert "key field 'funct3'" in broken(change)
 
 
+def test_an_entry_can_check_more_fields_on_decode():
+    def change(raw):
+        raw["instruction"][0]["also_key"] = ["offset"]
+    assert "key field 'offset'" in broken(change)
+
+
 def test_two_instructions_with_one_encoding():
     def change(raw):
         twin = copy.deepcopy(raw["instruction"][0])
