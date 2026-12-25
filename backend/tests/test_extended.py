@@ -587,6 +587,25 @@ def test_sbrk_returns_word_aligned_addresses():
     assert sim.program_break == 0x10040000 + 16 + 4 + 4
 
 
+@pytest.mark.parametrize("amount, why", [
+    (-8, "is negative heap amount"), (0x3bfffd, "exceeds available heap storage"),
+    (0x3c0000, "exceeds available heap storage"),
+    (0x7fffffff, "exceeds available heap storage")])    # MARS's 32-bit sum wraps here and lets it through
+def test_sbrk_rejects_negative_and_oversized_requests(amount, why):
+    sim = build(f"li $a0, {amount}\nli $v0, 9\nsyscall")
+    state = sim.run()
+    assert state["error"] == f"Runtime exception at 0x{state['pc']:08x}: request ({amount}) {why} (syscall 9)"
+    assert cause_code(state) == 8
+    assert state["registers"][2] == 9 and sim.program_break == 0x10040000
+
+
+def test_sbrk_can_hand_out_the_heap_up_to_its_last_word():
+    sim = build("li $a0, 0x3bfffc\nli $v0, 9\nsyscall\nsw $a0, 0x3bfff8($v0)")
+    state = sim.run()
+    assert state["state"] == "finished" and state["registers"][2] == 0x10040000
+    assert sim.program_break == 0x103ffffc
+
+
 def test_registers_start_with_the_values_mars_gives_them():
     # Probed with MARS 4.5: every other register, HI, LO and Cause start at 0
     sim = build("nop")
