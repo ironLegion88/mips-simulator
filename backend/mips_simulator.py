@@ -8,15 +8,14 @@ import time # For run loop timing/throttling
 from collections import defaultdict, deque # defaultdict for efficient sparse memory representation
 from backend.mips_coproc0 import MipsCoproc0
 from backend.mips_fpu import MipsFPU
-from backend.mips_consts import COP1_REV, ERET_WORD, float_to_bits32, double_to_bits64
+from backend.mips_consts import float_to_bits32, double_to_bits64
+from backend.isa import codec
+from backend.isa.mips32._table import DECODE
+from backend.isa.mips32.semantics import (  # noqa: F401 (AddressError and to_signed_32 are re-exported)
+    DISPATCH, AddressError, EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_BREAK, EXC_RI, EXC_OV,
+    _float_to_word, _signed_bits, to_signed_32, unimplemented,
+)
 from backend.timing_model import TimingModel, default_config, merge_config, ConfigError  # noqa: F401 (re-exported)
-
-class AddressError(Exception):
-    """A load or store the memory system rejects (MIPS address error: exception 4 on load, 5 on store)."""
-    def __init__(self, address, is_read, message):
-        self.address = address & 0xFFFFFFFF
-        self.is_read = is_read
-        super().__init__(message)
 
 class HardwareException(Exception):
     """Raised internally once an exception has been recorded in CP0; execute() stops at it."""
@@ -34,7 +33,6 @@ TEXT_LIMIT = 0x10000000
 KTEXT_START, KTEXT_LIMIT = 0x80000000, 0x90000000
 EXCEPTION_VECTOR = 0x80000180
 # Cause.ExcCode values (the numbers MARS uses)
-EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_BREAK, EXC_RI, EXC_OV = 4, 5, 8, 9, 10, 12
 MAX_STEPS = 1000000 # Safety limit for run loop to prevent accidental infinite loops
 MASK32 = 0xFFFFFFFF
 # Executed-instruction records retained (since load) so a config change can be replayed.
@@ -54,12 +52,6 @@ class RejectedInput(ValueError):
 def _word_align(address):
     """Rounds an address up to the next multiple of 4."""
     return (address + 3) & ~3
-
-
-def _signed_bits(value, bits):
-    """Low `bits` of value interpreted as a signed integer (for packing into memory)."""
-    value &= (1 << bits) - 1
-    return value - (1 << bits) if value >> (bits - 1) else value
 
 
 def bits_to_float32(bits):
@@ -128,14 +120,8 @@ def format_double(bits64):
     return _format_special(value) or _java_text(value, repr(value), lambda t: float(t) == value)
 
 
-def _float_to_word(value):
-    """cvt.w.*: round to nearest (ties to even); NaN/inf/out of range -> 0x7FFFFFFF."""
-    if math.isnan(value) or math.isinf(value):
-        return 0x7FFFFFFF
-    result = int(round(value))
-    if not (-(1 << 31) <= result < (1 << 31)):
-        return 0x7FFFFFFF
-    return result & MASK32
+# Semantic function of each instruction word seen so far
+_SEMANTIC_CACHE = {}
 
 
 class MipsSimulator:
@@ -608,15 +594,9 @@ class MipsSimulator:
         }
 
     def execute(self, decoded):
+        """Runs one decoded instruction through its semantic function (backend/isa/mips32/semantics.py),
+        then moves the PC on: to the target the function returns, or to PC + 4."""
         opcode = decoded['opcode']
-        rs = decoded['rs']
-        rt = decoded['rt']
-        rd = decoded['rd']
-        shamt = decoded['shamt']
-        funct = decoded['funct']
-        imm = decoded['imm']
-        imm_signed = decoded['imm_signed']
-        addr = decoded['addr']
         instruction = decoded['instruction']
 
         pc_next = self.pc + 4
@@ -629,194 +609,16 @@ class MipsSimulator:
         prev_pc = self.pc
         logger.debug(f"Step {self.steps_executed}: PC=0x{self.pc:08x}, Instr=0x{instruction:08x}, Opcode=0x{opcode:02x}")
 
-        reg_rs_val = self.registers[rs]
-        reg_rt_val = self.registers[rt]
-        # No branch delay slots are simulated, so linking instructions return to PC+4 (as in MARS)
-        link_addr = (self.pc + 4) & MASK32
-
         try:
-            # --- R-Type Instructions (opcode == 0) ---
-            if opcode == 0:
-                if funct == 0x20: # add
-                    result = reg_rs_val + reg_rt_val
-                    if (reg_rs_val ^ result) & (reg_rt_val ^ result) & 0x80000000: self._raise_exception(EXC_OV, "arithmetic overflow")
-                    else: self._set_register(rd, to_signed_32(result))
-                elif funct == 0x21: self._set_register(rd, (reg_rs_val + reg_rt_val))
-                elif funct == 0x22: # sub
-                    result = reg_rs_val - reg_rt_val
-                    if (reg_rs_val ^ reg_rt_val) & (reg_rs_val ^ result) & 0x80000000: self._raise_exception(EXC_OV, "arithmetic overflow")
-                    else: self._set_register(rd, to_signed_32(result))
-                elif funct == 0x23: self._set_register(rd, (reg_rs_val - reg_rt_val))
-                elif funct == 0x24: self._set_register(rd, reg_rs_val & reg_rt_val)
-                elif funct == 0x25: self._set_register(rd, reg_rs_val | reg_rt_val)
-                elif funct == 0x26: self._set_register(rd, reg_rs_val ^ reg_rt_val)
-                elif funct == 0x27: self._set_register(rd, ~(reg_rs_val | reg_rt_val))
-                elif funct == 0x2a: self._set_register(rd, 1 if to_signed_32(reg_rs_val) < to_signed_32(reg_rt_val) else 0)
-                elif funct == 0x2b: self._set_register(rd, 1 if (reg_rs_val & 0xFFFFFFFF) < (reg_rt_val & 0xFFFFFFFF) else 0)
-                elif funct == 0x00:
-                     if instruction != 0: self._set_register(rd, reg_rt_val << shamt)
-                elif funct == 0x02: self._set_register(rd, (reg_rt_val & 0xFFFFFFFF) >> shamt)
-                elif funct == 0x03: self._set_register(rd, to_signed_32(reg_rt_val) >> shamt)
-                elif funct == 0x04: self._set_register(rd, reg_rt_val << (reg_rs_val & 0x1F))
-                elif funct == 0x06: self._set_register(rd, (reg_rt_val & 0xFFFFFFFF) >> (reg_rs_val & 0x1F))
-                elif funct == 0x07: self._set_register(rd, to_signed_32(reg_rt_val) >> (reg_rs_val & 0x1F))
-                elif funct == 0x08: # jr
-                     target_addr = reg_rs_val
-                     if target_addr % 4 != 0:
-                          self._raise_exception(EXC_ADEL, f"jump target not aligned on word boundary 0x{target_addr & MASK32:08x}", bad_vaddr=target_addr)
-                     else: pc_next = target_addr; branch_taken = True
-                elif funct == 0x09: # jalr
-                     target_addr = reg_rs_val
-                     if target_addr % 4 != 0:
-                          self._raise_exception(EXC_ADEL, f"jump target not aligned on word boundary 0x{target_addr & MASK32:08x}", bad_vaddr=target_addr)
-                     else:
-                          dest_reg = rd if rd != 0 else 31
-                          self._set_register(dest_reg, link_addr)
-                          pc_next = target_addr; branch_taken = True
-                elif funct == 0x10: self._set_register(rd, self.hi)
-                elif funct == 0x11: self._set_hi(reg_rs_val)
-                elif funct == 0x12: self._set_register(rd, self.lo)
-                elif funct == 0x13: self._set_lo(reg_rs_val)
-                elif funct == 0x18: # mult
-                     result = to_signed_32(reg_rs_val) * to_signed_32(reg_rt_val)
-                     self._set_lo(result & 0xFFFFFFFF); self._set_hi((result >> 32) & 0xFFFFFFFF)
-                elif funct == 0x19: # multu
-                     result = (reg_rs_val & 0xFFFFFFFF) * (reg_rt_val & 0xFFFFFFFF)
-                     self._set_lo(result & 0xFFFFFFFF); self._set_hi((result >> 32) & 0xFFFFFFFF)
-                elif funct == 0x1a: # div
-                     rs_signed = to_signed_32(reg_rs_val); rt_signed = to_signed_32(reg_rt_val)
-                     if rt_signed == 0: pass # no exception, as in MIPS and MARS: HI and LO keep their values
-                     else:
-                          # Truncate toward zero; remainder takes the sign of the dividend (MIPS semantics)
-                          quotient = abs(rs_signed) // abs(rt_signed)
-                          if (rs_signed < 0) != (rt_signed < 0): quotient = -quotient
-                          remainder = rs_signed - quotient * rt_signed
-                          self._set_lo(quotient & 0xFFFFFFFF); self._set_hi(remainder & 0xFFFFFFFF)
-                elif funct == 0x1b: # divu
-                     rs_unsigned = reg_rs_val & 0xFFFFFFFF; rt_unsigned = reg_rt_val & 0xFFFFFFFF
-                     if rt_unsigned == 0: pass # no exception; HI and LO keep their values
-                     else:
-                          self._set_lo((rs_unsigned // rt_unsigned) & 0xFFFFFFFF)
-                          self._set_hi((rs_unsigned % rt_unsigned) & 0xFFFFFFFF)
-                elif funct == 0x0c: pc_next = self._execute_syscall()
-                elif funct == 0x0d: # break
-                     code = (instruction >> 6) & 0xFFFFF
-                     self._raise_exception(EXC_BREAK, f"break instruction executed; code = {code}." if code else "break instruction executed; no code given.")
-                else: self._unimplemented_instruction(instruction, "R-Type", funct=funct)
-
-            # --- SPECIAL2: mul rd, rs, rt. rd and LO get the low 32 bits of the signed product, HI the
-            # high 32 bits, as in MARS and SPIM (MIPS32 leaves HI and LO unpredictable) ---
-            elif opcode == 0x1C:
-                if funct == 0x02:
-                    product = to_signed_32(reg_rs_val) * to_signed_32(reg_rt_val)
-                    self._set_register(rd, product & MASK32)
-                    self._set_hi((product >> 32) & MASK32)
-                    self._set_lo(product & MASK32)
-                else: self._unimplemented_instruction(instruction, "SPECIAL2", funct=funct)
-
-            # --- J-Type ---
-            elif opcode in [0x2, 0x3]:
-                target_addr = (addr << 2) | (self.pc & 0xF0000000)
-                if opcode == 0x3: self._set_register(31, link_addr)
-                pc_next = target_addr; branch_taken = True
-
-            # --- Branch Instructions ---
-            elif opcode == 0x4:
-                 if reg_rs_val == reg_rt_val: pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-            elif opcode == 0x5:
-                 if reg_rs_val != reg_rt_val: pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-            elif opcode == 0x6:
-                 if to_signed_32(reg_rs_val) <= 0: pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-            elif opcode == 0x7:
-                 if to_signed_32(reg_rs_val) > 0: pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-            elif opcode == 0x1:
-                 if rt == 0x0:
-                     if to_signed_32(reg_rs_val) < 0: pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-                 elif rt == 0x1:
-                     if to_signed_32(reg_rs_val) >= 0: pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-                 elif rt == 0x10:
-                     if to_signed_32(reg_rs_val) < 0:
-                         self._set_register(31, link_addr); pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-                 elif rt == 0x11:
-                     if to_signed_32(reg_rs_val) >= 0:
-                         self._set_register(31, link_addr); pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-                 else: self._unimplemented_instruction(instruction, "REGIMM", rt=rt)
-
-            # --- Other I-Type Instructions ---
-            elif opcode == 0x8:
-                 result = reg_rs_val + imm_signed
-                 if (reg_rs_val ^ result) & (imm_signed ^ result) & 0x80000000: self._raise_exception(EXC_OV, "arithmetic overflow")
-                 else: self._set_register(rt, to_signed_32(result))
-            elif opcode == 0x9: self._set_register(rt, reg_rs_val + imm_signed)
-            elif opcode == 0xa: self._set_register(rt, 1 if to_signed_32(reg_rs_val) < imm_signed else 0)
-            elif opcode == 0xb: self._set_register(rt, 1 if (reg_rs_val & 0xFFFFFFFF) < (imm_signed & 0xFFFFFFFF) else 0)
-            elif opcode == 0xc: self._set_register(rt, reg_rs_val & imm)
-            elif opcode == 0xd: self._set_register(rt, reg_rs_val | imm)
-            elif opcode == 0xe: self._set_register(rt, reg_rs_val ^ imm)
-            elif opcode == 0xf: self._set_register(rt, imm << 16)
-            elif opcode in (0x20, 0x21, 0x23, 0x24, 0x25): # lb, lh, lw, lbu, lhu
-                 size = {0x20: 1, 0x21: 2, 0x23: 4, 0x24: 1, 0x25: 2}[opcode]
-                 mem_addr = (reg_rs_val + imm_signed) & MASK32
-                 if opcode in (0x24, 0x25): value = self.read_memory_unsigned(mem_addr, size)
-                 else: value = self.read_memory(mem_addr, size)
-                 self._last_mem = (mem_addr, size, False)
-                 if self.state != 'error': self._set_register(rt, value)
-            elif opcode in (0x28, 0x29, 0x2b): # sb, sh, sw (store the low bits of rt)
-                 size = {0x28: 1, 0x29: 2, 0x2b: 4}[opcode]
-                 mem_addr = (reg_rs_val + imm_signed) & MASK32
-                 self.write_memory(mem_addr, _signed_bits(reg_rt_val, size * 8), size)
-                 self._last_mem = (mem_addr, size, True)
-
-            # --- FPU loads/stores ---
-            elif opcode in (0x31, 0x35, 0x39, 0x3D):
-                 mem_addr = (reg_rs_val + imm_signed) & MASK32
-                 is_double = opcode in (0x35, 0x3D)
-                 is_store = opcode in (0x39, 0x3D)
-                 if is_double and rt % 2 != 0:
-                     self._runtime_error(f"Double-precision access needs an even FP register, got $f{rt}")
-                 elif is_double and mem_addr % 8 != 0:
-                     raise AddressError(mem_addr, not is_store, f"{'store ' if is_store else ''}address not aligned on doubleword boundary 0x{mem_addr:08x}")
-                 elif opcode == 0x31: # lwc1
-                     value = self.read_memory_unsigned(mem_addr, 4)
-                     self._last_mem = (mem_addr, 4, False)
-                     if self.state != 'error': self._set_fpr(rt, value)
-                 elif opcode == 0x35: # ldc1
-                     low = self.read_memory_unsigned(mem_addr, 4)
-                     high = self.read_memory_unsigned(mem_addr + 4, 4)
-                     self._last_mem = (mem_addr, 8, False)
-                     if self.state != 'error': self._set_fpr(rt, low); self._set_fpr(rt + 1, high)
-                 elif opcode == 0x39: # swc1
-                     self.write_memory(mem_addr, to_signed_32(self.fpu.registers[rt]), 4)
-                     self._last_mem = (mem_addr, 4, True)
-                 else: # sdc1
-                     self.write_memory(mem_addr, to_signed_32(self.fpu.registers[rt]), 4)
-                     self.write_memory(mem_addr + 4, to_signed_32(self.fpu.registers[rt + 1]), 4)
-                     self._last_mem = (mem_addr, 8, True)
-
-            # --- Coprocessor 1 (FPU) ---
-            elif opcode == 0x11:
-                 if rs == 0x00: # mfc1 rt, fs
-                     self._set_register(rt, self.fpu.registers[rd])
-                 elif rs == 0x04: # mtc1 rt, fs
-                     self._set_fpr(rd, reg_rt_val)
-                 elif rs == 0x08: # bc1f / bc1t
-                     if self.fpu.fcc == bool(rt & 1):
-                         pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-                 elif rs in (0x10, 0x11, 0x14):
-                     self._execute_cop1_fmt(rs, rt, rd, shamt, funct, instruction)
-                 else: self._unimplemented_instruction(instruction, "COP1", rs=rs)
-
-            # --- Coprocessor 0 ---
-            elif opcode == 0x10:
-                 if instruction == ERET_WORD:
-                     pc_next = self.coproc0.eret(); branch_taken = True
-                 elif rs == 0x00: # mfc0 rt, rd
-                     self._set_register(rt, self.coproc0.read_reg(rd))
-                 elif rs == 0x04: # mtc0 rt, rd
-                     self.coproc0.write_reg(rd, reg_rt_val)
-                 else: self._unimplemented_instruction(instruction, "COP0", rs=rs)
-            else:
-                 self._unimplemented_instruction(instruction, "I/J-Type", opcode=opcode)
+            semantic = _SEMANTIC_CACHE.get(instruction)
+            if semantic is None:
+                index = codec.lookup(DECODE, instruction)
+                semantic = DISPATCH[index] if index is not None else unimplemented
+                _SEMANTIC_CACHE[instruction] = semantic
+            target = semantic(self, decoded)
+            if target is not None:
+                pc_next = target
+                branch_taken = True
 
             self._last_taken = branch_taken
             self.registers[0] = 0
@@ -857,71 +659,6 @@ class MipsSimulator:
         bits = double_to_bits64(value)
         self._set_fpr(reg, bits & MASK32)
         self._set_fpr(reg + 1, bits >> 32)
-
-    def _execute_cop1_fmt(self, fmt, ft, fs, fd, funct, instruction):
-        """COP1 arithmetic / move / convert / compare with fmt S (0x10), D (0x11) or W (0x14)."""
-        name = COP1_REV.get((fmt, funct))
-        if name is None:
-            self._unimplemented_instruction(instruction, "COP1", fmt=fmt, funct=funct)
-            return
-        is_d = fmt == 0x11
-        if is_d:
-            odd = [r for r in ((fd, fs, ft) if funct <= 0x03 or funct >= 0x30 else (fd, fs)) if r % 2]
-            if funct in (0x20, 0x24):  # cvt.s.d / cvt.w.d: only the source is a double
-                odd = [fs] if fs % 2 else []
-            if odd:
-                self._runtime_error(f"'{name}' needs even-numbered FP registers (got $f{odd[0]})")
-                return
-        if funct == 0x21 and fd % 2:  # cvt.d.*: destination is a double
-            self._runtime_error(f"'{name}' needs an even-numbered destination register (got $f{fd})")
-            return
-
-        def read(reg):
-            return self._fpr_double(reg) if is_d else self._fpr_single(reg)
-
-        def write(reg, value):
-            if is_d: self._set_fpr_double(reg, value)
-            else: self._set_fpr(reg, float_to_bits32(value))
-
-        regs = self.fpu.registers
-        if funct <= 0x03: # add, sub, mul, div
-            a, b = read(fs), read(ft)
-            if funct == 0x00: result = a + b
-            elif funct == 0x01: result = a - b
-            elif funct == 0x02: result = a * b
-            else: result = self.fpu._do_div(a, b)
-            write(fd, result)
-        elif funct in (0x05, 0x06, 0x07): # abs, mov, neg: operate on the bit pattern
-            hi_reg = fs + 1 if is_d else fs
-            sign_src = regs[hi_reg]
-            if funct == 0x05: sign_val = sign_src & 0x7FFFFFFF
-            elif funct == 0x07: sign_val = sign_src ^ 0x80000000
-            else: sign_val = sign_src
-            if is_d:
-                low = regs[fs]
-                self._set_fpr(fd, low)
-                self._set_fpr(fd + 1, sign_val)
-            else:
-                self._set_fpr(fd, sign_val)
-        elif funct == 0x20: # cvt.s.d / cvt.s.w
-            value = self._fpr_double(fs) if is_d else float(to_signed_32(regs[fs]))
-            self._set_fpr(fd, float_to_bits32(value))
-        elif funct == 0x21: # cvt.d.s / cvt.d.w
-            value = self._fpr_single(fs) if fmt == 0x10 else float(to_signed_32(regs[fs]))
-            self._set_fpr_double(fd, value)
-        elif funct == 0x24: # cvt.w.s / cvt.w.d
-            self._set_fpr(fd, _float_to_word(read(fs)))
-        elif funct >= 0x30: # c.cond.fmt
-            a, b = read(fs), read(ft)
-            cond = funct & 0xF
-            unordered = math.isnan(a) or math.isnan(b)
-            if unordered:
-                result = bool(cond & 0x1)
-            else:
-                result = bool((cond & 0x2 and a == b) or (cond & 0x4 and a < b))
-            self.fpu.fcc = result
-        else:
-            self._unimplemented_instruction(instruction, "COP1", fmt=fmt, funct=funct)
 
     # --- Register helpers ---
 
@@ -1354,15 +1091,3 @@ class MipsSimulator:
         return state_data
 
 # --- End MipsSimulator Class ---
-
-# Helper function to convert unsigned 32-bit int to signed int
-def to_signed_32(unsigned_val):
-    """Converts a 32-bit unsigned value (0 to 0xFFFFFFFF) to its signed equivalent."""
-    # Ensure value is treated as 32-bit unsigned first
-    unsigned_val &= 0xFFFFFFFF
-    if unsigned_val >= (1 << 31): # Check if sign bit (bit 31) is set
-        # Calculate two's complement negative value
-        return unsigned_val - (1 << 32)
-    else:
-        # Value is positive
-        return unsigned_val
