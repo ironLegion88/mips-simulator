@@ -1,0 +1,2170 @@
+# The MIPS32 instruction table: the one place that says how each instruction is encoded, which
+# operands it takes, which registers it reads and writes, and how it is described to learners.
+#
+# Nothing reads this file at run time. `python tools/gen_isa.py` turns it into
+#     backend/isa/mips32/_table.py                (Python)
+#     frontend/src/isa/mips32/table.generated.ts  (TypeScript)
+#     isa/mips32/table.json                       (JSON, for other tools)
+# and CI runs `python tools/gen_isa.py --check` to make sure those files match this one.
+#
+# Schema
+# ------
+# [isa]            id, name, word_bits, byte_order, and the vocabularies used below:
+#                  register_files  names usable as "file.register" in reads and writes
+#                  classes         instruction classes, as the timing model counts them in its mix
+#                  paths           how the single-cycle datapath figure routes the instruction
+#                  field_labels    longer names for fields on the Convert page
+#                  opcode_names    names of opcode groups that are not one instruction
+#
+# [formats.NAME]   fields   name = "hi:lo" bit range; a field split across the word is a list of
+#                           "hi:lo>vhi:vlo" pieces, each saying which value bits it holds
+#                  key      the fields that identify an instruction when decoding. Other fixed
+#                           fields are encoded but not checked on decode, so a word with a stray
+#                           bit in a must-be-zero field still decodes, as on real MIPS cores.
+#                  family   the textbook letter shown to learners (R, I, J, FR, FI); defaults to NAME
+#                  sources  the format's register-source fields, first to second; the timing model
+#                           feeds the first to ALU input A and the second to input B
+#
+# [operand_types]  kind = register (file, even), immediate (bits, signed = true | false | "either"),
+#                  pcrel (bits, base, scale), pseudodirect (bits, scale) or condition (accepts).
+#                  The assembler parses and the disassemblers print each kind.
+#
+# [[instruction]]  A real instruction:
+#   name           the mnemonic
+#   format         a [formats] entry
+#   fixed          values of the fields that do not come from operands, or { word = 0x... } for an
+#                  instruction that has exactly one encoding
+#   syntax         the operands in assembly order, e.g. "rt, offset(rs)"; also the reference text
+#   operands       name = type, or name = { type = ..., field = ... } when the operand's name differs
+#                  from the field it is encoded in (label, offset)
+#   defaults       leading operands that may be left out, and their values (jalr's rd = 31)
+#   leading        an optional extra first operand of a condition type, checked and then dropped
+#   reads, writes  register operands, or "file.register" for registers the instruction uses without
+#                  naming them ("gpr.31", "hilo.hi", "fcc.0"). These are the hazard sets the timing
+#                  model uses, in the order it reads them; they are not a complete list of effects
+#                  (syscall's is approximate, and CP0 registers are not tracked).
+#   class, path    entries of [isa] classes and paths
+#   traps          exceptions the instruction can raise
+#   memory         size in bytes, and whether a load sign-extends
+#   origin         the architecture revision that introduced it
+#   group, does, note
+#                  the Learn page's reference: instructions with `does` are listed, in file order
+#   rtl            register-transfer text for the datapath figure; {name} stands for an operand
+#
+#                  A pseudo-instruction (kind = "pseudo") has a syntax, the name of the expander
+#                  the assembler uses, an optional size_estimate (words reserved in the first pass)
+#                  and reference text. One that is also a single fixed word (nop) gives format,
+#                  fixed, class and path, so tools that decode words show its name.
+
+[isa]
+id = "mips32"
+name = "MIPS32"
+word_bits = 32
+byte_order = "little"
+register_files = ["gpr", "fpr", "hilo", "fcc", "cp0"]
+classes = ["alu", "load", "store", "branch", "jump", "muldiv", "fp", "syscall", "other"]
+paths = ["rtype", "shift", "itype", "lui", "load", "store", "branch", "jump", "jal", "jr", "jalr", "syscall",
+         "muldiv", "mfhilo", "mthilo", "fp", "fpload", "fpstore", "cop0", "nop"]
+field_labels = { op = "opcode", imm = "immediate" }
+opcode_names = { "0x00" = "SPECIAL", "0x01" = "REGIMM", "0x10" = "COP0", "0x11" = "COP1", "0x1c" = "SPECIAL2" }
+
+[formats.R]
+fields = { op = "31:26", rs = "25:21", rt = "20:16", rd = "15:11", shamt = "10:6", funct = "5:0" }
+key = ["op", "funct"]
+sources = ["rs", "rt"]
+
+[formats.I]
+fields = { op = "31:26", rs = "25:21", rt = "20:16", imm = "15:0" }
+key = ["op"]
+sources = ["rs", "rt"]
+
+[formats.J]
+fields = { op = "31:26", target = "25:0" }
+key = ["op"]
+
+# Opcode 0x01: the rt field picks the branch.
+[formats.REGIMM]
+fields = { op = "31:26", rs = "25:21", rt = "20:16", imm = "15:0" }
+key = ["op", "rt"]
+family = "I"
+sources = ["rs", "rt"]
+
+# Coprocessor 1 arithmetic, compares and conversions: fmt holds the (source) format.
+[formats.FR]
+fields = { op = "31:26", fmt = "25:21", ft = "20:16", fs = "15:11", fd = "10:6", funct = "5:0" }
+key = ["op", "fmt", "funct"]
+sources = ["fs", "ft"]
+
+# Coprocessor 1 loads and stores.
+[formats.FMEM]
+fields = { op = "31:26", rs = "25:21", ft = "20:16", imm = "15:0" }
+key = ["op"]
+family = "FI"
+sources = ["rs", "ft"]
+
+# Moves between general and FP registers.
+[formats.FMOVE]
+fields = { op = "31:26", fmt = "25:21", rt = "20:16", fs = "15:11", zero = "10:0" }
+key = ["op", "fmt"]
+family = "FR"
+sources = ["rt", "fs"]
+
+# Branches on an FP condition code: tf picks true or false.
+[formats.FBRANCH]
+fields = { op = "31:26", fmt = "25:21", cc = "20:18", nd = "17", tf = "16", imm = "15:0" }
+key = ["op", "fmt", "tf"]
+family = "FI"
+
+# Coprocessor 0: the rs field picks the operation.
+[formats.COP0]
+fields = { op = "31:26", rs = "25:21", rt = "20:16", rd = "15:11", shamt = "10:6", funct = "5:0" }
+key = ["op", "rs"]
+family = "R"
+sources = ["rs", "rt"]
+
+[operand_types]
+gpr = { kind = "register", file = "gpr" }
+fpr = { kind = "register", file = "fpr" }
+# A double: an even FP register and the one after it.
+fprd = { kind = "register", file = "fpr", even = true }
+# A CP0 register, written as a general register name or a number 0-31.
+cp0 = { kind = "register", file = "cp0" }
+simm16 = { kind = "immediate", bits = 16, signed = true }
+uimm16 = { kind = "immediate", bits = 16, signed = false }
+# sltiu: a signed value, or a raw 16-bit pattern 0x8000-0xffff.
+imm16 = { kind = "immediate", bits = 16, signed = "either" }
+shamt5 = { kind = "immediate", bits = 5, signed = false }
+pcrel16 = { kind = "pcrel", bits = 16, base = "pc+4", scale = 4 }
+# The low 28 bits of the target; the top 4 come from the PC.
+abs26 = { kind = "pseudodirect", bits = 26, scale = 4 }
+# Only condition code 0 is modelled.
+fcc0 = { kind = "condition", accepts = ["0", "$fcc0"] }
+
+# ==================================================================================================
+# Real instructions, in the order the Learn page lists them
+# ==================================================================================================
+
+# --- Arithmetic -----------------------------------------------------------------------------------
+
+[[instruction]]
+name = "add"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x20 }
+syntax = "rd, rs, rt"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+traps = ["overflow"]
+origin = "MIPS I"
+group = "Arithmetic"
+rtl = "{rd} ← {rs} + {rt}"
+does = "rd ← rs + rt"
+note = "Traps on signed overflow; addu does not. rt can be a constant: the assembler uses addi, or builds the constant in $at."
+
+[[instruction]]
+name = "addu"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x21 }
+syntax = "rd, rs, rt"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS I"
+group = "Arithmetic"
+rtl = "{rd} ← {rs} + {rt}"
+does = "rd ← rs + rt, no overflow trap"
+
+[[instruction]]
+name = "addi"
+format = "I"
+fixed = { op = 0x08 }
+syntax = "rt, rs, imm"
+operands = { rt = "gpr", rs = "gpr", imm = "simm16" }
+reads = ["rs"]
+writes = ["rt"]
+class = "alu"
+path = "itype"
+traps = ["overflow"]
+origin = "MIPS I"
+group = "Arithmetic"
+rtl = "{rt} ← {rs} + {imm}"
+does = "rt ← rs + sign-extended imm"
+note = "Traps on signed overflow; addiu does not."
+
+[[instruction]]
+name = "addiu"
+format = "I"
+fixed = { op = 0x09 }
+syntax = "rt, rs, imm"
+operands = { rt = "gpr", rs = "gpr", imm = "simm16" }
+reads = ["rs"]
+writes = ["rt"]
+class = "alu"
+path = "itype"
+origin = "MIPS I"
+group = "Arithmetic"
+rtl = "{rt} ← {rs} + {imm}"
+does = "rt ← rs + sign-extended imm, no overflow trap"
+note = "li uses this for small constants."
+
+[[instruction]]
+name = "sub"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x22 }
+syntax = "rd, rs, rt"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+traps = ["overflow"]
+origin = "MIPS I"
+group = "Arithmetic"
+rtl = "{rd} ← {rs} − {rt}"
+does = "rd ← rs − rt"
+note = "Traps on signed overflow."
+
+[[instruction]]
+name = "subu"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x23 }
+syntax = "rd, rs, rt"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS I"
+group = "Arithmetic"
+rtl = "{rd} ← {rs} − {rt}"
+does = "rd ← rs − rt, no overflow trap"
+
+# --- Logic & shifts -------------------------------------------------------------------------------
+
+[[instruction]]
+name = "and"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x24 }
+syntax = "rd, rs, rt"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rd} ← {rs} & {rt}"
+does = "rd ← rs AND rt"
+
+[[instruction]]
+name = "andi"
+format = "I"
+fixed = { op = 0x0c }
+syntax = "rt, rs, imm"
+operands = { rt = "gpr", rs = "gpr", imm = "uimm16" }
+reads = ["rs"]
+writes = ["rt"]
+class = "alu"
+path = "itype"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rt} ← {rs} & {imm}"
+does = "rt ← rs AND zero-extended imm"
+
+[[instruction]]
+name = "or"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x25 }
+syntax = "rd, rs, rt"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rd} ← {rs} | {rt}"
+does = "rd ← rs OR rt"
+
+[[instruction]]
+name = "ori"
+format = "I"
+fixed = { op = 0x0d }
+syntax = "rt, rs, imm"
+operands = { rt = "gpr", rs = "gpr", imm = "uimm16" }
+reads = ["rs"]
+writes = ["rt"]
+class = "alu"
+path = "itype"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rt} ← {rs} | {imm}"
+does = "rt ← rs OR zero-extended imm"
+note = "la pairs it with lui to build a 32-bit address."
+
+[[instruction]]
+name = "xor"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x26 }
+syntax = "rd, rs, rt"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rd} ← {rs} ^ {rt}"
+does = "rd ← rs XOR rt"
+
+[[instruction]]
+name = "xori"
+format = "I"
+fixed = { op = 0x0e }
+syntax = "rt, rs, imm"
+operands = { rt = "gpr", rs = "gpr", imm = "uimm16" }
+reads = ["rs"]
+writes = ["rt"]
+class = "alu"
+path = "itype"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rt} ← {rs} ^ {imm}"
+does = "rt ← rs XOR zero-extended imm"
+
+[[instruction]]
+name = "nor"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x27 }
+syntax = "rd, rs, rt"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rd} ← ¬({rs} | {rt})"
+does = "rd ← NOT (rs OR rt)"
+note = "nor rd, rs, $zero is bitwise NOT."
+
+[[instruction]]
+name = "sll"
+format = "R"
+fixed = { op = 0x00, rs = 0x00, funct = 0x00 }
+syntax = "rd, rt, shamt"
+operands = { rd = "gpr", rt = "gpr", shamt = "shamt5" }
+reads = ["rt"]
+writes = ["rd"]
+class = "alu"
+path = "shift"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rd} ← {rt} << {shamt}"
+does = "rd ← rt shifted left by shamt"
+note = "sll $zero, $zero, 0 is the word 0x00000000, nop."
+
+[[instruction]]
+name = "srl"
+format = "R"
+fixed = { op = 0x00, rs = 0x00, funct = 0x02 }
+syntax = "rd, rt, shamt"
+operands = { rd = "gpr", rt = "gpr", shamt = "shamt5" }
+reads = ["rt"]
+writes = ["rd"]
+class = "alu"
+path = "shift"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rd} ← {rt} >> {shamt}"
+does = "rd ← rt shifted right by shamt, zeros in"
+
+[[instruction]]
+name = "sra"
+format = "R"
+fixed = { op = 0x00, rs = 0x00, funct = 0x03 }
+syntax = "rd, rt, shamt"
+operands = { rd = "gpr", rt = "gpr", shamt = "shamt5" }
+reads = ["rt"]
+writes = ["rd"]
+class = "alu"
+path = "shift"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rd} ← {rt} >> {shamt}"
+does = "rd ← rt shifted right by shamt, sign bit copied in"
+
+[[instruction]]
+name = "sllv"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x04 }
+syntax = "rd, rt, rs"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rd} ← {rt} << {rs}"
+does = "rd ← rt << (rs mod 32)"
+
+[[instruction]]
+name = "srlv"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x06 }
+syntax = "rd, rt, rs"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rd} ← {rt} >> {rs}"
+
+[[instruction]]
+name = "srav"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x07 }
+syntax = "rd, rt, rs"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rd} ← {rt} >> {rs}"
+
+[[instruction]]
+name = "lui"
+format = "I"
+fixed = { op = 0x0f, rs = 0x00 }
+syntax = "rt, imm"
+operands = { rt = "gpr", imm = "uimm16" }
+reads = []
+writes = ["rt"]
+class = "alu"
+path = "lui"
+origin = "MIPS I"
+group = "Logic & shifts"
+rtl = "{rt} ← {imm} << 16"
+does = "rt ← imm in the upper 16 bits, zeros below"
+
+# --- Compare --------------------------------------------------------------------------------------
+
+[[instruction]]
+name = "slt"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x2a }
+syntax = "rd, rs, rt"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS I"
+group = "Compare"
+rtl = "{rd} ← ({rs} < {rt}) ? 1 : 0"
+does = "rd ← 1 if rs < rt (signed), else 0"
+
+[[instruction]]
+name = "sltu"
+format = "R"
+fixed = { op = 0x00, shamt = 0x00, funct = 0x2b }
+syntax = "rd, rs, rt"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS I"
+group = "Compare"
+rtl = "{rd} ← ({rs} < {rt}) ? 1 : 0"
+does = "rd ← 1 if rs < rt (unsigned), else 0"
+
+[[instruction]]
+name = "slti"
+format = "I"
+fixed = { op = 0x0a }
+syntax = "rt, rs, imm"
+operands = { rt = "gpr", rs = "gpr", imm = "simm16" }
+reads = ["rs"]
+writes = ["rt"]
+class = "alu"
+path = "itype"
+origin = "MIPS I"
+group = "Compare"
+rtl = "{rt} ← ({rs} < {imm}) ? 1 : 0"
+does = "rt ← 1 if rs < sign-extended imm, else 0"
+
+[[instruction]]
+name = "sltiu"
+format = "I"
+fixed = { op = 0x0b }
+syntax = "rt, rs, imm"
+operands = { rt = "gpr", rs = "gpr", imm = "imm16" }
+reads = ["rs"]
+writes = ["rt"]
+class = "alu"
+path = "itype"
+origin = "MIPS I"
+group = "Compare"
+rtl = "{rt} ← ({rs} < {imm}) ? 1 : 0"
+
+# --- Memory ---------------------------------------------------------------------------------------
+
+[[instruction]]
+name = "lw"
+format = "I"
+fixed = { op = 0x23 }
+syntax = "rt, offset(rs)"
+operands = { rt = "gpr", rs = "gpr", offset = { type = "simm16", field = "imm" } }
+reads = ["rs"]
+writes = ["rt"]
+class = "load"
+path = "load"
+traps = ["address"]
+memory = { size = 4, signed = true }
+origin = "MIPS I"
+group = "Memory"
+rtl = "{rt} ← Mem[{rs} + {offset}]"
+does = "rt ← the word at rs + offset"
+note = "The address must be a multiple of 4. Every load and store also takes a label, label+N or label(rs); the assembler then forms the address in $at."
+
+[[instruction]]
+name = "lh"
+format = "I"
+fixed = { op = 0x21 }
+syntax = "rt, offset(rs)"
+operands = { rt = "gpr", rs = "gpr", offset = { type = "simm16", field = "imm" } }
+reads = ["rs"]
+writes = ["rt"]
+class = "load"
+path = "load"
+traps = ["address"]
+memory = { size = 2, signed = true }
+origin = "MIPS I"
+group = "Memory"
+rtl = "{rt} ← Mem[{rs} + {offset}]"
+does = "rt ← the sign-extended halfword at rs + offset"
+note = "The address must be a multiple of 2."
+
+[[instruction]]
+name = "lb"
+format = "I"
+fixed = { op = 0x20 }
+syntax = "rt, offset(rs)"
+operands = { rt = "gpr", rs = "gpr", offset = { type = "simm16", field = "imm" } }
+reads = ["rs"]
+writes = ["rt"]
+class = "load"
+path = "load"
+traps = ["address"]
+memory = { size = 1, signed = true }
+origin = "MIPS I"
+group = "Memory"
+rtl = "{rt} ← Mem[{rs} + {offset}]"
+does = "rt ← the sign-extended byte at rs + offset"
+
+[[instruction]]
+name = "lbu"
+format = "I"
+fixed = { op = 0x24 }
+syntax = "rt, offset(rs)"
+operands = { rt = "gpr", rs = "gpr", offset = { type = "simm16", field = "imm" } }
+reads = ["rs"]
+writes = ["rt"]
+class = "load"
+path = "load"
+traps = ["address"]
+memory = { size = 1, signed = false }
+origin = "MIPS I"
+group = "Memory"
+rtl = "{rt} ← Mem[{rs} + {offset}]"
+does = "rt ← the zero-extended byte at rs + offset"
+
+[[instruction]]
+name = "lhu"
+format = "I"
+fixed = { op = 0x25 }
+syntax = "rt, offset(rs)"
+operands = { rt = "gpr", rs = "gpr", offset = { type = "simm16", field = "imm" } }
+reads = ["rs"]
+writes = ["rt"]
+class = "load"
+path = "load"
+traps = ["address"]
+memory = { size = 2, signed = false }
+origin = "MIPS I"
+group = "Memory"
+rtl = "{rt} ← Mem[{rs} + {offset}]"
+
+[[instruction]]
+name = "sw"
+format = "I"
+fixed = { op = 0x2b }
+syntax = "rt, offset(rs)"
+operands = { rt = "gpr", rs = "gpr", offset = { type = "simm16", field = "imm" } }
+reads = ["rs", "rt"]
+writes = []
+class = "store"
+path = "store"
+traps = ["address"]
+memory = { size = 4 }
+origin = "MIPS I"
+group = "Memory"
+rtl = "Mem[{rs} + {offset}] ← {rt}"
+does = "The word at rs + offset ← rt"
+note = "The address must be a multiple of 4."
+
+[[instruction]]
+name = "sh"
+format = "I"
+fixed = { op = 0x29 }
+syntax = "rt, offset(rs)"
+operands = { rt = "gpr", rs = "gpr", offset = { type = "simm16", field = "imm" } }
+reads = ["rs", "rt"]
+writes = []
+class = "store"
+path = "store"
+traps = ["address"]
+memory = { size = 2 }
+origin = "MIPS I"
+group = "Memory"
+rtl = "Mem[{rs} + {offset}] ← {rt}"
+does = "The halfword at rs + offset ← low 16 bits of rt"
+
+[[instruction]]
+name = "sb"
+format = "I"
+fixed = { op = 0x28 }
+syntax = "rt, offset(rs)"
+operands = { rt = "gpr", rs = "gpr", offset = { type = "simm16", field = "imm" } }
+reads = ["rs", "rt"]
+writes = []
+class = "store"
+path = "store"
+traps = ["address"]
+memory = { size = 1 }
+origin = "MIPS I"
+group = "Memory"
+rtl = "Mem[{rs} + {offset}] ← {rt}"
+does = "The byte at rs + offset ← low 8 bits of rt"
+
+# --- Branch & jump --------------------------------------------------------------------------------
+
+[[instruction]]
+name = "beq"
+format = "I"
+fixed = { op = 0x04 }
+syntax = "rs, rt, label"
+operands = { rs = "gpr", rt = "gpr", label = { type = "pcrel16", field = "imm" } }
+reads = ["rs", "rt"]
+writes = []
+class = "branch"
+path = "branch"
+origin = "MIPS I"
+group = "Branch & jump"
+rtl = "if {rs} = {rt}: PC ← PC + 4 + {label} × 4"
+does = "Branch to label if rs = rt"
+note = "The offset counts words from PC + 4."
+
+[[instruction]]
+name = "bne"
+format = "I"
+fixed = { op = 0x05 }
+syntax = "rs, rt, label"
+operands = { rs = "gpr", rt = "gpr", label = { type = "pcrel16", field = "imm" } }
+reads = ["rs", "rt"]
+writes = []
+class = "branch"
+path = "branch"
+origin = "MIPS I"
+group = "Branch & jump"
+rtl = "if {rs} ≠ {rt}: PC ← PC + 4 + {label} × 4"
+does = "Branch to label if rs ≠ rt"
+
+[[instruction]]
+name = "blez"
+format = "I"
+fixed = { op = 0x06, rt = 0x00 }
+syntax = "rs, label"
+operands = { rs = "gpr", label = { type = "pcrel16", field = "imm" } }
+reads = ["rs"]
+writes = []
+class = "branch"
+path = "branch"
+origin = "MIPS I"
+group = "Branch & jump"
+rtl = "if {rs} ≤ 0: PC ← PC + 4 + {label} × 4"
+does = "Branch if rs ≤ 0"
+
+[[instruction]]
+name = "bgtz"
+format = "I"
+fixed = { op = 0x07, rt = 0x00 }
+syntax = "rs, label"
+operands = { rs = "gpr", label = { type = "pcrel16", field = "imm" } }
+reads = ["rs"]
+writes = []
+class = "branch"
+path = "branch"
+origin = "MIPS I"
+group = "Branch & jump"
+rtl = "if {rs} > 0: PC ← PC + 4 + {label} × 4"
+does = "Branch if rs > 0"
+
+[[instruction]]
+name = "bltz"
+format = "REGIMM"
+fixed = { op = 0x01, rt = 0x00 }
+syntax = "rs, label"
+operands = { rs = "gpr", label = { type = "pcrel16", field = "imm" } }
+reads = ["rs"]
+writes = []
+class = "branch"
+path = "branch"
+origin = "MIPS I"
+group = "Branch & jump"
+rtl = "if {rs} < 0: PC ← PC + 4 + {label} × 4"
+does = "Branch if rs < 0"
+
+[[instruction]]
+name = "bgez"
+format = "REGIMM"
+fixed = { op = 0x01, rt = 0x01 }
+syntax = "rs, label"
+operands = { rs = "gpr", label = { type = "pcrel16", field = "imm" } }
+reads = ["rs"]
+writes = []
+class = "branch"
+path = "branch"
+origin = "MIPS I"
+group = "Branch & jump"
+rtl = "if {rs} ≥ 0: PC ← PC + 4 + {label} × 4"
+does = "Branch if rs ≥ 0"
+
+[[instruction]]
+name = "bltzal"
+format = "REGIMM"
+fixed = { op = 0x01, rt = 0x10 }
+syntax = "rs, label"
+operands = { rs = "gpr", label = { type = "pcrel16", field = "imm" } }
+reads = ["rs"]
+writes = ["gpr.31"]
+class = "branch"
+path = "branch"
+origin = "MIPS I"
+group = "Branch & jump"
+
+[[instruction]]
+name = "bgezal"
+format = "REGIMM"
+fixed = { op = 0x01, rt = 0x11 }
+syntax = "rs, label"
+operands = { rs = "gpr", label = { type = "pcrel16", field = "imm" } }
+reads = ["rs"]
+writes = ["gpr.31"]
+class = "branch"
+path = "branch"
+origin = "MIPS I"
+group = "Branch & jump"
+
+[[instruction]]
+name = "j"
+format = "J"
+fixed = { op = 0x02 }
+syntax = "label"
+operands = { label = { type = "abs26", field = "target" } }
+reads = []
+writes = []
+class = "jump"
+path = "jump"
+origin = "MIPS I"
+group = "Branch & jump"
+rtl = "PC ← {label}"
+does = "PC ← label"
+note = "The 26-bit target is shifted left 2 and joined to the top 4 bits of PC + 4."
+
+[[instruction]]
+name = "jal"
+format = "J"
+fixed = { op = 0x03 }
+syntax = "label"
+operands = { label = { type = "abs26", field = "target" } }
+reads = []
+writes = ["gpr.31"]
+class = "jump"
+path = "jal"
+origin = "MIPS I"
+group = "Branch & jump"
+rtl = "$ra ← PC + 4;  PC ← {label}"
+does = "$ra ← PC + 4, then PC ← label"
+note = "How procedures are called."
+
+[[instruction]]
+name = "jr"
+format = "R"
+fixed = { op = 0x00, rt = 0x00, rd = 0x00, shamt = 0x00, funct = 0x08 }
+syntax = "rs"
+operands = { rs = "gpr" }
+reads = ["rs"]
+writes = []
+class = "jump"
+path = "jr"
+traps = ["address"]
+origin = "MIPS I"
+group = "Branch & jump"
+rtl = "PC ← {rs}"
+does = "PC ← rs"
+note = "jr $ra returns from a procedure."
+
+[[instruction]]
+name = "jalr"
+format = "R"
+fixed = { op = 0x00, rt = 0x00, shamt = 0x00, funct = 0x09 }
+syntax = "rd, rs"
+operands = { rd = "gpr", rs = "gpr" }
+defaults = { rd = 31 }
+reads = ["rs"]
+writes = ["rd"]
+class = "jump"
+path = "jalr"
+traps = ["address"]
+origin = "MIPS I"
+group = "Branch & jump"
+rtl = "{rd} ← PC + 4;  PC ← {rs}"
+does = "rd ← PC + 4, then PC ← rs"
+
+# --- Multiply & divide ----------------------------------------------------------------------------
+
+[[instruction]]
+name = "mult"
+format = "R"
+fixed = { op = 0x00, rd = 0x00, shamt = 0x00, funct = 0x18 }
+syntax = "rs, rt"
+operands = { rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["hilo.hi", "hilo.lo"]
+class = "muldiv"
+path = "muldiv"
+origin = "MIPS I"
+group = "Multiply & divide"
+rtl = "HI:LO ← {rs} × {rt}"
+does = "HI:LO ← rs × rt (64-bit signed product)"
+
+[[instruction]]
+name = "multu"
+format = "R"
+fixed = { op = 0x00, rd = 0x00, shamt = 0x00, funct = 0x19 }
+syntax = "rs, rt"
+operands = { rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["hilo.hi", "hilo.lo"]
+class = "muldiv"
+path = "muldiv"
+origin = "MIPS I"
+group = "Multiply & divide"
+rtl = "HI:LO ← {rs} × {rt}"
+does = "HI:LO ← rs × rt (unsigned)"
+
+[[instruction]]
+name = "div"
+format = "R"
+fixed = { op = 0x00, rd = 0x00, shamt = 0x00, funct = 0x1a }
+syntax = "rs, rt"
+operands = { rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["hilo.hi", "hilo.lo"]
+class = "muldiv"
+path = "muldiv"
+origin = "MIPS I"
+group = "Multiply & divide"
+rtl = "LO ← {rs} ÷ {rt};  HI ← {rs} mod {rt}"
+does = "LO ← rs ÷ rt, HI ← rs mod rt"
+note = "Dividing by zero does not trap; HI and LO keep their old values. The pseudo-instruction div rd, rs, rt runs break when rt is zero, then copies LO to rd."
+
+[[instruction]]
+name = "divu"
+format = "R"
+fixed = { op = 0x00, rd = 0x00, shamt = 0x00, funct = 0x1b }
+syntax = "rs, rt"
+operands = { rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["hilo.hi", "hilo.lo"]
+class = "muldiv"
+path = "muldiv"
+origin = "MIPS I"
+group = "Multiply & divide"
+rtl = "LO ← {rs} ÷ {rt};  HI ← {rs} mod {rt}"
+
+[[instruction]]
+name = "mul"
+format = "R"
+fixed = { op = 0x1c, shamt = 0x00, funct = 0x02 }
+syntax = "rd, rs, rt"
+operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
+reads = ["rs", "rt"]
+writes = ["rd", "hilo.hi", "hilo.lo"]
+class = "muldiv"
+path = "rtype"
+origin = "MIPS32"
+group = "Multiply & divide"
+rtl = "{rd} ← {rs} × {rt};  HI:LO ← {rs} × {rt}"
+does = "rd ← low 32 bits of rs × rt"
+note = "A MIPS32 instruction. As in MARS, HI and LO also receive the high and low words of the 64-bit product."
+
+[[instruction]]
+name = "mfhi"
+format = "R"
+fixed = { op = 0x00, rs = 0x00, rt = 0x00, shamt = 0x00, funct = 0x10 }
+syntax = "rd"
+operands = { rd = "gpr" }
+reads = ["hilo.hi"]
+writes = ["rd"]
+class = "muldiv"
+path = "mfhilo"
+origin = "MIPS I"
+group = "Multiply & divide"
+rtl = "{rd} ← HI"
+does = "rd ← HI"
+
+[[instruction]]
+name = "mflo"
+format = "R"
+fixed = { op = 0x00, rs = 0x00, rt = 0x00, shamt = 0x00, funct = 0x12 }
+syntax = "rd"
+operands = { rd = "gpr" }
+reads = ["hilo.lo"]
+writes = ["rd"]
+class = "muldiv"
+path = "mfhilo"
+origin = "MIPS I"
+group = "Multiply & divide"
+rtl = "{rd} ← LO"
+does = "rd ← LO"
+
+[[instruction]]
+name = "mthi"
+format = "R"
+fixed = { op = 0x00, rt = 0x00, rd = 0x00, shamt = 0x00, funct = 0x11 }
+syntax = "rs"
+operands = { rs = "gpr" }
+reads = ["rs"]
+writes = ["hilo.hi"]
+class = "muldiv"
+path = "mthilo"
+origin = "MIPS I"
+group = "Multiply & divide"
+rtl = "HI ← {rs}"
+
+[[instruction]]
+name = "mtlo"
+format = "R"
+fixed = { op = 0x00, rt = 0x00, rd = 0x00, shamt = 0x00, funct = 0x13 }
+syntax = "rs"
+operands = { rs = "gpr" }
+reads = ["rs"]
+writes = ["hilo.lo"]
+class = "muldiv"
+path = "mthilo"
+origin = "MIPS I"
+group = "Multiply & divide"
+rtl = "LO ← {rs}"
+
+# --- Floating point -------------------------------------------------------------------------------
+
+[[instruction]]
+name = "lwc1"
+format = "FMEM"
+fixed = { op = 0x31 }
+syntax = "ft, offset(rs)"
+operands = { ft = "fpr", rs = "gpr", offset = { type = "simm16", field = "imm" } }
+reads = ["rs"]
+writes = ["ft"]
+class = "load"
+path = "fpload"
+traps = ["address"]
+memory = { size = 4 }
+origin = "MIPS I"
+group = "Floating point"
+rtl = "{ft} ← Mem[{rs} + {offset}]"
+does = "ft ← the word at rs + offset, into Coprocessor 1"
+
+[[instruction]]
+name = "swc1"
+format = "FMEM"
+fixed = { op = 0x39 }
+syntax = "ft, offset(rs)"
+operands = { ft = "fpr", rs = "gpr", offset = { type = "simm16", field = "imm" } }
+reads = ["rs", "ft"]
+writes = []
+class = "store"
+path = "fpstore"
+traps = ["address"]
+memory = { size = 4 }
+origin = "MIPS I"
+group = "Floating point"
+rtl = "Mem[{rs} + {offset}] ← {ft}"
+does = "The word at rs + offset ← ft"
+
+[[instruction]]
+name = "ldc1"
+format = "FMEM"
+fixed = { op = 0x35 }
+syntax = "ft, offset(rs)"
+operands = { ft = "fprd", rs = "gpr", offset = { type = "simm16", field = "imm" } }
+reads = ["rs"]
+writes = ["ft"]
+class = "load"
+path = "fpload"
+traps = ["address"]
+memory = { size = 8 }
+origin = "MIPS II"
+group = "Floating point"
+rtl = "{ft} ← Mem[{rs} + {offset}]"
+
+[[instruction]]
+name = "sdc1"
+format = "FMEM"
+fixed = { op = 0x3d }
+syntax = "ft, offset(rs)"
+operands = { ft = "fprd", rs = "gpr", offset = { type = "simm16", field = "imm" } }
+reads = ["rs", "ft"]
+writes = []
+class = "store"
+path = "fpstore"
+traps = ["address"]
+memory = { size = 8 }
+origin = "MIPS II"
+group = "Floating point"
+rtl = "Mem[{rs} + {offset}] ← {ft}"
+
+[[instruction]]
+name = "add.s"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x10, funct = 0x00 }
+syntax = "fd, fs, ft"
+operands = { fd = "fpr", fs = "fpr", ft = "fpr" }
+reads = ["fs", "ft"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+does = "fd ← fs + ft, single precision"
+
+[[instruction]]
+name = "sub.s"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x10, funct = 0x01 }
+syntax = "fd, fs, ft"
+operands = { fd = "fpr", fs = "fpr", ft = "fpr" }
+reads = ["fs", "ft"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+does = "fd ← fs − ft, single precision"
+
+[[instruction]]
+name = "mul.s"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x10, funct = 0x02 }
+syntax = "fd, fs, ft"
+operands = { fd = "fpr", fs = "fpr", ft = "fpr" }
+reads = ["fs", "ft"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+does = "fd ← fs × ft, single precision"
+
+[[instruction]]
+name = "div.s"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x10, funct = 0x03 }
+syntax = "fd, fs, ft"
+operands = { fd = "fpr", fs = "fpr", ft = "fpr" }
+reads = ["fs", "ft"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+does = "fd ← fs ÷ ft, single precision"
+
+[[instruction]]
+name = "abs.s"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x10, ft = 0x00, funct = 0x05 }
+syntax = "fd, fs"
+operands = { fd = "fpr", fs = "fpr" }
+reads = ["fs"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "mov.s"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x10, ft = 0x00, funct = 0x06 }
+syntax = "fd, fs"
+operands = { fd = "fpr", fs = "fpr" }
+reads = ["fs"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "neg.s"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x10, ft = 0x00, funct = 0x07 }
+syntax = "fd, fs"
+operands = { fd = "fpr", fs = "fpr" }
+reads = ["fs"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "add.d"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x11, funct = 0x00 }
+syntax = "fd, fs, ft"
+operands = { fd = "fprd", fs = "fprd", ft = "fprd" }
+reads = ["fs", "ft"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+does = "fd ← fs + ft, double precision"
+note = "Doubles use an even–odd register pair."
+
+[[instruction]]
+name = "sub.d"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x11, funct = 0x01 }
+syntax = "fd, fs, ft"
+operands = { fd = "fprd", fs = "fprd", ft = "fprd" }
+reads = ["fs", "ft"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "mul.d"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x11, funct = 0x02 }
+syntax = "fd, fs, ft"
+operands = { fd = "fprd", fs = "fprd", ft = "fprd" }
+reads = ["fs", "ft"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "div.d"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x11, funct = 0x03 }
+syntax = "fd, fs, ft"
+operands = { fd = "fprd", fs = "fprd", ft = "fprd" }
+reads = ["fs", "ft"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "abs.d"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x11, ft = 0x00, funct = 0x05 }
+syntax = "fd, fs"
+operands = { fd = "fprd", fs = "fprd" }
+reads = ["fs"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "mov.d"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x11, ft = 0x00, funct = 0x06 }
+syntax = "fd, fs"
+operands = { fd = "fprd", fs = "fprd" }
+reads = ["fs"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "neg.d"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x11, ft = 0x00, funct = 0x07 }
+syntax = "fd, fs"
+operands = { fd = "fprd", fs = "fprd" }
+reads = ["fs"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "c.eq.s"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x10, fd = 0x00, funct = 0x32 }
+syntax = "fs, ft"
+operands = { fs = "fpr", ft = "fpr" }
+leading = "fcc0"
+reads = ["fs", "ft"]
+writes = ["fcc.0"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "c.lt.s"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x10, fd = 0x00, funct = 0x3c }
+syntax = "fs, ft"
+operands = { fs = "fpr", ft = "fpr" }
+leading = "fcc0"
+reads = ["fs", "ft"]
+writes = ["fcc.0"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+does = "FCC ← fs < ft"
+
+[[instruction]]
+name = "c.le.s"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x10, fd = 0x00, funct = 0x3e }
+syntax = "fs, ft"
+operands = { fs = "fpr", ft = "fpr" }
+leading = "fcc0"
+reads = ["fs", "ft"]
+writes = ["fcc.0"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "c.eq.d"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x11, fd = 0x00, funct = 0x32 }
+syntax = "fs, ft"
+operands = { fs = "fprd", ft = "fprd" }
+leading = "fcc0"
+reads = ["fs", "ft"]
+writes = ["fcc.0"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "c.lt.d"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x11, fd = 0x00, funct = 0x3c }
+syntax = "fs, ft"
+operands = { fs = "fprd", ft = "fprd" }
+leading = "fcc0"
+reads = ["fs", "ft"]
+writes = ["fcc.0"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "c.le.d"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x11, fd = 0x00, funct = 0x3e }
+syntax = "fs, ft"
+operands = { fs = "fprd", ft = "fprd" }
+leading = "fcc0"
+reads = ["fs", "ft"]
+writes = ["fcc.0"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "bc1t"
+format = "FBRANCH"
+fixed = { op = 0x11, fmt = 0x08, nd = 0x00, tf = 0x01 }
+syntax = "label"
+operands = { label = { type = "pcrel16", field = "imm" } }
+leading = "fcc0"
+reads = ["fcc.0"]
+writes = []
+class = "branch"
+path = "branch"
+origin = "MIPS I"
+group = "Floating point"
+rtl = "if FCC: PC ← PC + 4 + {label} × 4"
+does = "Branch if the FP condition flag is set"
+
+[[instruction]]
+name = "bc1f"
+format = "FBRANCH"
+fixed = { op = 0x11, fmt = 0x08, nd = 0x00, tf = 0x00 }
+syntax = "label"
+operands = { label = { type = "pcrel16", field = "imm" } }
+leading = "fcc0"
+reads = ["fcc.0"]
+writes = []
+class = "branch"
+path = "branch"
+origin = "MIPS I"
+group = "Floating point"
+rtl = "if ¬FCC: PC ← PC + 4 + {label} × 4"
+
+[[instruction]]
+name = "mtc1"
+format = "FMOVE"
+fixed = { op = 0x11, fmt = 0x04, zero = 0x00 }
+syntax = "rt, fs"
+operands = { rt = "gpr", fs = "fpr" }
+reads = ["rt"]
+writes = ["fs"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+does = "fs ← rt, bits copied unchanged"
+
+[[instruction]]
+name = "mfc1"
+format = "FMOVE"
+fixed = { op = 0x11, fmt = 0x00, zero = 0x00 }
+syntax = "rt, fs"
+operands = { rt = "gpr", fs = "fpr" }
+reads = ["fs"]
+writes = ["rt"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "cvt.s.w"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x14, ft = 0x00, funct = 0x20 }
+syntax = "fd, fs"
+operands = { fd = "fpr", fs = "fpr" }
+reads = ["fs"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+does = "fd ← fs converted from integer to single"
+
+[[instruction]]
+name = "cvt.s.d"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x11, ft = 0x00, funct = 0x20 }
+syntax = "fd, fs"
+operands = { fd = "fpr", fs = "fprd" }
+reads = ["fs"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "cvt.d.w"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x14, ft = 0x00, funct = 0x21 }
+syntax = "fd, fs"
+operands = { fd = "fprd", fs = "fpr" }
+reads = ["fs"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "cvt.d.s"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x10, ft = 0x00, funct = 0x21 }
+syntax = "fd, fs"
+operands = { fd = "fprd", fs = "fpr" }
+reads = ["fs"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "cvt.w.s"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x10, ft = 0x00, funct = 0x24 }
+syntax = "fd, fs"
+operands = { fd = "fpr", fs = "fpr" }
+reads = ["fs"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+[[instruction]]
+name = "cvt.w.d"
+format = "FR"
+fixed = { op = 0x11, fmt = 0x11, ft = 0x00, funct = 0x24 }
+syntax = "fd, fs"
+operands = { fd = "fpr", fs = "fprd" }
+reads = ["fs"]
+writes = ["fd"]
+class = "fp"
+path = "fp"
+origin = "MIPS I"
+group = "Floating point"
+
+# --- System ---------------------------------------------------------------------------------------
+
+[[instruction]]
+name = "syscall"
+format = "R"
+fixed = { op = 0x00, funct = 0x0c }
+syntax = ""
+reads = ["gpr.2", "gpr.4", "gpr.5", "gpr.6", "fpr.12", "fpr.13"]
+writes = ["gpr.2"]
+class = "syscall"
+path = "syscall"
+traps = ["syscall"]
+origin = "MIPS I"
+group = "System"
+rtl = "Service chosen by $v0 runs"
+does = "Ask the environment for the service numbered in $v0"
+note = "Arguments go in $a0–$a3 or $f12; results come back in $v0 or $f0."
+
+[[instruction]]
+name = "break"
+format = "R"
+fixed = { op = 0x00, funct = 0x0d }
+syntax = ""
+reads = []
+writes = []
+class = "other"
+path = "syscall"
+traps = ["break"]
+origin = "MIPS I"
+group = "System"
+
+[[instruction]]
+name = "mfc0"
+format = "COP0"
+fixed = { op = 0x10, rs = 0x00, shamt = 0x00, funct = 0x00 }
+syntax = "rt, rd"
+operands = { rt = "gpr", rd = "cp0" }
+reads = ["rd"]
+writes = ["rt"]
+class = "other"
+path = "cop0"
+origin = "MIPS I"
+group = "System"
+
+[[instruction]]
+name = "mtc0"
+format = "COP0"
+fixed = { op = 0x10, rs = 0x04, shamt = 0x00, funct = 0x00 }
+syntax = "rt, rd"
+operands = { rt = "gpr", rd = "cp0" }
+reads = ["rt"]
+writes = ["rd"]
+class = "other"
+path = "cop0"
+origin = "MIPS I"
+group = "System"
+
+[[instruction]]
+name = "eret"
+format = "COP0"
+fixed = { word = 0x42000018 }
+syntax = ""
+reads = ["cp0.14"]
+writes = ["cp0.12"]
+class = "jump"
+path = "cop0"
+origin = "MIPS III"
+group = "System"
+
+# ==================================================================================================
+# Pseudo-instructions, expanded by the assembler as MARS 4.5 expands them
+# ==================================================================================================
+
+[[instruction]]
+name = "li"
+kind = "pseudo"
+syntax = "rt, imm"
+expander = "load_immediate"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+does = "rt ← imm"
+note = "Becomes addiu, or lui + ori for constants that need more than 16 bits."
+
+[[instruction]]
+name = "la"
+kind = "pseudo"
+syntax = "rt, label"
+expander = "load_address"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+does = "rt ← the address of label"
+note = "Becomes lui + ori. la rt, label(rs) adds rs as well."
+
+[[instruction]]
+name = "move"
+kind = "pseudo"
+syntax = "rd, rs"
+expander = "move"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← rs"
+note = "Becomes addu rd, $zero, rs."
+
+[[instruction]]
+name = "clear"
+kind = "pseudo"
+syntax = "rd"
+expander = "clear"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "blt"
+kind = "pseudo"
+syntax = "rs, rt, label"
+expander = "compare_branch"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+does = "Branch if rs < rt"
+note = "Becomes slt $at, rs, rt then bne $at, $zero, label. rt can also be a constant, in this and the other compare branches."
+
+[[instruction]]
+name = "bgt"
+kind = "pseudo"
+syntax = "rs, rt, label"
+expander = "compare_branch"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+does = "Branch if rs > rt"
+
+[[instruction]]
+name = "ble"
+kind = "pseudo"
+syntax = "rs, rt, label"
+expander = "compare_branch"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+does = "Branch if rs ≤ rt"
+
+[[instruction]]
+name = "bge"
+kind = "pseudo"
+syntax = "rs, rt, label"
+expander = "compare_branch"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+does = "Branch if rs ≥ rt"
+
+[[instruction]]
+name = "bltu"
+kind = "pseudo"
+syntax = "rs, rt, label"
+expander = "compare_branch"
+origin = "MARS"
+group = "Pseudo"
+does = "Branch if rs < rt (unsigned)"
+note = "Becomes sltu $at, rs, rt then bne $at, $zero, label."
+
+[[instruction]]
+name = "bgtu"
+kind = "pseudo"
+syntax = "rs, rt, label"
+expander = "compare_branch"
+origin = "MARS"
+group = "Pseudo"
+does = "Branch if rs > rt (unsigned)"
+
+[[instruction]]
+name = "bleu"
+kind = "pseudo"
+syntax = "rs, rt, label"
+expander = "compare_branch"
+origin = "MARS"
+group = "Pseudo"
+does = "Branch if rs ≤ rt (unsigned)"
+
+[[instruction]]
+name = "bgeu"
+kind = "pseudo"
+syntax = "rs, rt, label"
+expander = "compare_branch"
+origin = "MARS"
+group = "Pseudo"
+does = "Branch if rs ≥ rt (unsigned)"
+
+[[instruction]]
+name = "beq"
+kind = "pseudo"
+syntax = "rs, imm, label"
+expander = "compare_branch"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "bne"
+kind = "pseudo"
+syntax = "rs, imm, label"
+expander = "compare_branch"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "b"
+kind = "pseudo"
+syntax = "label"
+expander = "branch"
+origin = "MARS"
+group = "Pseudo"
+does = "Branch to label"
+note = "Becomes bgez $zero, label."
+
+[[instruction]]
+name = "beqz"
+kind = "pseudo"
+syntax = "rs, label"
+expander = "branch_zero"
+origin = "MARS"
+group = "Pseudo"
+does = "Branch if rs = 0"
+note = "Becomes beq rs, $zero, label."
+
+[[instruction]]
+name = "bnez"
+kind = "pseudo"
+syntax = "rs, label"
+expander = "branch_zero"
+origin = "MARS"
+group = "Pseudo"
+does = "Branch if rs ≠ 0"
+note = "Becomes bne rs, $zero, label."
+
+[[instruction]]
+name = "neg"
+kind = "pseudo"
+syntax = "rd, rs"
+expander = "unary"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← −rs"
+note = "Becomes sub rd, $zero, rs, so it traps on overflow."
+
+[[instruction]]
+name = "negu"
+kind = "pseudo"
+syntax = "rd, rs"
+expander = "unary"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← −rs, no overflow trap"
+note = "Becomes subu rd, $zero, rs."
+
+[[instruction]]
+name = "abs"
+kind = "pseudo"
+syntax = "rd, rs"
+expander = "unary"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← |rs|"
+note = "Becomes sra, xor and subu through $at, so it never traps."
+
+[[instruction]]
+name = "not"
+kind = "pseudo"
+syntax = "rd, rs"
+expander = "unary"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← NOT rs"
+note = "Becomes nor rd, rs, $zero."
+
+[[instruction]]
+name = "seq"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "set"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← 1 if rs = rt, else 0"
+note = "sne, sge, sgt and sle (and sgeu, sgtu, sleu, unsigned) set rd the same way; rt can be a constant."
+
+[[instruction]]
+name = "sne"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "set"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← 1 if rs ≠ rt, else 0"
+
+[[instruction]]
+name = "sge"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "set"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← 1 if rs ≥ rt, else 0"
+
+[[instruction]]
+name = "sgt"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "set"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← 1 if rs > rt, else 0"
+note = "Becomes slt rd, rt, rs."
+
+[[instruction]]
+name = "sle"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "set"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← 1 if rs ≤ rt, else 0"
+
+[[instruction]]
+name = "sgeu"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "set"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "sgtu"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "set"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "sleu"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "set"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "rol"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "rotate"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← rs rotated left by rt bits"
+note = "ror rotates right. rt can be a constant from 0 to 31."
+
+[[instruction]]
+name = "ror"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "rotate"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← rs rotated right by rt bits"
+
+[[instruction]]
+name = "mulu"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← low 32 bits of rs × rt (unsigned)"
+note = "Becomes multu rs, rt then mflo rd."
+
+[[instruction]]
+name = "div"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "divide"
+size_estimate = 4
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "divu"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "divide"
+size_estimate = 4
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "rem"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "divide"
+size_estimate = 4
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← rs mod rt, with the sign of rs"
+note = "Runs break when rt is zero, then copies HI to rd. remu is the unsigned form."
+
+[[instruction]]
+name = "remu"
+kind = "pseudo"
+syntax = "rd, rs, rt"
+expander = "divide"
+size_estimate = 4
+origin = "MARS"
+group = "Pseudo"
+does = "rd ← rs mod rt (unsigned)"
+
+[[instruction]]
+name = "add"
+kind = "pseudo"
+syntax = "rd, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "addu"
+kind = "pseudo"
+syntax = "rd, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "addi"
+kind = "pseudo"
+syntax = "rt, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "addiu"
+kind = "pseudo"
+syntax = "rt, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "sub"
+kind = "pseudo"
+syntax = "rd, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "subu"
+kind = "pseudo"
+syntax = "rd, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "subi"
+kind = "pseudo"
+syntax = "rt, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "subiu"
+kind = "pseudo"
+syntax = "rt, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "mul"
+kind = "pseudo"
+syntax = "rd, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "and"
+kind = "pseudo"
+syntax = "rd, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "or"
+kind = "pseudo"
+syntax = "rd, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "xor"
+kind = "pseudo"
+syntax = "rd, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "andi"
+kind = "pseudo"
+syntax = "rt, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "ori"
+kind = "pseudo"
+syntax = "rt, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "xori"
+kind = "pseudo"
+syntax = "rt, rs, imm"
+expander = "alu_constant"
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "lw"
+kind = "pseudo"
+syntax = "rt, address"
+expander = "memory"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "lh"
+kind = "pseudo"
+syntax = "rt, address"
+expander = "memory"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "lb"
+kind = "pseudo"
+syntax = "rt, address"
+expander = "memory"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "lbu"
+kind = "pseudo"
+syntax = "rt, address"
+expander = "memory"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "lhu"
+kind = "pseudo"
+syntax = "rt, address"
+expander = "memory"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "sw"
+kind = "pseudo"
+syntax = "rt, address"
+expander = "memory"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "sh"
+kind = "pseudo"
+syntax = "rt, address"
+expander = "memory"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "sb"
+kind = "pseudo"
+syntax = "rt, address"
+expander = "memory"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "lwc1"
+kind = "pseudo"
+syntax = "ft, address"
+expander = "fp_memory"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "swc1"
+kind = "pseudo"
+syntax = "ft, address"
+expander = "fp_memory"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "ldc1"
+kind = "pseudo"
+syntax = "ft, address"
+expander = "fp_memory"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "sdc1"
+kind = "pseudo"
+syntax = "ft, address"
+expander = "fp_memory"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "l.s"
+kind = "pseudo"
+syntax = "ft, address"
+expander = "fp_memory_pseudo"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "s.s"
+kind = "pseudo"
+syntax = "ft, address"
+expander = "fp_memory_pseudo"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "l.d"
+kind = "pseudo"
+syntax = "ft, address"
+expander = "fp_memory_pseudo"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "s.d"
+kind = "pseudo"
+syntax = "ft, address"
+expander = "fp_memory_pseudo"
+size_estimate = 2
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "li.s"
+kind = "pseudo"
+syntax = "fd, value"
+expander = "load_single"
+size_estimate = 3
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "li.d"
+kind = "pseudo"
+syntax = "fd, value"
+expander = "load_double"
+size_estimate = 6
+origin = "MARS"
+group = "Pseudo"
+
+[[instruction]]
+name = "nop"
+kind = "pseudo"
+syntax = ""
+expander = "nop"
+format = "R"
+fixed = { word = 0x00000000 }
+class = "other"
+path = "nop"
+rtl = "Nothing changes but the PC."
+origin = "MARS"
+group = "Pseudo"
+does = "Do nothing for one instruction"
+note = "The all-zero word, sll $zero, $zero, 0."
