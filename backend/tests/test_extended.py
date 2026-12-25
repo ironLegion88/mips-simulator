@@ -606,6 +606,58 @@ def test_sbrk_can_hand_out_the_heap_up_to_its_last_word():
     assert sim.program_break == 0x103ffffc
 
 
+def waiting_for(service, before=""):
+    sim = build(f"{before}\nli $v0, {service}\nsyscall")
+    assert sim.run()["state"] == "input_wait"
+    return sim
+
+
+# Accepted and rejected as MARS 4.5 does (it uses Java's Integer.parseInt and Float.parseFloat)
+@pytest.mark.parametrize("text, value", [
+    (" 5 ", 5), ("+5", 5), ("-2147483648", 0x80000000), ("007", 7),
+    ("1_000", None), ("0x10", None), ("", None), ("5.0", None), ("2147483648", None), ("- 5", None)])
+def test_read_int_accepts_what_mars_accepts(text, value):
+    sim = waiting_for(5)
+    assert sim.provide_input(text) == (value is not None)
+    if value is None:
+        assert sim.state == "input_wait" and sim.registers[2] == 5
+    else:
+        assert sim.registers[2] == value
+
+
+@pytest.mark.parametrize("text, bits", [
+    ("2.5", 0x40200000), ("1e3", 0x447a0000), (".5", 0x3f000000), ("5.", 0x40a00000), ("-0", 0x80000000),
+    ("1.5f", 0x3fc00000), ("1.5D", 0x3fc00000), ("0x1p3", 0x41000000), ("0x1p9999", 0x7f800000),
+    ("NaN", 0x7fc00000), ("-Infinity", 0xff800000), ("1e99", 0x7f800000),
+    ("1_0.5", None), ("nan", None), ("inf", None), ("infinity", None), ("NaNf", None), ("0x10", None),
+    ("", None), ("f", None), (".", None), ("1e", None)])
+def test_read_float_accepts_what_mars_accepts(text, bits):
+    sim = waiting_for(6)
+    assert sim.provide_input(text) == (bits is not None)
+    assert sim.state == ("paused" if bits is not None else "input_wait")
+    if bits is not None:
+        assert sim.fpu.registers[0] == bits
+
+
+def test_read_string_into_a_bad_buffer_is_an_address_error():
+    sim = waiting_for(8, "li $a0, 0\nli $a1, 10")
+    at = sim.pc
+    assert sim.provide_input("abc")                 # the input is fine; the program's buffer is not
+    state = sim.get_state()
+    assert state["error"] == f"Runtime exception at 0x{at:08x}: address out of range 0x00000000"
+    assert state["state"] == "error" and state["pc"] == at and not state["input_needed"]
+    assert cause_code(state) == 5 and state["cp0"]["epc"] == at and state["cp0"]["badvaddr"] == 0
+    state = sim.step_backward()                     # undoes the syscall, the input and the exception
+    assert state["pc"] == at and cause_code(state) == 0 and state["cp0"]["epc"] == 0
+
+
+def test_read_string_stores_the_characters_before_the_bad_address():
+    sim = waiting_for(8, "li $a0, 0x103ffffe\nli $a1, 10")
+    assert sim.provide_input("abc")
+    assert sim.state == "error" and sim.coproc0.read_reg(8) == 0x10400000
+    assert [sim.memory[a] for a in (0x103ffffe, 0x103fffff)] == [ord("a"), ord("b")]
+
+
 def test_print_string_has_no_length_limit():
     text = "x" * 5000
     state = build(f'.data\ns: .asciiz "{text}"\n.text\nla $a0, s\nli $v0, 4\nsyscall').run()

@@ -2,6 +2,7 @@
 import copy
 import logging
 import math
+import re
 from decimal import Decimal, ROUND_HALF_EVEN
 import struct # For packing/unpacking bytes to/from byte representations
 import time # For run loop timing/throttling
@@ -56,6 +57,33 @@ INPUT_EXPECTED = {5: "an integer", 6: "a number", 7: "a number", 12: "a characte
 
 class RejectedInput(ValueError):
     """Input a read syscall cannot accept; the message is shown to the learner as is."""
+
+
+# The numbers MARS accepts, which are the ones Java's Integer.parseInt and Double.parseDouble do.
+# Python's int() and float() also take digit separators (1_000) and lower-case nan and inf.
+_INT_INPUT = re.compile(r"[+-]?\d+")
+_FLOAT_INPUT = re.compile(r"([+-]?(?:NaN|Infinity|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?))|"
+                          r"([+-]?0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+)[pP][+-]?\d+)")
+
+
+def _parse_int_input(text):
+    if not _INT_INPUT.fullmatch(text):
+        raise ValueError(f"not an integer: {text!r}")
+    return int(text)
+
+
+def _parse_float_input(text):
+    match = _FLOAT_INPUT.fullmatch(text)
+    if match is None and text[-1:] in ("f", "F", "d", "D"):     # a Java suffix, as in 1.5f
+        match = _FLOAT_INPUT.fullmatch(text[:-1])
+        if match and match.group().endswith(("NaN", "Infinity")):
+            match = None
+    if match is None:
+        raise ValueError(f"not a number: {text!r}")
+    try:
+        return float(match[1]) if match[1] else float.fromhex(match[2])
+    except OverflowError:       # only fromhex raises it; a decimal that is too big reads as infinity
+        return -math.inf if match[2].startswith("-") else math.inf
 
 
 def _word_align(address):
@@ -848,7 +876,7 @@ class MipsSimulator:
         success = False
         try:
             if syscall_code == 5: # read_int
-                value = int(input_data.strip()) # Attempt to parse integer
+                value = _parse_int_input(input_data.strip())
                 if not (-(1 << 31) <= value < (1 << 31)):
                     raise RejectedInput(f"{value} does not fit in 32 bits. Enter an integer from {-(1 << 31)} to {(1 << 31) - 1}.")
                 self._set_register(2, value) # Store result in $v0
@@ -856,12 +884,12 @@ class MipsSimulator:
                 success = True
                 logger.info(f"Syscall read_int: Received '{input_data}', stored {value} in $v0.")
             elif syscall_code == 6: # read_float -> $f0
-                value = float(input_data.strip())
+                value = _parse_float_input(input_data.strip())
                 self._set_fpr(0, float_to_bits32(value))
                 self.persistent_output += input_data.strip() + "\n"
                 success = True
             elif syscall_code == 7: # read_double -> $f0/$f1
-                value = float(input_data.strip())
+                value = _parse_float_input(input_data.strip())
                 self._set_fpr_double(0, value)
                 self.persistent_output += input_data.strip() + "\n"
                 success = True
@@ -881,7 +909,7 @@ class MipsSimulator:
                  self.persistent_output += input_data + "\n" # Echo the line as typed
                  logger.info(f"Syscall read_string: Received '{input_data}', storing {stored!r}")
                  for i, char in enumerate(stored):
-                     if not self.write_memory(buffer_addr + i, _signed_bits(ord(char), 8), 1): raise MemoryError("Failed to write character")
+                     self.write_memory(buffer_addr + i, _signed_bits(ord(char), 8), 1)
                  success = True
             else:
                  logger.error(f"Provide_input called while waiting, but syscall code {syscall_code} is not a read syscall.")
@@ -905,7 +933,14 @@ class MipsSimulator:
             self.input_needed = True # Still need input
             self.state = "input_wait" # Remain waiting
             return False # Indicate input was NOT successfully processed
-        except Exception as e: # Catch memory errors or others
+        except AddressError as e: # read_string into a bad buffer: an exception on the syscall, as in MARS
+            self.input_needed = False
+            self.state = "paused" # if a handler is loaded, execution continues there
+            try:
+                self._raise_exception(EXC_ADES, str(e), bad_vaddr=e.address)
+            except HardwareException:
+                return True # the input was taken; the program faulted
+        except Exception as e:
             self._runtime_error(f"Error processing provided input for syscall {syscall_code}: {e}")
             return False # Indicate input processing failed
 
