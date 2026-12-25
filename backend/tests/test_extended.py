@@ -606,6 +606,31 @@ def test_sbrk_can_hand_out_the_heap_up_to_its_last_word():
     assert sim.program_break == 0x103ffffc
 
 
+def test_print_string_has_no_length_limit():
+    text = "x" * 5000
+    state = build(f'.data\ns: .asciiz "{text}"\n.text\nla $a0, s\nli $v0, 4\nsyscall').run()
+    assert state["state"] == "finished" and state["output"] == text
+
+
+def test_print_string_prints_bytes_above_127():
+    state = build(".data\ns: .byte 65, 233, 66, 0\n.text\nla $a0, s\nli $v0, 4\nsyscall").run()
+    assert state["state"] == "finished" and state["output"] == "A\u00e9B"
+
+
+def test_print_string_without_a_nul_prints_up_to_the_end_of_its_segment():
+    state = build("""
+    li $a0, 0x103ffffe
+    li $t0, 65
+    sb $t0, 0($a0)
+    sb $t0, 1($a0)
+    li $v0, 4
+    syscall
+    """).run()
+    assert state["output"] == "AA"
+    assert state["error"].endswith(": address out of range 0x10400000")
+    assert cause_code(state) == 4 and state["cp0"]["badvaddr"] == 0x10400000
+
+
 def test_registers_start_with_the_values_mars_gives_them():
     # Probed with MARS 4.5: every other register, HI, LO and Cause start at 0
     sim = build("nop")
