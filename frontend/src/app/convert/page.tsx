@@ -2,10 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
-import { api } from '@/lib/api';
 import { bin, hex, TEXT_BASE, u32 } from '@/lib/format';
 import { decode } from '@/lib/mips';
-import { useStudio } from '@/lib/store';
+import { engine, useStudio } from '@/lib/store';
 import BitDecoder from '@/components/code/BitDecoder';
 import type { AssembleResult } from '@/lib/types';
 
@@ -45,7 +44,7 @@ export default function ConvertPage() {
     if (dir !== 'asm') return;
     const t = setTimeout(async () => {
       try {
-        const r = await api.assemble(src);
+        const r = await engine.assemble(src);
         setResult(r); setError(null);
         setSel((s) => Math.min(s, Math.max(0, r.machine_code.length - 1)));
       } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -66,7 +65,7 @@ export default function ConvertPage() {
     setDisOut(words.map((w) => ({ word: w, text: decode(w).text })));
     setSel((s) => Math.min(s, Math.max(0, words.length - 1)));
     if (!words.length) return;
-    api.disassemble(words.map((w) => '0x' + w.toString(16).padStart(8, '0'))).then((r) => {
+    engine.disassemble(words.map((w) => '0x' + w.toString(16).padStart(8, '0'))).then((r) => {
       const lines = (r.assembly_code || '').split('\n').filter((l) => l.trim().length);
       if (lines.length === words.length) setDisOut(words.map((w, i) => ({ word: w, text: lines[i].trim() })));
     }).catch(() => { /* client decoding already shown */ });

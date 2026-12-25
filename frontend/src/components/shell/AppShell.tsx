@@ -32,10 +32,11 @@ function useStatus() {
   const assembled = useStudio((s) => s.assembled);
   const loadedFor = useStudio((s) => s.loadedFor);
   const source = useStudio((s) => s.source);
-  const connected = useStudio((s) => s.connected);
+  const engineStatus = useStudio((s) => s.engineStatus);
   const problems = useStudio((s) => s.problems);
   return useMemo(() => {
-    if (connected === false) return { tone: 'error' as const, text: 'Simulator offline' };
+    if (engineStatus.phase === 'offline') return { tone: 'error' as const, text: 'Simulator offline' };
+    if (engineStatus.phase === 'starting') return { tone: 'quiet' as const, text: 'Starting the simulator…' };
     if (problems.length) return { tone: 'error' as const, text: `${problems.length} assembly ${problems.length === 1 ? 'error' : 'errors'}` };
     const words = assembled?.machine_code.length ?? 0;
     if (!sim || sim.state === 'idle' || loadedFor !== source) return { tone: 'quiet' as const, text: words ? `Ready · ${words} instructions` : 'Ready' };
@@ -51,7 +52,7 @@ function useStatus() {
       case 'error': return { tone: 'error' as const, text: `Stopped with an error at ${where}` };
       default: return { tone: 'quiet' as const, text: sim.state };
     }
-  }, [sim, assembled, loadedFor, source, connected, problems]);
+  }, [sim, assembled, loadedFor, source, engineStatus, problems]);
 }
 
 function Transport({ compact = false }: { compact?: boolean }) {

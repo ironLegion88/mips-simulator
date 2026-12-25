@@ -29,7 +29,7 @@ npm run build
 
 - `src/app/`: one route per view: `/` (Code), `/datapath`, `/memory`, `/profile`, `/convert` and `/learn`
 - `src/components/`: the shell and navigation, the code editor, the datapath and pipeline figures, and the inspector panels
-- `src/lib/api.ts`: every HTTP and Socket.IO call to the backend
+- `src/lib/engine/`: `types.ts` is the interface to the simulator and the rules it keeps; `http.ts` implements it with the backend's REST and Socket.IO API
 - `src/lib/store.ts`: the zustand store that holds the editor buffer, machine state and settings
 - `src/lib/types.ts`: TypeScript types for the state the backend returns
 - `src/lib/useMachine.ts`: the hook components use to read data derived from that state

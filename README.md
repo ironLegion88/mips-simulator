@@ -120,7 +120,7 @@ The frontend talks to `http://127.0.0.1:5001` unless you set `NEXT_PUBLIC_API_UR
 flowchart LR
   subgraph Browser["Browser (Next.js)"]
     UI["Code · Datapath · Memory<br/>Profile · Convert · Learn"] --> Store["zustand store"]
-    Store --> API["api.ts<br/>REST + Socket.IO"]
+    Store --> API["engine/<br/>REST + Socket.IO"]
   end
   API <--> Flask["Flask API<br/>backend/app.py"]
   Flask --> Session["Session: requests and runs<br/>backend/session.py"]
@@ -155,7 +155,7 @@ frontend/src/
   isa/mips32/             generated table and the decoder built on it
   app/                    routes: / (Code), datapath, memory, profile, convert, learn
   components/             editor, inspector, datapath and pipeline figures, app shell
-  lib/                    API client, store, decoding helpers, examples, reference
+  lib/                    engine/ (the interface to the simulator and its HTTP client), store, decoding helpers, examples, reference
 docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format
 ```
 
@@ -172,6 +172,7 @@ python -m pytest backend/tests
 npm ci
 npx tsc --noEmit                    # type-check
 npx tsc -p scripts/tsconfig.isa.json && node .isa-check/scripts/check-isa-golden.js   # decoder vs golden words
+npx tsc -p scripts/tsconfig.engine.json && node .engine-check/scripts/check-http-engine.js   # client vs live servers
 npm run lint
 npm run build                       # fails on type or lint errors too
 ```
