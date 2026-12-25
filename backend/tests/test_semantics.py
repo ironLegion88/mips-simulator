@@ -90,3 +90,26 @@ def test_load_records_its_access_and_step_back_restores():
     assert sim._last_mem == (DATA + 4, 4, False)
     sim.step_backward()
     assert sim.registers[9] == 0 and sim.pc == 0x00400000
+
+
+# The values MARS 4.5 prints for the same inputs (mars_programs/23_count_leading_bits)
+@pytest.mark.parametrize("word, value, expected", [
+    (0x71204020, 0x00000000, 32),                              # clz $t0, $t1
+    (0x71204020, 0xFFFFFFFF, 0),
+    (0x71204020, 0x00010000, 15),
+    (0x71204020, 0x00000001, 31),
+    (0x71204021, 0xFFFFFFFF, 32),                              # clo $t0, $t1
+    (0x71204021, 0x00000000, 0),
+    (0x71204021, 0xFFF0FFFF, 12),
+    (0x71204021, 0x80000000, 1),
+])
+def test_count_leading_bits(word, value, expected):
+    assert run_words([word], r9=value).registers[8] == expected
+
+
+def test_count_leading_bits_leaves_zero_alone_and_steps_back():
+    assert run_words([0x73200021], r25=0xFFFFFFFF).registers[0] == 0   # clo $zero, $t9
+    sim = run_words([0x71204020], r8=7)                                # clz $t0, $t1
+    assert sim.registers[8] == 32
+    sim.step_backward()
+    assert sim.registers[8] == 7 and sim.pc == 0x00400000

@@ -6,6 +6,7 @@ table existed: the assembler's and disassembler's maps from mips_consts.py, the 
 decode maps, and the client's maps and Learn-page reference from mips.ts and reference.ts. Each
 test rebuilds one of them from backend/isa/mips32/_table.py and compares. The fixture is frozen,
 so these tests keep guarding the table while the code that used the old maps moves onto it.
+Instructions added to the table since then are listed in ADDED and left out of the comparisons.
 """
 import json
 import os
@@ -22,7 +23,9 @@ with open(os.path.join(HERE, "fixtures", "legacy_instruction_tables.json"), enco
 PY = LEGACY["python"]
 TS = LEGACY["typescript"]
 
-REAL = [e for e in T.INSTRUCTIONS if e["kind"] == "real"]
+# Instructions added to the table after the hand-written tables were frozen
+ADDED = {"clz", "clo"}
+REAL = [e for e in T.INSTRUCTIONS if e["kind"] == "real" and e["name"] not in ADDED]
 PSEUDO = [e for e in T.INSTRUCTIONS if e["kind"] == "pseudo"]
 
 
@@ -63,6 +66,7 @@ COP1_ARITH = of_format("FR")
 
 
 def test_counts():
+    assert ADDED <= set(T.REAL)
     assert len(REAL) == 92
     assert len(PSEUDO) == 70
     assert len({e["name"] for e in REAL} & {e["name"] for e in PSEUDO}) == 29
@@ -151,7 +155,7 @@ def test_cop0():
     cop0 = of_format("COP0")
     assert {field(e, "op") for e in cop0} == {PY["COP0_OPCODE"]}
     assert by_name(cop0, lambda e: None if e["word"] is not None else field(e, "rs")) == PY["COP0_INSTRUCTIONS"]
-    assert REAL[T.REAL["eret"]]["word"] == PY["ERET_WORD"]
+    assert T.INSTRUCTIONS[T.REAL["eret"]]["word"] == PY["ERET_WORD"]
 
 
 # --- Pseudo-instructions -----------------------------------------------------------------------
@@ -201,7 +205,7 @@ def test_client_maps():
 
 
 def test_reference():
-    listed = [e for e in T.INSTRUCTIONS if e["does"]]
+    listed = [e for e in T.INSTRUCTIONS if e["does"] and e["name"] not in ADDED]
     reference = [[e["name"], f"{e['name']} {e['syntax']}".strip(),
                   "pseudo" if e["kind"] == "pseudo" else T.FORMATS[e["format"]]["family"],
                   e["group"], e["does"], e["note"]] for e in listed]
@@ -253,7 +257,7 @@ def test_old_table_names_still_import():
         if isinstance(v, set):
             return sorted(v)
         if isinstance(v, dict):
-            return {str(k): plain(x) for k, x in v.items()}
+            return {str(k): plain(x) for k, x in v.items() if k not in ADDED and not (isinstance(x, str) and x in ADDED)}
         return v
 
     for name, legacy in PY.items():

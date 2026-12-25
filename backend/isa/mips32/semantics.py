@@ -173,6 +173,15 @@ def lui(sim, d):
     sim._set_register(d['rt'], d['imm'] << 16)
 
 
+def clz(sim, d):
+    # 32 minus the position of the highest 1 bit; 32 for a zero register
+    sim._set_register(d['rd'], 32 - sim.registers[d['rs']].bit_length())
+
+
+def clo(sim, d):
+    sim._set_register(d['rd'], 32 - (~sim.registers[d['rs']] & MASK32).bit_length())
+
+
 # --- Multiply and divide -------------------------------------------------------------------------
 
 def mult(sim, d):
@@ -534,6 +543,7 @@ SEMANTICS = {
     "add": add, "addu": addu, "sub": sub, "subu": subu, "and": and_, "or": or_, "xor": xor, "nor": nor,
     "slt": slt, "sltu": sltu, "sll": sll, "srl": srl, "sra": sra, "sllv": sllv, "srlv": srlv, "srav": srav,
     "addi": addi, "addiu": addiu, "slti": slti, "sltiu": sltiu, "andi": andi, "ori": ori, "xori": xori, "lui": lui,
+    "clz": clz, "clo": clo,
     "mult": mult, "multu": multu, "div": div, "divu": divu, "mul": mul,
     "mfhi": mfhi, "mflo": mflo, "mthi": mthi, "mtlo": mtlo,
     "lb": lb, "lh": lh, "lw": lw, "lbu": lbu, "lhu": lhu, "sb": sb, "sh": sh, "sw": sw,
