@@ -66,8 +66,8 @@ export function Cp0() {
     { n: 13, name: 'Cause', v: c.cause, note: c.cause ? `exception code ${code}: ${EXC[code] ?? 'other'}` : 'no exception pending' },
     { n: 14, name: 'EPC', v: c.epc, note: 'where execution resumes after eret' },
     { n: 8, name: 'BadVAddr', v: c.badvaddr, note: 'the address that caused the last address error' },
-    { n: 9, name: 'Count', v: c.count, note: 'counts up once per instruction' },
-    { n: 11, name: 'Compare', v: c.compare, note: 'a timer interrupt fires when Count reaches it' },
+    { n: 9, name: 'Count', v: c.count, note: 'counts up once per instruction; MARS has no Count and reads 0' },
+    { n: 11, name: 'Compare', v: c.compare, note: 'holds what mtc0 writes; no timer interrupt is raised' },
   ];
   return (
     <table className="w-full border-collapse border-y border-rule">
