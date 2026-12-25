@@ -493,13 +493,17 @@ class MipsSimulator:
 
     # --- Simulation Control ---
 
-    def step(self):
+    def step(self, count=1):
         """
-        Executes a single MIPS instruction located at the current PC.
+        Executes the MIPS instruction located at the current PC, or up to count instructions:
+        fewer if the program needs input, ends or fails first. Breakpoints do not stop it.
         Updates simulator state (PC, registers, memory, status).
         Returns the updated state dictionary.
         """
         self._step_internal()
+        while count > 1 and self.state == "paused":
+            self._step_internal()
+            count -= 1
         return self.get_state()
 
     def _step_internal(self):
@@ -1074,14 +1078,14 @@ class MipsSimulator:
         return False
 
     def yield_state(self, step_limit=MAX_STEPS, min_interval=None, clock=time.monotonic,
-                    on_idle=None, idle_interval=0.005, prepared=False):
+                    idle_interval=None, prepared=False):
         """Generator that runs the program and yields simulator states.
 
         min_interval=None: yield after every instruction.
         min_interval=<seconds>: yield at most once per interval while running, and always
         yield the final state (paused / finished / error / input_wait / breakpoint).
-        on_idle: called about every idle_interval seconds so a cooperative server can
-        service other requests (e.g. a pause request) during a long run.
+        idle_interval=<seconds>: also yield None about that often, so the caller can serve
+        other requests (e.g. a pause request) during a long run.
         prepared=True: prepare_run() was already called by the caller."""
         if not prepared:
             if not self.prepare_run():
@@ -1123,8 +1127,8 @@ class MipsSimulator:
                 if now - last_emit >= min_interval:
                     last_emit = now
                     yield self.get_state()
-                if on_idle is not None and now - last_idle >= idle_interval:
-                    on_idle()
+                if idle_interval is not None and now - last_idle >= idle_interval:
+                    yield None
                     last_idle = clock()
 
         if steps_taken_this_run >= step_limit and self.state == "running":

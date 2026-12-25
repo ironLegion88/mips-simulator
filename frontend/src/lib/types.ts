@@ -74,6 +74,8 @@ export interface SimState {
   stats?: RunStats;
   cache?: { l1d: CacheState; l1i: CacheState };
   config?: SimConfig;
+  /** The latest run: an id to compare for equality, or null before the first one. */
+  run?: string | null;
 }
 
 export interface MachineWord {

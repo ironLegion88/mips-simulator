@@ -1132,17 +1132,25 @@ def test_throttled_run_stops_at_breakpoint_and_on_pause():
     sim.breakpoints = set()
 
     sim = build(INFINITE)
-    calls = []
+    idle = 0
+    for state in sim.yield_state(100000, min_interval=10.0, clock=FakeClock(), idle_interval=0.005):
+        if state is None:
+            idle += 1
+            if idle == 3:
+                sim.request_pause()
+    assert state["state"] == "paused" and state["error"] is None
+    assert idle == 3 and sim.steps_executed < 100
 
-    def on_idle():
-        calls.append(1)
-        if len(calls) == 3:
-            sim.request_pause()
 
-    states = list(sim.yield_state(100000, min_interval=10.0, clock=FakeClock(), on_idle=on_idle,
-                                  idle_interval=0.005))
-    assert states[-1]["state"] == "paused" and states[-1]["error"] is None
-    assert len(calls) == 3 and sim.steps_executed < 100
+def test_step_takes_a_count_and_stops_early():
+    sim = build(INFINITE)
+    sim.breakpoints = {TEXT_START + 8}
+    state = sim.step(7)
+    assert state["steps"] == 7 and state["state"] == "paused"       # breakpoints are for runs
+    assert build("li $t0, 1\nli $v0, 5\nsyscall\nnop").step(50)["state"] == "input_wait"
+    sim = build("li $v0, 10\nsyscall\nnop")
+    assert sim.step(50)["state"] == "finished" and sim.steps_executed == 2
+    assert sim.step(50)["steps"] == 2                               # nothing runs after the end
 
 
 # --------------------------------------------------------------------------- REST endpoints
@@ -1237,6 +1245,65 @@ def test_run_endpoint_streams_throttled_updates_and_final_state(client):
         check_contract(updates[-1])
     finally:
         sock.disconnect()
+
+
+@pytest.fixture
+def pushed(client):
+    """Waits for the pushed states to stop, then returns those that arrived since the last call."""
+    from backend import app as app_module
+    sock = app_module.socketio.test_client(app_module.app)
+
+    def states(seconds=0.3):
+        app_module.socketio.sleep(seconds)
+        return [e["args"][0] for e in sock.get_received() if e["name"] == "state_update"]
+
+    yield states
+    sock.disconnect()
+
+
+def test_loading_during_a_run_leaves_one_loop_stepping(client, pushed):
+    load_via_api(client, INFINITE)
+    client.post("/api/simulate/run", json={})
+    pushed(0.1)
+    load_via_api(client, INFINITE)
+    client.post("/api/simulate/run", json={"steps": 3000})
+    last = pushed(1.0)[-1]
+    assert last["state"] == "paused" and last["steps"] == 3000
+
+
+def test_pause_replies_with_the_paused_state_and_every_state_names_its_run(client, pushed):
+    load_via_api(client, INFINITE)
+    run = client.post("/api/simulate/run", json={}).get_json()["run"]
+    before = pushed(0.15)
+    paused = client.post("/api/simulate/pause", json={}).get_json()
+    assert paused["state"] == "paused" and paused["steps"] > 0
+    after = pushed()
+    assert after == [paused]
+    assert run and {s["run"] for s in before + after} == {run}
+
+
+def test_a_state_that_cannot_be_sent_ends_the_run(client, pushed, monkeypatch):
+    from backend import app as app_module
+    emit, failures = app_module.socketio.emit, [OSError("cannot send")]
+
+    def emit_failing_once(*args):
+        if failures:
+            raise failures.pop()
+        emit(*args)
+
+    monkeypatch.setattr(app_module.socketio, "emit", emit_failing_once)
+    load_via_api(client, INFINITE)
+    client.post("/api/simulate/run", json={})
+    states = pushed(0.4)
+    assert [s["state"] for s in states] == ["error"] and "cannot send" in states[0]["error"]
+    assert client.get("/api/simulate/state").get_json()["state"] == "error"
+
+
+def test_step_endpoint_takes_a_count(client):
+    load_via_api(client, INFINITE)
+    assert client.post("/api/simulate/step", json={"count": 25}).get_json()["steps"] == 25
+    assert client.post("/api/simulate/step").get_json()["steps"] == 26       # no body: one step
+    assert client.post("/api/simulate/step", json={"count": 0}).status_code == 400
 
 
 def test_state_endpoint_matches_contract(client):
