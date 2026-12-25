@@ -123,9 +123,10 @@ flowchart LR
     Store --> API["api.ts<br/>REST + Socket.IO"]
   end
   API <--> Flask["Flask API<br/>backend/app.py"]
-  Flask --> Asm["Preprocessor<br/>+ assembler"]
-  Flask --> Dis["Disassembler"]
-  Flask --> Sim["Functional simulator<br/>MMU · FPU · CP0 · file system"]
+  Flask --> Session["Session: requests and runs<br/>backend/session.py"]
+  Session --> Asm["Preprocessor<br/>+ assembler"]
+  Session --> Dis["Disassembler"]
+  Session --> Sim["Functional simulator<br/>MMU · FPU · CP0 · file system"]
   Sim --> Timing["Timing model<br/>pipeline + L1 caches"]
 ```
 
@@ -139,7 +140,8 @@ tools/                    gen_isa.py generates the instruction tables from it; t
 conformance/mips32/       programs for every documented machine choice, and reference traces of all test programs
 backend/
   isa/                    generated _table.py, bit-field helpers, semantics.py (one function per instruction)
-  app.py                  Flask REST + Socket.IO API
+  app.py                  Flask REST + Socket.IO API, a thin layer over session.py
+  session.py              one user's machine: checks and answers requests, runs programs in slices
   mips_preprocessor.py    macros and multi-file merge
   mips_assembler.py       assembler: pseudo-instructions, directives, encoding
   mips_disassembler.py    machine code back to assembly
