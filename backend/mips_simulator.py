@@ -474,7 +474,7 @@ class MipsSimulator:
         start = max(0, n - len(timing_deltas))
         tokens = []
         for i, rec in enumerate(self.exec_trace):
-            tok = model.record(rec.pc, rec.insn, rec.taken, rec.mem, want_undo=i >= start)
+            tok = model.record(rec, want_undo=i >= start)
             if i >= start:
                 tokens.append(tok)
         for delta, tok in zip(timing_deltas[len(timing_deltas) - len(tokens):], tokens):
@@ -551,14 +551,14 @@ class MipsSimulator:
             return False
         if instruction is not None:
             record = self.retired = delta["record"] = RetireRecord(
-                pc_before, instruction, self.pc, self._last_taken, mem=self._last_mem)
+                pc_before & MASK32, instruction, self.pc, self._last_taken, mem=self._last_mem)
             if self.state != "input_wait":
                 self._complete_record(record, delta)
-            delta["timing"] = self.timing.record(pc_before, instruction, self._last_taken, self._last_mem)
+            delta["timing"] = self.timing.record(record)
             if not self.exec_trace_truncated:
                 if delta["blocks"]:
                     # Replaying needs no syscall data, and a loop reading a file would fill the memory with it
-                    record = RetireRecord(pc_before, instruction, record.next_pc)
+                    record = RetireRecord(record.pc, instruction, record.next_pc)
                 self.exec_trace.append(record)
                 if len(self.exec_trace) > MAX_RETAINED_TRACE:
                     self.exec_trace_truncated = True
