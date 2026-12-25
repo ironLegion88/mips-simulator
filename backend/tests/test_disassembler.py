@@ -1,0 +1,147 @@
+# backend/tests/test_disassembler.py
+"""What the disassembler prints for each instruction, for words that match no instruction, and
+for the cases where the text depends on the PC or on a default operand."""
+import pytest
+
+from backend.isa.mips32 import _table as ISA
+from backend.mips_disassembler import MipsDisassembler
+
+# One word per real instruction, disassembled at PC 0x00400010
+EVERY_INSTRUCTION = [
+    ("015f4820", "add $t1, $t2, $ra"),
+    ("015f4821", "addu $t1, $t2, $ra"),
+    ("2149fffe", "addi $t1, $t2, -2"),
+    ("2549fffe", "addiu $t1, $t2, -2"),
+    ("015f4822", "sub $t1, $t2, $ra"),
+    ("015f4823", "subu $t1, $t2, $ra"),
+    ("015f4824", "and $t1, $t2, $ra"),
+    ("3149beef", "andi $t1, $t2, 0xbeef"),
+    ("015f4825", "or $t1, $t2, $ra"),
+    ("3549beef", "ori $t1, $t2, 0xbeef"),
+    ("015f4826", "xor $t1, $t2, $ra"),
+    ("3949beef", "xori $t1, $t2, 0xbeef"),
+    ("015f4827", "nor $t1, $t2, $ra"),
+    ("000a49c0", "sll $t1, $t2, 7"),
+    ("000a49c2", "srl $t1, $t2, 7"),
+    ("000a49c3", "sra $t1, $t2, 7"),
+    ("03ea4804", "sllv $t1, $t2, $ra"),
+    ("03ea4806", "srlv $t1, $t2, $ra"),
+    ("03ea4807", "srav $t1, $t2, $ra"),
+    ("3c09beef", "lui $t1, 0xbeef"),
+    ("015f482a", "slt $t1, $t2, $ra"),
+    ("015f482b", "sltu $t1, $t2, $ra"),
+    ("2949fffe", "slti $t1, $t2, -2"),
+    ("2d49fffd", "sltiu $t1, $t2, -3"),
+    ("8d49fffe", "lw $t1, -2($t2)"),
+    ("8549fffe", "lh $t1, -2($t2)"),
+    ("8149fffe", "lb $t1, -2($t2)"),
+    ("9149fffe", "lbu $t1, -2($t2)"),
+    ("9549fffe", "lhu $t1, -2($t2)"),
+    ("ad49fffe", "sw $t1, -2($t2)"),
+    ("a549fffe", "sh $t1, -2($t2)"),
+    ("a149fffe", "sb $t1, -2($t2)"),
+    ("112afffd", "beq $t1, $t2, 0x00400008"),
+    ("152afffd", "bne $t1, $t2, 0x00400008"),
+    ("1920fffd", "blez $t1, 0x00400008"),
+    ("1d20fffd", "bgtz $t1, 0x00400008"),
+    ("0520fffd", "bltz $t1, 0x00400008"),
+    ("0521fffd", "bgez $t1, 0x00400008"),
+    ("0530fffd", "bltzal $t1, 0x00400008"),
+    ("0531fffd", "bgezal $t1, 0x00400008"),
+    ("08100003", "j 0x0040000c"),
+    ("0c100003", "jal 0x0040000c"),
+    ("01200008", "jr $t1"),
+    ("01404809", "jalr $t1, $t2"),
+    ("012a0018", "mult $t1, $t2"),
+    ("012a0019", "multu $t1, $t2"),
+    ("012a001a", "div $t1, $t2"),
+    ("012a001b", "divu $t1, $t2"),
+    ("715f4802", "mul $t1, $t2, $ra"),
+    ("00004810", "mfhi $t1"),
+    ("00004812", "mflo $t1"),
+    ("01200011", "mthi $t1"),
+    ("01200013", "mtlo $t1"),
+    ("c523fffe", "lwc1 $f3, -2($t1)"),
+    ("e523fffe", "swc1 $f3, -2($t1)"),
+    ("d526fffe", "ldc1 $f6, -2($t1)"),
+    ("f526fffe", "sdc1 $f6, -2($t1)"),
+    ("460728c0", "add.s $f3, $f5, $f7"),
+    ("460728c1", "sub.s $f3, $f5, $f7"),
+    ("460728c2", "mul.s $f3, $f5, $f7"),
+    ("460728c3", "div.s $f3, $f5, $f7"),
+    ("460028c5", "abs.s $f3, $f5"),
+    ("460028c6", "mov.s $f3, $f5"),
+    ("460028c7", "neg.s $f3, $f5"),
+    ("462a4180", "add.d $f6, $f8, $f10"),
+    ("462a4181", "sub.d $f6, $f8, $f10"),
+    ("462a4182", "mul.d $f6, $f8, $f10"),
+    ("462a4183", "div.d $f6, $f8, $f10"),
+    ("46204185", "abs.d $f6, $f8"),
+    ("46204186", "mov.d $f6, $f8"),
+    ("46204187", "neg.d $f6, $f8"),
+    ("46051832", "c.eq.s $f3, $f5"),
+    ("4605183c", "c.lt.s $f3, $f5"),
+    ("4605183e", "c.le.s $f3, $f5"),
+    ("46283032", "c.eq.d $f6, $f8"),
+    ("4628303c", "c.lt.d $f6, $f8"),
+    ("4628303e", "c.le.d $f6, $f8"),
+    ("4501fffd", "bc1t 0x00400008"),
+    ("4500fffd", "bc1f 0x00400008"),
+    ("44891800", "mtc1 $t1, $f3"),
+    ("44091800", "mfc1 $t1, $f3"),
+    ("468028e0", "cvt.s.w $f3, $f5"),
+    ("462030e0", "cvt.s.d $f3, $f6"),
+    ("468019a1", "cvt.d.w $f6, $f3"),
+    ("460019a1", "cvt.d.s $f6, $f3"),
+    ("460028e4", "cvt.w.s $f3, $f5"),
+    ("462030e4", "cvt.w.d $f3, $f6"),
+    ("0000000c", "syscall"),
+    ("0000000d", "break"),
+    ("40097000", "mfc0 $t1, $14"),
+    ("40897000", "mtc0 $t1, $14"),
+    ("42000018", "eret"),
+]
+
+UNKNOWN_WORDS = [
+    ("0000003f", "Unknown R-type (funct=0x3f)"),
+    ("7000003f", "Unknown SPECIAL2 instruction (funct=0x3f)"),
+    ("46a00000", "Unknown COP1 instruction (fmt=0x15, funct=0x00)"),
+    ("4600003f", "Unknown COP1 instruction (fmt=0x10, funct=0x3f)"),
+    ("42800000", "Unknown COP0 instruction (rs=0x14)"),
+    ("041f0000", "Unknown REGIMM instruction (opcode=0x1, rt=31)"),
+    ("fc000000", "Unknown Instruction (opcode=0x3f)"),
+    ("4c000000", "Unknown Instruction (opcode=0x13)"),
+    ("46000004", "Unknown COP1 instruction (fmt=0x10, funct=0x04)"),
+]
+
+AT_PC = [
+    ("0120f809", 0x00400010, "jalr $t1"),
+    ("01204009", 0x00400010, "jalr $t0, $t1"),
+    ("00000000", 0x00000000, "nop"),
+    ("08100004", 0xf0000010, "j 0xf0400010"),
+    ("1000fffe", 0x00000000, "beq $zero, $zero, 0x-0000004"),
+    ("45000000", 0x00400010, "bc1f 0x00400014"),
+    ("45030001", 0x00400010, "bc1t 0x00400018"),
+    ("01095141", 0x00400010, "Unknown R-type (funct=0x01)"),
+]
+
+
+def test_every_real_instruction_is_listed():
+    names = [text.split()[0] for _, text in EVERY_INSTRUCTION]
+    assert sorted(names) == sorted(e["name"] for e in ISA.INSTRUCTIONS if e["kind"] == "real")
+
+
+@pytest.mark.parametrize("word, text", EVERY_INSTRUCTION + UNKNOWN_WORDS)
+def test_disassembly(word, text):
+    assert MipsDisassembler().disassemble_instruction(int(word, 16), 0x00400010) == text
+
+
+@pytest.mark.parametrize("word, pc, text", AT_PC)
+def test_disassembly_at_pc(word, pc, text):
+    assert MipsDisassembler().disassemble_instruction(int(word, 16), pc) == text
+
+
+def test_disassemble_lists_follow_the_pc():
+    result = MipsDisassembler().disassemble(["0x1000ffff", "0x08100000", "zz", "c"])
+    assert result["assembly_code"].splitlines() == [
+        "beq $zero, $zero, 0x00400000", "j 0x00400000", "Error line 3: Invalid hex input", "syscall"]
