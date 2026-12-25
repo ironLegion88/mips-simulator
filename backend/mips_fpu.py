@@ -15,7 +15,7 @@ class MipsFPU:
         try:
             return fs_val / ft_val
         except ZeroDivisionError:
-            if fs_val == 0.0:
+            if fs_val == 0.0 or math.isnan(fs_val):
                 return float('nan')
             else:
                 # Determine sign of infinity

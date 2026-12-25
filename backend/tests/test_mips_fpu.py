@@ -27,6 +27,20 @@ def test_div_s_by_zero_follows_ieee754():
     assert math.isnan(bits_to_float32(regs[10]))
 
 
+def test_nan_divided_by_zero_stays_nan():
+    state = run("""
+        mtc1 $zero, $f4
+        mtc1 $zero, $f5
+        div.s $f6, $f4, $f4      # NaN
+        div.s $f8, $f6, $f4
+        div.d $f10, $f4, $f4     # NaN
+        div.d $f12, $f10, $f4
+    """)
+    regs = state["fpu"]["registers"]
+    assert math.isnan(bits_to_float32(regs[8]))
+    assert math.isnan(bits_to_double(regs[12] | (regs[13] << 32)))
+
+
 def test_div_d_by_zero_follows_ieee754():
     state = run("""
         li.d $f2, 5.0
