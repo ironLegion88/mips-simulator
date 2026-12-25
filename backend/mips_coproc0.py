@@ -11,6 +11,7 @@ class MipsCoproc0:
     EPC = 14
 
     STATUS_EXL = 1 << 1
+    STATUS_RESET = 0x0000FF11   # as in MARS: every interrupt enabled, user mode
 
     def __init__(self):
         # Register mappings based on standard MIPS architecture:
@@ -19,7 +20,7 @@ class MipsCoproc0:
             8: 0,
             9: 0,
             11: 0,
-            12: 0,
+            12: self.STATUS_RESET,
             13: 0,
             14: 0,
         }
