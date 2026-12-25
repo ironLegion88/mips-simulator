@@ -322,19 +322,18 @@ export const useStudio = create<Store>((set, get) => {
         if (!(await loadProgram(r, ex.source))) return;
         const s = get().sim as SimState;
         const inputs = (p.get('input') ?? '').split(',').filter((v) => v.length);
-        const steps = Math.min(5000, Math.max(0, Number(p.get('step') ?? 0) || 0));
+        const target = Math.min(5000, Math.max(0, Math.floor(Number(p.get('step') ?? 0)) || 0));
         let cur = s;
-        for (let i = 0; i < steps; i++) {
+        while ((cur.steps ?? 0) < target && cur.state !== 'finished' && cur.state !== 'error') {
+          const before = cur;
           if (cur.state === 'input_wait') {
             const v = inputs.shift();
             if (v === undefined) break;
-            const prevState = cur;
             cur = await engine.input(v);
-            set({ prev: prevState, sim: cur });
+          } else {
+            cur = await engine.step(target - (cur.steps ?? 0));
+            if (cur.steps === before.steps) break;
           }
-          if (cur.state === 'finished' || cur.state === 'error') break;
-          const before = cur;
-          cur = await engine.step();
           set({ prev: before, sim: cur, changeTick: get().changeTick + 1 });
         }
         const tab = p.get('tab') as InspectorTab | null;
