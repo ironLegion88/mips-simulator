@@ -116,6 +116,7 @@ def test_a_malformed_header_is_refused(path, value):
     (EXAMPLE[:-2] + EXAMPLE[-1:], "counts 9 records, the trace has 8"),
     (EXAMPLE + EXAMPLE[-1:], "nothing after the end"),
     (EXAMPLE[:2] + ["{"], "line 3: not JSON"),
+    (EXAMPLE[:2] + ["[" * 200_000], "line 3: not JSON"),
     (EXAMPLE[:2] + ["{}"], "expected a header, record"),
     (EXAMPLE[:2] + ["[]"], "expected an object"),
 ])

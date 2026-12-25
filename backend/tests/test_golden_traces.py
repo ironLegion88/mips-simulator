@@ -150,6 +150,8 @@ def test_a_missing_or_damaged_reference_is_a_problem(folder):
     traces.write("03_sum_range", *run, folder)
     trace_file.write_text("\n".join(trace_file.read_text().splitlines()[:-1]))
     assert "not a valid trace" in traces.problems("03_sum_range", *run, folder)
+    trace_file.write_bytes(b"\xff\xfe")
+    assert "not a valid trace" in traces.problems("03_sum_range", *run, folder)     # so update writes it again
 
 
 def test_a_trace_without_a_program_is_a_problem(folder):
@@ -180,6 +182,9 @@ def test_the_command_line(tmp_path, capsys):
     other.write_text(out.read_text().replace('"exit_code":0', '"exit_code":1'))
     assert traces.main(["diff", str(out), str(other)]) == 1
     assert "the end line differs in exit_code" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        traces.main(["run", str(program), "--limit", "-5"])
+    assert "expected a number from 1" in capsys.readouterr().err
     program.write_text(".text\nfrobnicate\n")
     assert traces.main(["run", str(program)]) == 2
     assert "line 2" in capsys.readouterr().err
