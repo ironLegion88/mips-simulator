@@ -34,6 +34,8 @@
 #   format         a [formats] entry
 #   fixed          values of the fields that do not come from operands, or { word = 0x... } for an
 #                  instruction that has exactly one encoding
+#   also_key       fixed fields to check on decode besides the format's key, where another value of
+#                  the field is a different instruction (srl's rs: rotr)
 #   syntax         the operands in assembly order, e.g. "rt, offset(rs)"; also the reference text
 #   operands       name = type, or name = { type = ..., field = ... } when the operand's name differs
 #                  from the field it is encoded in (label, offset)
@@ -109,10 +111,11 @@ key = ["op", "fmt"]
 family = "FR"
 sources = ["rt", "fs"]
 
-# Branches on an FP condition code: tf picks true or false.
+# Branches on an FP condition code: tf picks true or false. Only code 0 is implemented, and nd = 1 is
+# the branch-likely form (bc1fl, bc1tl), which is not.
 [formats.FBRANCH]
 fields = { op = "31:26", fmt = "25:21", cc = "20:18", nd = "17", tf = "16", imm = "15:0" }
-key = ["op", "fmt", "tf"]
+key = ["op", "fmt", "cc", "nd", "tf"]
 family = "FI"
 
 # Coprocessor 0: the rs field picks the operation.
@@ -372,6 +375,7 @@ note = "sll $zero, $zero, 0 is the word 0x00000000, nop."
 name = "srl"
 format = "R"
 fixed = { op = 0x00, rs = 0x00, funct = 0x02 }
+also_key = ["rs"]             # rs = 1 is rotr
 syntax = "rd, rt, shamt"
 operands = { rd = "gpr", rt = "gpr", shamt = "shamt5" }
 reads = ["rt"]
@@ -417,6 +421,7 @@ does = "rd ← rt << (rs mod 32)"
 name = "srlv"
 format = "R"
 fixed = { op = 0x00, shamt = 0x00, funct = 0x06 }
+also_key = ["shamt"]          # shamt = 1 is rotrv
 syntax = "rd, rt, rs"
 operands = { rd = "gpr", rs = "gpr", rt = "gpr" }
 reads = ["rs", "rt"]
@@ -1268,6 +1273,7 @@ group = "Floating point"
 name = "c.eq.s"
 format = "FR"
 fixed = { op = 0x11, fmt = 0x10, fd = 0x00, funct = 0x32 }
+also_key = ["fd"]             # fd holds the condition code; only code 0 is implemented
 syntax = "fs, ft"
 operands = { fs = "fpr", ft = "fpr" }
 leading = "fcc0"
@@ -1282,6 +1288,7 @@ group = "Floating point"
 name = "c.lt.s"
 format = "FR"
 fixed = { op = 0x11, fmt = 0x10, fd = 0x00, funct = 0x3c }
+also_key = ["fd"]             # fd holds the condition code; only code 0 is implemented
 syntax = "fs, ft"
 operands = { fs = "fpr", ft = "fpr" }
 leading = "fcc0"
@@ -1297,6 +1304,7 @@ does = "FCC ← fs < ft"
 name = "c.le.s"
 format = "FR"
 fixed = { op = 0x11, fmt = 0x10, fd = 0x00, funct = 0x3e }
+also_key = ["fd"]             # fd holds the condition code; only code 0 is implemented
 syntax = "fs, ft"
 operands = { fs = "fpr", ft = "fpr" }
 leading = "fcc0"
@@ -1311,6 +1319,7 @@ group = "Floating point"
 name = "c.eq.d"
 format = "FR"
 fixed = { op = 0x11, fmt = 0x11, fd = 0x00, funct = 0x32 }
+also_key = ["fd"]             # fd holds the condition code; only code 0 is implemented
 syntax = "fs, ft"
 operands = { fs = "fprd", ft = "fprd" }
 leading = "fcc0"
@@ -1325,6 +1334,7 @@ group = "Floating point"
 name = "c.lt.d"
 format = "FR"
 fixed = { op = 0x11, fmt = 0x11, fd = 0x00, funct = 0x3c }
+also_key = ["fd"]             # fd holds the condition code; only code 0 is implemented
 syntax = "fs, ft"
 operands = { fs = "fprd", ft = "fprd" }
 leading = "fcc0"
@@ -1339,6 +1349,7 @@ group = "Floating point"
 name = "c.le.d"
 format = "FR"
 fixed = { op = 0x11, fmt = 0x11, fd = 0x00, funct = 0x3e }
+also_key = ["fd"]             # fd holds the condition code; only code 0 is implemented
 syntax = "fs, ft"
 operands = { fs = "fprd", ft = "fprd" }
 leading = "fcc0"
@@ -1352,7 +1363,7 @@ group = "Floating point"
 [[instruction]]
 name = "bc1t"
 format = "FBRANCH"
-fixed = { op = 0x11, fmt = 0x08, nd = 0x00, tf = 0x01 }
+fixed = { op = 0x11, fmt = 0x08, cc = 0x00, nd = 0x00, tf = 0x01 }
 syntax = "label"
 operands = { label = { type = "pcrel16", field = "imm" } }
 leading = "fcc0"
@@ -1368,7 +1379,7 @@ does = "Branch if the FP condition flag is set"
 [[instruction]]
 name = "bc1f"
 format = "FBRANCH"
-fixed = { op = 0x11, fmt = 0x08, nd = 0x00, tf = 0x00 }
+fixed = { op = 0x11, fmt = 0x08, cc = 0x00, nd = 0x00, tf = 0x00 }
 syntax = "label"
 operands = { label = { type = "pcrel16", field = "imm" } }
 leading = "fcc0"

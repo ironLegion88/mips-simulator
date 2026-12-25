@@ -202,12 +202,14 @@ function fieldsOf(spec: InstrSpec, b: Bits): Field[] {
 const FP_STEM = new Map<number, string>();
 const FP_SUFFIX = new Map<number, string>();
 const FP_SYNTAX = new Map<string, string>();
+const FP_NAMES = new Set<string>();
 for (const e of T.instructions) {
   if (e.kind !== 'real' || e.format !== 'FR') continue;
   const [stem, suffix] = splitFp(e.name);
   FP_STEM.set(e.fixed.funct, stem);
   FP_SUFFIX.set(e.fixed.fmt, suffix);
   FP_SYNTAX.set(stem, e.syntax);
+  FP_NAMES.add(e.name);
 }
 
 function unknown(b: Bits): Decoded {
@@ -226,6 +228,10 @@ function unknown(b: Bits): Decoded {
     case 0x11: {
       const stem = FP_STEM.get(b.funct) ?? '?';
       const suffix = FP_SUFFIX.get(b.rs) ?? '?';
+      // An unlisted format (bc1fl), or a listed name whose other fields rule it out (c.eq.s on condition 1).
+      if (stem === '?' || suffix === '?' || FP_NAMES.has(`${stem}.${suffix}`)) {
+        return { ...b, mnemonic: '?', format: 'R', klass: 'unknown', text: word, fields: rFields(b, '?') };
+      }
       const regs: Record<string, string> = { fd: f(b.shamt), fs: f(b.rd), ft: f(b.rt) };
       const text = `${stem}.${suffix} ${(FP_SYNTAX.get(stem) ?? 'fd, fs, ft').replace(/\w+/g, (n) => regs[n] ?? n)}`;
       return { ...b, mnemonic: `${stem}.${suffix}`, format: 'FR', klass: 'fp', text, fields: frFields(b, stem, suffix) };

@@ -5,6 +5,7 @@ import pytest
 
 from backend.isa.mips32 import _table as ISA
 from backend.isa.mips32.semantics import DISPATCH, SEMANTICS
+from backend.mips_disassembler import MipsDisassembler
 from backend.mips_simulator import MipsSimulator
 
 DATA = 0x10010000
@@ -25,6 +26,24 @@ def test_every_instruction_in_the_table_has_a_semantic_function():
         if entry["base"] is not None:
             assert callable(DISPATCH[i]), entry["name"]
     assert set(SEMANTICS) <= {e["name"] for e in ISA.INSTRUCTIONS}
+
+
+# Words that differ from an implemented instruction only in a field that makes them another one
+@pytest.mark.parametrize("word", [
+    0x00294842,     # rotr $t1, $t1, 1
+    0x01494846,     # rotrv $t1, $t1, $t2
+    0x45020002,     # bc1fl +2
+    0x45030002,     # bc1tl +2
+    0x45050002,     # bc1t 1, +2
+    0x46041132,     # c.eq.s 1, $f2, $f4
+    0x4624113c,     # c.lt.d 1, $f2, $f4
+])
+def test_words_of_unimplemented_variants_are_reserved(word):
+    sim = run_words([word, 0, 0, 0], r9=0x80000001, r10=1)
+    assert sim.state == "error" and sim.coproc0.read_reg(13) >> 2 & 0x1F == 10
+    assert sim.registers[9] == 0x80000001 and not sim.fpu.fcc and sim.pc == 0x00400000
+    result = MipsDisassembler().disassemble([f"{word:08x}"])
+    assert "nknown" in str(result)
 
 
 def test_jalr_reads_its_target_before_writing_the_link():
@@ -62,7 +81,7 @@ def test_words_that_match_no_instruction(word, message):
 
 
 @pytest.mark.parametrize("word, message", [
-    (0x4624107C, "'c.lt.d' needs even-numbered FP registers (got $f1)"),           # fd field odd
+    (0x4624083C, "'c.lt.d' needs even-numbered FP registers (got $f1)"),           # fs field odd
     (0x460010E1, "'cvt.d.s' needs an even-numbered destination register (got $f3)"),
 ])
 def test_double_precision_register_checks(word, message):

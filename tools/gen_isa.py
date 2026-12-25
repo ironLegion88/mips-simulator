@@ -32,7 +32,7 @@ OPERAND_KINDS = {
     "pseudodirect": {"bits", "scale"},
     "condition": {"accepts"},
 }
-REAL_KEYS = {"name", "format", "fixed", "syntax", "operands", "defaults", "leading", "reads", "writes",
+REAL_KEYS = {"name", "format", "fixed", "also_key", "syntax", "operands", "defaults", "leading", "reads", "writes",
              "class", "path", "traps", "memory", "group", "does", "note", "rtl", "origin"}
 PSEUDO_KEYS = {"name", "kind", "syntax", "expander", "size_estimate", "group", "does", "note", "rtl", "origin",
                "format", "fixed", "class", "path"}
@@ -205,7 +205,7 @@ def build(raw):
                     if not 0 <= _int(where, value) < (1 << codec.width(pieces)):
                         _fail(where, f"fixed {fname} = {value} does not fit the field")
                     base = codec.insert(base, pieces, value)
-                for fname in fmt["key"]:
+                for fname in fmt["key"] + list(e.get("also_key") or []):
                     if fname not in fixed:
                         _fail(where, f"key field {fname!r} of format {entry['format']} must be fixed")
                     match = codec.insert(match, fmt["fields"][fname], fixed[fname])
