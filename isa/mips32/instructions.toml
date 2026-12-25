@@ -456,6 +456,38 @@ group = "Logic & shifts"
 rtl = "{rt} ← {imm} << 16"
 does = "rt ← imm in the upper 16 bits, zeros below"
 
+[[instruction]]
+name = "clz"
+format = "R"
+fixed = { op = 0x1c, rt = 0x00, shamt = 0x00, funct = 0x20 }
+syntax = "rd, rs"
+operands = { rd = "gpr", rs = "gpr" }
+reads = ["rs"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS32"
+group = "Logic & shifts"
+rtl = "{rd} ← number of leading 0 bits in {rs}"
+does = "rd ← the number of 0 bits above the highest 1 in rs"
+note = "32 when rs is 0. A MIPS32 instruction."
+
+[[instruction]]
+name = "clo"
+format = "R"
+fixed = { op = 0x1c, rt = 0x00, shamt = 0x00, funct = 0x21 }
+syntax = "rd, rs"
+operands = { rd = "gpr", rs = "gpr" }
+reads = ["rs"]
+writes = ["rd"]
+class = "alu"
+path = "rtype"
+origin = "MIPS32"
+group = "Logic & shifts"
+rtl = "{rd} ← number of leading 1 bits in {rs}"
+does = "rd ← the number of 1 bits above the highest 0 in rs"
+note = "32 when rs is −1. A MIPS32 instruction."
+
 # --- Compare --------------------------------------------------------------------------------------
 
 [[instruction]]

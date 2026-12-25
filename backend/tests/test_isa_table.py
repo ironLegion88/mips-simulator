@@ -24,7 +24,7 @@ PY = LEGACY["python"]
 TS = LEGACY["typescript"]
 
 # Instructions added to the table after the hand-written tables were frozen
-ADDED = set()
+ADDED = {"clz", "clo"}
 REAL = [e for e in T.INSTRUCTIONS if e["kind"] == "real" and e["name"] not in ADDED]
 PSEUDO = [e for e in T.INSTRUCTIONS if e["kind"] == "pseudo"]
 

@@ -23,6 +23,8 @@
     {"name": "srlv", "word": 21508102, "operands": {"rd": 6, "rt": 8, "rs": 10}},
     {"name": "srav", "word": 21508103, "operands": {"rd": 6, "rt": 8, "rs": 10}},
     {"name": "lui", "word": 1007091709, "operands": {"rt": 6, "imm": 65533}},
+    {"name": "clz", "word": 1895837728, "operands": {"rd": 6, "rs": 8}},
+    {"name": "clo", "word": 1895837729, "operands": {"rd": 6, "rs": 8}},
     {"name": "slt", "word": 17444906, "operands": {"rd": 6, "rs": 8, "rt": 10}},
     {"name": "sltu", "word": 17444907, "operands": {"rd": 6, "rs": 8, "rt": 10}},
     {"name": "slti", "word": 688324600, "operands": {"rt": 6, "rs": 8, "imm": -8}},

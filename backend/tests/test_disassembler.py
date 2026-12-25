@@ -28,6 +28,8 @@ EVERY_INSTRUCTION = [
     ("03ea4806", "srlv $t1, $t2, $ra"),
     ("03ea4807", "srav $t1, $t2, $ra"),
     ("3c09beef", "lui $t1, 0xbeef"),
+    ("71404820", "clz $t1, $t2"),
+    ("71404821", "clo $t1, $t2"),
     ("015f482a", "slt $t1, $t2, $ra"),
     ("015f482b", "sltu $t1, $t2, $ra"),
     ("2949fffe", "slti $t1, $t2, -2"),
