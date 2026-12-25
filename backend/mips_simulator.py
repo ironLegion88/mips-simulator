@@ -934,7 +934,7 @@ class MipsSimulator:
             elif syscall_code == 14: # read from descriptor 0: up to $a2 bytes of the line and its
                  # newline; the next reads get the rest
                  files = self._files()
-                 files.stdin = (input_data + "\n").encode('latin-1', errors='replace')
+                 files.stdin = bytes(ord(char) & 0xFF for char in input_data + "\n")   # as read_string stores it
                  data = files.read(STDIN, self.registers[6])
                  self.persistent_output += input_data + "\n"
                  self._set_register(2, len(data))
