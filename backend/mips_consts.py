@@ -47,107 +47,6 @@ REGISTER_MAP_REV = {v: k for k, v in REGISTER_MAP.items() if k.startswith('$') a
                                                                                                  '$28','$29','$30','$31']}
 REGISTER_MAP_REV[0] = '$zero' # Ensure $zero is preferred name for 0
 
-# --- Define Formats ---
-# R-Type: Specify order of rd, rs, rt, shamt
-R_TYPE_FORMATS = {
-    # rd, rs, rt
-    "add": ["rd", "rs", "rt"], "addu": ["rd", "rs", "rt"], "sub": ["rd", "rs", "rt"],
-    "subu": ["rd", "rs", "rt"], "and": ["rd", "rs", "rt"], "or": ["rd", "rs", "rt"],
-    "xor": ["rd", "rs", "rt"], "nor": ["rd", "rs", "rt"], "slt": ["rd", "rs", "rt"],
-    "sltu": ["rd", "rs", "rt"],
-    # rd, rt, rs
-    "sllv": ["rd", "rt", "rs"], "srlv": ["rd", "rt", "rs"], "srav": ["rd", "rt", "rs"],
-    # rd, rt, shamt
-    "sll": ["rd", "rt", "shamt"], "srl": ["rd", "rt", "shamt"], "sra": ["rd", "rt", "shamt"],
-    # rs
-    "jr": ["rs"], "mthi": ["rs"], "mtlo": ["rs"],
-    # rd
-    "mfhi": ["rd"], "mflo": ["rd"],
-    # rs, rt
-    "mult": ["rs", "rt"], "multu": ["rs", "rt"], "div": ["rs", "rt"], "divu": ["rs", "rt"],
-    # jalr: rd, rs (or just rs, rd defaults to $ra=31)
-    "jalr": ["rd", "rs"],
-    "syscall": [], # R-type format, funct 0x0c
-    "break": [],   # R-type format, funct 0x0d
-}
-
-# I-Type: Specify order of rt, rs, imm/label
-I_TYPE_FORMATS = {
-    # rt, rs, imm
-    "addi": ["rt", "rs", "imm"], "addiu": ["rt", "rs", "imm"], "slti": ["rt", "rs", "imm"],
-    "sltiu": ["rt", "rs", "imm"], "andi": ["rt", "rs", "imm"], "ori": ["rt", "rs", "imm"],
-    "xori": ["rt", "rs", "imm"],
-    # rt, imm(rs) -> parsed as rt, imm, rs
-    "lw": ["rt", "imm", "rs"], "sw": ["rt", "imm", "rs"], "lb": ["rt", "imm", "rs"],
-    "lbu": ["rt", "imm", "rs"], "lh": ["rt", "imm", "rs"], "lhu": ["rt", "imm", "rs"],
-    "sb": ["rt", "imm", "rs"], "sh": ["rt", "imm", "rs"],
-    # rt, imm
-    "lui": ["rt", "imm"],
-    # rs, rt, label
-    "beq": ["rs", "rt", "label"], "bne": ["rs", "rt", "label"],
-    # rs, label (rt field used for opcode variant)
-    "blez": ["rs", "label"], "bgtz": ["rs", "label"], "bltz": ["rs", "label"], "bgez": ["rs", "label"],
-    "bltzal": ["rs", "label"], "bgezal": ["rs", "label"],
-}
-
-# J-Type: Specify order of target
-J_TYPE_FORMATS = {
-    "j": ["target"], "jal": ["target"],
-}
-
-
-# --- Update Opcode/Funct Maps ---
-R_TYPE_FUNCT = {
-    "add": 0x20, "addu": 0x21, "sub": 0x22, "subu": 0x23,
-    "and": 0x24, "or": 0x25, "xor": 0x26, "nor": 0x27,
-    "slt": 0x2a, "sltu": 0x2b,
-    "sll": 0x00, "srl": 0x02, "sra": 0x03,
-    "sllv": 0x04, "srlv": 0x06, "srav": 0x07,
-    "jr": 0x08, "jalr": 0x09,
-    "syscall": 0x0c, "break": 0x0d, # Added syscall, break
-    "mfhi": 0x10, "mthi": 0x11, "mflo": 0x12, "mtlo": 0x13,
-    "mult": 0x18, "multu": 0x19, "div": 0x1a, "divu": 0x1b,
-}
-
-I_TYPE_OPCODE = {
-    "addi": 0x8, "addiu": 0x9, "slti": 0xa, "sltiu": 0xb,
-    "andi": 0xc, "ori": 0xd, "xori": 0xe, "lui": 0xf,
-    "lw": 0x23, "lb": 0x20, "lh": 0x21, "lbu": 0x24, "lhu": 0x25,
-    "sw": 0x2b, "sb": 0x28, "sh": 0x29,
-    "beq": 0x4, "bne": 0x5,
-    "blez": 0x6, # rt = 0
-    "bgtz": 0x7, # rt = 0
-    # REGIMM (opcode 0x1) instructions have rt field specifying variant
-    "bltz": 0x1, # rt = 0
-    "bgez": 0x1, # rt = 1
-    "bltzal": 0x1, # rt = 16 (0x10)
-    "bgezal": 0x1, # rt = 17 (0x11)
-}
-
-J_TYPE_OPCODE = {
-    "j": 0x2, "jal": 0x3,
-}
-
-# --- Reverse Maps for Disassembler ---
-OPCODE_MAP_REV = {
-    0x0: "R-type",
-    0x1: "REGIMM",
-    **{v: k for k, v in I_TYPE_OPCODE.items() if k not in ["bltz", "bgez", "bltzal", "bgezal"]}, # Use opcode 1 map
-    **{v: k for k, v in J_TYPE_OPCODE.items()},
-}
-OPCODE_MAP_REV[0x6] = 'blez'
-OPCODE_MAP_REV[0x7] = 'bgtz'
-
-FUNCT_MAP_REV = {v: k for k, v in R_TYPE_FUNCT.items()}
-# Note: syscall/break already added via R_TYPE_FUNCT
-
-REGIMM_RT_MAP_REV = { # For Opcode 0x1
-    0x0: 'bltz',
-    0x1: 'bgez',
-    0x10: 'bltzal', # Added
-    0x11: 'bgezal', # Added
-}
-
 # --- Pseudo Instructions and Handlers ---
 # Map pseudo instruction name to a handler function in MipsAssembler
 # These functions will take (parsed_line, symbol_table, current_address)
@@ -473,7 +372,7 @@ DIRECTIVES = {
 import struct as _struct
 import re as _re
 
-from backend.isa.mips32._table import INSTRUCTIONS as _ISA_INSTRUCTIONS
+from backend.isa.mips32._table import INSTRUCTIONS as _ISA_INSTRUCTIONS, REAL as _ISA_REAL
 
 _CHAR_ESCAPES = {'n': 10, 't': 9, 'r': 13, '0': 0, '\\': 92, "'": 39, '"': 34}
 
@@ -510,64 +409,6 @@ def split_operands(text):
     return [p.strip() for p in parts if p.strip()]
 
 FP_REGISTER_MAP = {f"$f{i}": i for i in range(32)}
-
-# SPECIAL2 (opcode 0x1C) instructions: name -> funct
-SPECIAL2_OPCODE = 0x1C
-SPECIAL2_FUNCT = {"mul": 0x02}
-SPECIAL2_FORMATS = {"mul": ["rd", "rs", "rt"]}
-
-# FPU load/store (I-type with an FP register in the rt field)
-FP_MEM_OPCODE = {"lwc1": 0x31, "ldc1": 0x35, "swc1": 0x39, "sdc1": 0x3D}
-FP_MEM_DOUBLE = {"ldc1", "sdc1"}
-
-COP1_OPCODE = 0x11
-COP1_FMT = {"s": 0x10, "d": 0x11, "w": 0x14}
-COP1_RS_MF = 0x00
-COP1_RS_MT = 0x04
-COP1_RS_BC = 0x08
-
-# name -> {"kind", "fmt", "funct", "ops": operand list, "double": operand names holding doubles}
-COP1_INSTRUCTIONS = {}
-for _fmt in ("s", "d"):
-    _dbl = {"fd", "fs", "ft"} if _fmt == "d" else set()
-    for _name, _funct in (("add", 0x00), ("sub", 0x01), ("mul", 0x02), ("div", 0x03)):
-        COP1_INSTRUCTIONS[f"{_name}.{_fmt}"] = {"kind": "arith", "fmt": COP1_FMT[_fmt], "funct": _funct,
-                                                "ops": ["fd", "fs", "ft"], "double": _dbl}
-    for _name, _funct in (("abs", 0x05), ("mov", 0x06), ("neg", 0x07)):
-        COP1_INSTRUCTIONS[f"{_name}.{_fmt}"] = {"kind": "arith", "fmt": COP1_FMT[_fmt], "funct": _funct,
-                                                "ops": ["fd", "fs"], "double": _dbl}
-    for _name, _funct in (("eq", 0x32), ("lt", 0x3C), ("le", 0x3E)):
-        COP1_INSTRUCTIONS[f"c.{_name}.{_fmt}"] = {"kind": "compare", "fmt": COP1_FMT[_fmt], "funct": _funct,
-                                                  "ops": ["fs", "ft"], "double": _dbl}
-# cvt.<dest>.<src>: the fmt field holds the SOURCE format, funct selects the destination format
-for _dst, _funct in (("s", 0x20), ("d", 0x21), ("w", 0x24)):
-    for _src in ("s", "d", "w"):
-        if _src == _dst:
-            continue
-        _dbl = set()
-        if _dst == "d":
-            _dbl.add("fd")
-        if _src == "d":
-            _dbl.add("fs")
-        COP1_INSTRUCTIONS[f"cvt.{_dst}.{_src}"] = {"kind": "arith", "fmt": COP1_FMT[_src], "funct": _funct,
-                                                   "ops": ["fd", "fs"], "double": _dbl}
-COP1_INSTRUCTIONS["mfc1"] = {"kind": "move", "rs": COP1_RS_MF, "ops": ["rt", "fs"], "double": set()}
-COP1_INSTRUCTIONS["mtc1"] = {"kind": "move", "rs": COP1_RS_MT, "ops": ["rt", "fs"], "double": set()}
-COP1_INSTRUCTIONS["bc1f"] = {"kind": "branch", "tf": 0, "ops": ["label"], "double": set()}
-COP1_INSTRUCTIONS["bc1t"] = {"kind": "branch", "tf": 1, "ops": ["label"], "double": set()}
-
-COP0_OPCODE = 0x10
-COP0_INSTRUCTIONS = {"mfc0": 0x00, "mtc0": 0x04, "eret": None}
-ERET_WORD = 0x42000018
-
-# Reverse maps for the disassembler
-COP1_REV = {}
-for _n, _d in COP1_INSTRUCTIONS.items():
-    if "fmt" in _d:
-        COP1_REV[(_d["fmt"], _d["funct"])] = _n
-FP_MEM_OPCODE_REV = {v: k for k, v in FP_MEM_OPCODE.items()}
-SPECIAL2_FUNCT_REV = {v: k for k, v in SPECIAL2_FUNCT.items()}
-
 
 def float_to_bits32(value):
     """IEEE-754 single bit pattern of a Python float (overflow rounds to +/-inf)."""
@@ -740,3 +581,66 @@ PSEUDO_HANDLERS = {_handler_key(e["name"]): _EXPANDERS[e["expander"]](e["name"])
 # (e.g. a forward-referenced label). Pass 1 is iterated until label addresses are stable.
 PSEUDO_SIZE_ESTIMATE = {_handler_key(e["name"]): e["size_estimate"]
                         for e in _PSEUDO_ENTRIES if e["size_estimate"] is not None}
+
+
+# --- Opcode tables of earlier versions -----------------------------------------------------------
+# Derived from the instruction table so that code importing them keeps working. Nothing in the
+# backend uses them; read backend/isa/mips32/_table.py instead.
+from backend.isa import codec as _codec  # noqa: E402
+from backend.isa.mips32._table import FORMATS as _FORMATS, OPERAND_TYPES as _OPERAND_TYPES  # noqa: E402
+
+
+def _field(entry, name):
+    return _codec.extract(entry["base"], _FORMATS[entry["format"]]["fields"][name])
+
+
+def _real(*formats):
+    return [e for e in _ISA_INSTRUCTIONS if e["kind"] == "real" and e["format"] in formats]
+
+
+def _operand_fields(entry):
+    """Operand order as the old tables wrote it: the field, or 'label' for a branch target."""
+    return [("label" if _OPERAND_TYPES[t]["kind"] == "pcrel" else f) for _, t, f in entry["operands"]]
+
+
+_SPECIAL = [e for e in _real("R") if _field(e, "op") == 0]
+_SPECIAL2 = [e for e in _real("R") if _field(e, "op") != 0]
+R_TYPE_FORMATS = {e["name"]: _operand_fields(e) for e in _SPECIAL}
+R_TYPE_FUNCT = {e["name"]: _field(e, "funct") for e in _SPECIAL}
+I_TYPE_FORMATS = {e["name"]: _operand_fields(e) for e in _real("I", "REGIMM")}
+I_TYPE_OPCODE = {e["name"]: _field(e, "op") for e in _real("I", "REGIMM")}
+J_TYPE_FORMATS = {e["name"]: _operand_fields(e) for e in _real("J")}
+J_TYPE_OPCODE = {e["name"]: _field(e, "op") for e in _real("J")}
+OPCODE_MAP_REV = {0x0: "R-type", 0x1: "REGIMM", **{_field(e, "op"): e["name"] for e in _real("I", "J")}}
+FUNCT_MAP_REV = {v: k for k, v in R_TYPE_FUNCT.items()}
+REGIMM_RT_MAP_REV = {_field(e, "rt"): e["name"] for e in _real("REGIMM")}
+SPECIAL2_OPCODE = _field(_SPECIAL2[0], "op")
+SPECIAL2_FUNCT = {e["name"]: _field(e, "funct") for e in _SPECIAL2}
+SPECIAL2_FORMATS = {e["name"]: _operand_fields(e) for e in _SPECIAL2}
+SPECIAL2_FUNCT_REV = {v: k for k, v in SPECIAL2_FUNCT.items()}
+FP_MEM_OPCODE = {e["name"]: _field(e, "op") for e in _real("FMEM")}
+FP_MEM_DOUBLE = {e["name"] for e in _real("FMEM") if e["operands"][0][1] == "fprd"}
+FP_MEM_OPCODE_REV = {v: k for k, v in FP_MEM_OPCODE.items()}
+COP1_OPCODE = _field(_real("FR")[0], "op")
+COP1_FMT = {e["name"].rsplit(".", 1)[1]: _field(e, "fmt") for e in _real("FR")}
+COP1_RS_MF, COP1_RS_MT = (_field(_ISA_INSTRUCTIONS[_ISA_REAL[n]], "fmt") for n in ("mfc1", "mtc1"))
+COP1_RS_BC = _field(_ISA_INSTRUCTIONS[_ISA_REAL["bc1t"]], "fmt")
+
+
+def _cop1_entry(e):
+    ops = [name for name, _, _ in e["operands"]]
+    double = {name for name, t, _ in e["operands"] if t == "fprd"}
+    if e["format"] == "FR":
+        return {"kind": "compare" if e["leading"] else "arith", "fmt": _field(e, "fmt"), "funct": _field(e, "funct"),
+                "ops": ops, "double": double}
+    if e["format"] == "FMOVE":
+        return {"kind": "move", "rs": _field(e, "fmt"), "ops": ops, "double": double}
+    return {"kind": "branch", "tf": _field(e, "tf"), "ops": ops, "double": double}
+
+
+# name -> {"kind", "fmt", "funct", "ops": operand list, "double": operand names holding doubles}
+COP1_INSTRUCTIONS = {e["name"]: _cop1_entry(e) for e in _real("FR", "FMOVE", "FBRANCH")}
+COP1_REV = {(_field(e, "fmt"), _field(e, "funct")): e["name"] for e in _real("FR")}
+COP0_OPCODE = _field(_real("COP0")[0], "op")
+COP0_INSTRUCTIONS = {e["name"]: (None if e["word"] is not None else _field(e, "rs")) for e in _real("COP0")}
+ERET_WORD = _ISA_INSTRUCTIONS[_ISA_REAL["eret"]]["word"]

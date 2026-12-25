@@ -243,3 +243,25 @@ def test_generated_files_are_current():
     from tools import gen_isa
 
     assert gen_isa.main(["--check"]) == 0
+
+
+def test_old_table_names_still_import():
+    """mips_consts keeps the names of the old opcode tables, derived from the generated table."""
+    from backend import mips_consts as C
+
+    def plain(v):
+        if isinstance(v, set):
+            return sorted(v)
+        if isinstance(v, dict):
+            return {str(k): plain(x) for k, x in v.items()}
+        return v
+
+    for name, legacy in PY.items():
+        if name.startswith("timing.") or name in ("PSEUDO_INSTRUCTIONS", "PSEUDO_SIZE_ESTIMATE"):
+            continue
+        value = getattr(C, name)
+        if name == "COP1_INSTRUCTIONS":
+            legacy = {n: {**v, "double": sorted(set(v["double"]) & set(v["ops"]))} for n, v in legacy.items()}
+        if name == "COP1_REV":
+            value = sorted([fmt, funct, n] for (fmt, funct), n in value.items())
+        assert plain(value) == legacy, name
