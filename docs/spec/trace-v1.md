@@ -169,7 +169,7 @@ Each row names programs in [`conformance/mips32/programs/`](../../conformance/mi
 | `div` of −2³¹ by −1 | LO = `0x80000000`, HI = 0 | `multiply_divide` |
 | `mul` | also writes HI and LO, with the product as `mult` leaves it | `multiply_divide` |
 | `jalr` with `rd` = `$zero` | jumps and drops the link | `branches` |
-| `jalr` with `rd` = `rs` | jumps to the old value of the register | `branches` |
+| `jalr` with `rd` = `rs` | writes the link first, so it jumps to PC + 4 | `branches` |
 | `jr`, `jalr` to a misaligned address | the jump completes; the next fetch fails | `error_misaligned_jump` |
 | `bltzal`, `bgezal` not taken | do not write `$ra` | `branches` |
 
