@@ -46,9 +46,9 @@ def test_words_of_unimplemented_variants_are_reserved(word):
     assert "nknown" in str(result)
 
 
-def test_jalr_reads_its_target_before_writing_the_link():
+def test_jalr_writes_the_link_before_reading_its_target():
     sim = run_words([0x01004009, 0, 0, 0], r8=0x0040000C)     # jalr $t0, $t0
-    assert sim.pc == 0x0040000C
+    assert sim.pc == 0x00400004             # MARS 4.5 goes on at the next instruction too
     assert sim.registers[8] == 0x00400004
 
 

@@ -380,9 +380,8 @@ def jr(sim, d):
 
 
 def jalr(sim, d):
-    target_addr = sim.registers[d['rs']]
     sim._set_register(d['rd'], _link(sim))      # rd = $zero throws the link away
-    return target_addr
+    return sim.registers[d['rs']]               # with rd = rs, which MIPS32 leaves open, the link itself, as in MARS
 
 
 def bc1t(sim, d):

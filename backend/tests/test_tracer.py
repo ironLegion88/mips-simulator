@@ -96,7 +96,7 @@ def test_loads_and_stores(source, size, is_write, data, written):
     ("jal over\nnop\nover: nop", {}, T + 8, {"taken": True, "gpr": ((31, T + 4),)}),
     ("jr $t0\nnop", {"r8": T + 4}, T + 4, {"taken": True}),
     ("jalr $zero, $t0\nnop", {"r8": T + 4}, T + 4, {"taken": True}),
-    ("jalr $t0, $t0\nnop\nnop", {"r8": T + 8}, T + 8, {"taken": True, "gpr": ((8, T + 4),)}),
+    ("jalr $t0, $t0\nnop\nnop", {"r8": T + 8}, T + 4, {"taken": True, "gpr": ((8, T + 4),)}),
     ("bc1f over\nnop\nover: nop", {}, T + 8, {"taken": True}),
     ("eret", {}, 0, {"taken": True, "cp0": ((STATUS, 0xFF11),)}),
 ])

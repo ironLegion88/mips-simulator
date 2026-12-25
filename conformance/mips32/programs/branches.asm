@@ -3,8 +3,6 @@
 helper: li    $a0, 100
         j     show                 # show returns to helper's caller
 
-back:   jr    $t1
-
         .globl main
 main:   li    $s0, -1
         li    $s1, 1
@@ -45,8 +43,8 @@ a7:     addiu $a0, $a0, 64
         jal   helper
         la    $t0, helper
         jalr  $t0
-        la    $t1, back
-        jalr  $t1, $t1             # jumps to the old $t1; back returns through the new one
+        la    $t1, bad
+        jalr  $t1, $t1             # writes the link first, so it goes on here and not at bad
         la    $t0, a8
         li    $ra, 9
         jalr  $zero, $t0           # no link
