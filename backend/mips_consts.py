@@ -449,37 +449,15 @@ def _make_rotate(name):
     return handler
 
 
-PSEUDO_INSTRUCTIONS = {
-    "move": "_expand_move", "clear": "_expand_clear", "nop": "_expand_nop",
-    "li": "_expand_li", "la": "_expand_la",
-    **{name: f"_expand_{name}" for name in _COMPARE_BRANCHES},
-    "b": "_expand_b", "beqz": "_expand_beqz", "bnez": "_expand_bnez",
-    "neg": "_expand_neg", "negu": "_expand_negu", "not": "_expand_not", "abs": "_expand_abs",
-    "div": "_expand_div", "divu": "_expand_divu", "rem": "_expand_rem", "remu": "_expand_remu",
-    **{name: f"_expand_{name}" for name in _ALU_CONSTANT},
-    **{name: f"_expand_{name}" for name in _SET_FORMS},
-    "rol": "_expand_rol", "ror": "_expand_ror",
+# rd, rs forms of the unary pseudo-instructions
+_UNARY_FORMS = {
+    "neg": lambda d, s: [_ins("sub", d, "$zero", s)],
+    "negu": lambda d, s: [_ins("subu", d, "$zero", s)],
+    "not": lambda d, s: [_ins("nor", d, s, "$zero")],
+    "abs": lambda d, s: [_ins("sra", "$at", s, "31"), _ins("xor", d, "$at", s), _ins("subu", d, d, "$at")],
 }
-
-# Map handler keys to actual functions (defined above or within MipsAssembler)
-# This separation allows functions to be defined elsewhere if needed.
-PSEUDO_HANDLERS = {
-    "_expand_move": _expand_move, "_expand_clear": _expand_clear, "_expand_nop": _expand_nop,
-    "_expand_li": _expand_li, "_expand_la": _expand_la,
-    **{f"_expand_{name}": _make_compare_branch(name) for name in _COMPARE_BRANCHES},
-    "_expand_b": _expand_b,
-    "_expand_beqz": _make_branch_zero("beq"), "_expand_bnez": _make_branch_zero("bne"),
-    "_expand_neg": _make_unary(lambda d, s: [_ins("sub", d, "$zero", s)]),
-    "_expand_negu": _make_unary(lambda d, s: [_ins("subu", d, "$zero", s)]),
-    "_expand_not": _make_unary(lambda d, s: [_ins("nor", d, s, "$zero")]),
-    "_expand_abs": _make_unary(lambda d, s: [_ins("sra", "$at", s, "31"), _ins("xor", d, "$at", s),
-                                             _ins("subu", d, d, "$at")]),
-    "_expand_div": _make_divide("div", "mflo"), "_expand_divu": _make_divide("divu", "mflo"),
-    "_expand_rem": _make_divide("div", "mfhi"), "_expand_remu": _make_divide("divu", "mfhi"),
-    **{f"_expand_{name}": _make_alu(name) for name in _ALU_CONSTANT},
-    **{f"_expand_{name}": _make_set(name) for name in _SET_FORMS},
-    "_expand_rol": _make_rotate("rol"), "_expand_ror": _make_rotate("ror"),
-}
+# div/divu/rem/remu rd, rs, rt: the divide instruction, and where the result is read from
+_DIVIDE_FORMS = {"div": ("div", "mflo"), "divu": ("divu", "mflo"), "rem": ("div", "mfhi"), "remu": ("divu", "mfhi")}
 
 # --- Directives Set ---
 DIRECTIVES = {
@@ -494,6 +472,8 @@ DIRECTIVES = {
 # =====================================================================
 import struct as _struct
 import re as _re
+
+from backend.isa.mips32._table import INSTRUCTIONS as _ISA_INSTRUCTIONS
 
 _CHAR_ESCAPES = {'n': 10, 't': 9, 'r': 13, '0': 0, '\\': 92, "'": 39, '"': 34}
 
@@ -679,8 +659,6 @@ def _make_memory_op(base, form):
     return handler
 
 
-_INT_MEMORY_OPS = ("lw", "sw", "lb", "lbu", "lh", "lhu", "sb", "sh")
-_FP_MEMORY_OPS = ("lwc1", "swc1", "ldc1", "sdc1")
 _FP_MEMORY_PSEUDO = {"l.s": "lwc1", "s.s": "swc1", "l.d": "ldc1", "s.d": "sdc1"}
 
 
@@ -726,25 +704,39 @@ def _expand_li_d(parsed_line, symbol_table, current_address):
             _load_word_into_fpr(bits >> 32, f"$f{reg + 1}"))
 
 
-PSEUDO_INSTRUCTIONS.update({
-    **{name: f"_expand_{name}" for name in _INT_MEMORY_OPS + _FP_MEMORY_OPS},
-    "l.s": "_expand_l_s", "s.s": "_expand_s_s", "l.d": "_expand_l_d", "s.d": "_expand_s_d",
-    "li.s": "_expand_li_s", "li.d": "_expand_li_d",
-})
-PSEUDO_HANDLERS.update({
-    **{f"_expand_{name}": _make_memory_op(name, "int") for name in _INT_MEMORY_OPS},
-    **{f"_expand_{name}": _make_memory_op(name, "fp") for name in _FP_MEMORY_OPS},
-    **{f"_expand_{name.replace('.', '_')}": _make_memory_op(base, "fp_pseudo")
-       for name, base in _FP_MEMORY_PSEUDO.items()},
-    "_expand_li_s": _expand_li_s, "_expand_li_d": _expand_li_d,
-})
+# How each pseudo-instruction expands: the instruction table names an expander for every
+# pseudo-instruction, and each expander here makes the handler for one name.
+_EXPANDERS = {
+    "move": lambda name: _expand_move,
+    "clear": lambda name: _expand_clear,
+    "nop": lambda name: _expand_nop,
+    "load_immediate": lambda name: _expand_li,
+    "load_address": lambda name: _expand_la,
+    "compare_branch": _make_compare_branch,
+    "branch": lambda name: _expand_b,
+    "branch_zero": lambda name: _make_branch_zero(name[:-1]),      # beqz -> beq, bnez -> bne
+    "unary": lambda name: _make_unary(_UNARY_FORMS[name]),
+    "divide": lambda name: _make_divide(*_DIVIDE_FORMS[name]),
+    "alu_constant": _make_alu,
+    "set": _make_set,
+    "rotate": _make_rotate,
+    "memory": lambda name: _make_memory_op(name, "int"),
+    "fp_memory": lambda name: _make_memory_op(name, "fp"),
+    "fp_memory_pseudo": lambda name: _make_memory_op(_FP_MEMORY_PSEUDO[name], "fp_pseudo"),
+    "load_single": lambda name: _expand_li_s,
+    "load_double": lambda name: _expand_li_d,
+}
 
+
+def _handler_key(name):
+    return "_expand_" + name.replace(".", "_")
+
+
+_PSEUDO_ENTRIES = [e for e in _ISA_INSTRUCTIONS if e["kind"] == "pseudo"]
+# Pseudo-instruction name -> handler key; the assembler tries these before the base instructions
+PSEUDO_INSTRUCTIONS = {e["name"]: _handler_key(e["name"]) for e in _PSEUDO_ENTRIES}
+PSEUDO_HANDLERS = {_handler_key(e["name"]): _EXPANDERS[e["expander"]](e["name"]) for e in _PSEUDO_ENTRIES}
 # Size (in instructions) assumed in pass 1 when a pseudo-instruction cannot be expanded yet
 # (e.g. a forward-referenced label). Pass 1 is iterated until label addresses are stable.
-PSEUDO_SIZE_ESTIMATE = {
-    "_expand_li": 2, "_expand_la": 2, "_expand_blt": 2, "_expand_bgt": 2, "_expand_ble": 2, "_expand_bge": 2,
-    "_expand_div": 4, "_expand_divu": 4, "_expand_rem": 4, "_expand_remu": 4,
-    "_expand_l_s": 2, "_expand_s_s": 2, "_expand_l_d": 2, "_expand_s_d": 2,
-    **{f"_expand_{name}": 2 for name in _INT_MEMORY_OPS + _FP_MEMORY_OPS},
-    "_expand_li_s": 3, "_expand_li_d": 6,
-}
+PSEUDO_SIZE_ESTIMATE = {_handler_key(e["name"]): e["size_estimate"]
+                        for e in _PSEUDO_ENTRIES if e["size_estimate"] is not None}

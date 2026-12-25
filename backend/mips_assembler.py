@@ -4,14 +4,18 @@ import logging
 import codecs # Import codecs module for unescaping
 # Use absolute imports relative to backend package
 from backend.mips_consts import (
-    REGISTER_MAP, REGISTER_MAP_REV, R_TYPE_FUNCT, I_TYPE_OPCODE, J_TYPE_OPCODE,
-    PSEUDO_INSTRUCTIONS, R_TYPE_FORMATS, I_TYPE_FORMATS, J_TYPE_FORMATS,
-    PSEUDO_HANDLERS, DIRECTIVES, # Assuming PSEUDO_HANDLERS dict is added to mips_consts for expansion logic functions
-    FP_REGISTER_MAP, FP_MEM_OPCODE, FP_MEM_DOUBLE, COP1_INSTRUCTIONS, COP1_OPCODE, COP1_RS_BC,
-    COP0_INSTRUCTIONS, COP0_OPCODE, ERET_WORD, SPECIAL2_OPCODE, SPECIAL2_FUNCT, SPECIAL2_FORMATS,
-    PSEUDO_SIZE_ESTIMATE, parse_int, split_operands, address_value,
+    REGISTER_MAP, PSEUDO_INSTRUCTIONS, PSEUDO_HANDLERS, PSEUDO_SIZE_ESTIMATE, DIRECTIVES,
+    FP_REGISTER_MAP, parse_int, split_operands, address_value,
 )
+from backend.isa import codec
+from backend.isa.mips32._table import FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
 import struct
+
+# Two instructions keep behaviour of their own that the table does not describe:
+# jalr reads both of its operands before giving up, so `jalr $foo, $bar` reports both bad names,
+_PARSE_EVERY_OPERAND = {"jalr"}
+# and bc1f/bc1t report a misaligned branch target in fewer words than the other branches do.
+_SHORT_ALIGNMENT_MESSAGE = {"bc1f", "bc1t"}
 
 # Data directives that are automatically aligned to their natural size (MARS turns this off with .align 0)
 AUTO_ALIGN_DIRECTIVES = {'.half': 2, '.word': 4, '.float': 4, '.double': 8}
@@ -551,30 +555,12 @@ class MipsAssembler:
             address = instr_details["address"]
 
             machine_word = None
-            encode_func = None
-
-            # Determine encoding function based on type
-            if instr in SPECIAL2_FUNCT:
-                encode_func = self._encode_special2
-            elif instr in FP_MEM_OPCODE:
-                encode_func = self._encode_fp_mem
-            elif instr in COP1_INSTRUCTIONS:
-                encode_func = self._encode_cop1
-            elif instr in COP0_INSTRUCTIONS:
-                encode_func = self._encode_cop0
-            elif instr in R_TYPE_FUNCT:
-                encode_func = self._encode_r_type
-            elif instr in I_TYPE_OPCODE:
-                encode_func = self._encode_i_type
-            elif instr in J_TYPE_OPCODE:
-                encode_func = self._encode_j_type
-            else:
+            if instr not in REAL:
                  self._add_error(line_num, f"Internal Error: Unknown instruction '{instr}' reached Pass 2b.", original_text)
                  continue
 
-            # Call the appropriate encoding function
             try:
-                machine_word = encode_func(instr_details) # Pass the whole dict
+                machine_word = self._encode(instr_details)
                 if machine_word is None:
                      logger.warning(f"Encoding failed for instruction on line {line_num}: '{original_text}'")
                      # Error should have been added by the encode function
@@ -594,9 +580,7 @@ class MipsAssembler:
 
     @staticmethod
     def _is_base_instruction(name):
-        return (name in R_TYPE_FUNCT or name in I_TYPE_OPCODE or name in J_TYPE_OPCODE
-                or name in SPECIAL2_FUNCT or name in FP_MEM_OPCODE or name in COP1_INSTRUCTIONS
-                or name in COP0_INSTRUCTIONS)
+        return name in REAL
 
     def _parse_fp_register(self, reg_str, line_num, instruction_text, must_be_even=False):
         """Converts an FP register name ($f0..$f31) to its number."""
@@ -625,20 +609,69 @@ class MipsAssembler:
         self._add_error(line_num, f"Invalid CP0 register: '{reg_str}'", instruction_text)
         return None
 
-    def _branch_offset(self, label, address, line_num, original_text):
-        """16-bit encoded word offset from (address + 4) to label, or None on error."""
+    def _branch_offset(self, label, instr, address, bits, line_num, original_text):
+        """The word offset from address + 4 to label, as a bits-wide field value, or None on error."""
         target_addr = self._resolve_label(label, address, line_num, original_text)
         if target_addr is None:
             return None
-        byte_offset = target_addr - (address + 4)
+        pc_plus_4 = address + 4
+        byte_offset = target_addr - pc_plus_4
         if byte_offset % 4 != 0:
-            self._add_error(line_num, f"Branch target '{label}' is not word-aligned", original_text)
+            if instr in _SHORT_ALIGNMENT_MESSAGE:
+                message = f"Branch target '{label}' is not word-aligned"
+            else:
+                message = (f"Branch target address 0x{target_addr:08x} for label '{label}' is not word-aligned "
+                           f"relative to PC+4 (0x{pc_plus_4:08x})")
+            self._add_error(line_num, message, original_text)
             return None
         word_offset = byte_offset >> 2
-        if not (-(1 << 15) <= word_offset <= (1 << 15) - 1):
-            self._add_error(line_num, f"Branch target '{label}' (offset {word_offset}) too far for 16-bit signed relative offset.", original_text)
+        if not (-(1 << (bits - 1)) <= word_offset <= (1 << (bits - 1)) - 1):
+            self._add_error(line_num, f"Branch target '{label}' (offset {word_offset}) too far for {bits}-bit signed relative offset.", original_text)
             return None
-        return word_offset & 0xFFFF
+        return word_offset & ((1 << bits) - 1)
+
+    def _jump_target(self, target_str, address, line_num, original_text):
+        """The field value of a j/jal target (a label or an address), or None on error."""
+        if target_str in self.symbol_table:
+            target_addr = self.symbol_table[target_str]
+        else:
+            try:
+                target_addr = int(target_str, 0)
+            except ValueError:
+                self._add_error(line_num, f"Invalid jump target: '{target_str}' is not a defined label or a valid address.", original_text)
+                return None
+        if target_addr % 4 != 0:
+            self._add_error(line_num, f"Jump target address 0x{target_addr:08x} is not word-aligned.", original_text)
+            return None
+        if (address & 0xF0000000) != (target_addr & 0xF0000000):
+            # Some assemblers reject this; it is allowed here, with a warning in the log
+            logger.warning(f"Warning line {line_num}: Jump target 0x{target_addr:08x} crosses 256MB boundary from 0x{address:08x}.")
+        return (target_addr >> 2) & 0x03FFFFFF
+
+    def _parse_operand(self, type_name, text, instr, address, line_num, original_text):
+        """The field value of one operand of the given operand type, or None after adding an error."""
+        spec = OPERAND_TYPES[type_name]
+        kind = spec["kind"]
+        if kind == "register":
+            if spec["file"] == "fpr":
+                return self._parse_fp_register(text, line_num, original_text, must_be_even=spec.get("even", False))
+            if spec["file"] == "cp0":
+                return self._parse_cop0_register(text, line_num, original_text)
+            return self._parse_register(text, line_num, original_text)
+        if kind == "immediate":
+            bits, signed = spec["bits"], spec["signed"]
+            if signed == "either":
+                # Signed, except that the raw bit pattern of a negative value is accepted too
+                try:
+                    signed = not ((1 << (bits - 1)) <= parse_int(text) < (1 << bits))
+                except ValueError:
+                    signed = True
+            return self._parse_immediate(text, line_num, original_text, bits=bits, signed=signed)
+        if kind == "pcrel":
+            return self._branch_offset(text, instr, address, spec["bits"], line_num, original_text)
+        if kind == "pseudodirect":
+            return self._jump_target(text, address, line_num, original_text)
+        raise ValueError(f"operand type '{type_name}' cannot be assembled")
 
     def _check_operand_count(self, instr, operands, expected, line_num, original_text):
         if len(operands) != expected:
@@ -646,115 +679,60 @@ class MipsAssembler:
             return False
         return True
 
-    def _encode_special2(self, instr_details):
-        """SPECIAL2 R-type (mul rd, rs, rt): opcode 0x1C."""
-        instr = instr_details["instruction"]
-        operands = instr_details["operands"]
-        line_num = instr_details["original_line_num"]
-        original_text = instr_details["original_text"]
-        fmt = SPECIAL2_FORMATS[instr]
-        if not self._check_operand_count(instr, operands, len(fmt), line_num, original_text):
-            return None
-        vals = {}
-        for op_type, op_str in zip(fmt, operands):
-            reg = self._parse_register(op_str, line_num, original_text)
-            if reg is None:
-                return None
-            vals[op_type] = reg
-        return ((SPECIAL2_OPCODE << 26) | (vals.get("rs", 0) << 21) | (vals.get("rt", 0) << 16)
-                | (vals.get("rd", 0) << 11) | SPECIAL2_FUNCT[instr])
-
-    def _encode_fp_mem(self, instr_details):
-        """lwc1/swc1/ldc1/sdc1 ft, offset(base) -- operands pre-split as [ft, offset, base]."""
-        instr = instr_details["instruction"]
-        operands = instr_details["operands"]
-        line_num = instr_details["original_line_num"]
-        original_text = instr_details["original_text"]
-        if not self._check_operand_count(instr, operands, 3, line_num, original_text):
-            return None
-        ft = self._parse_fp_register(operands[0], line_num, original_text, must_be_even=instr in FP_MEM_DOUBLE)
-        if ft is None:
-            return None
-        imm = self._parse_immediate(operands[1], line_num, original_text, bits=16, signed=True)
-        if imm is None:
-            return None
-        base = self._parse_register(operands[2], line_num, original_text)
-        if base is None:
-            return None
-        return (FP_MEM_OPCODE[instr] << 26) | (base << 21) | (ft << 16) | imm
-
-    def _encode_cop1(self, instr_details):
-        """Coprocessor 1 instructions (arithmetic, compare, cvt, mfc1/mtc1, bc1t/bc1f)."""
+    def _encode(self, instr_details):
+        """Encodes one base instruction from its entry in the instruction table: the integer
+        machine word, or None after adding an error."""
         instr = instr_details["instruction"]
         operands = instr_details["operands"]
         line_num = instr_details["original_line_num"]
         original_text = instr_details["original_text"]
         address = instr_details["address"]
-        spec = COP1_INSTRUCTIONS[instr]
-        kind = spec["kind"]
+        entry = INSTRUCTIONS[REAL[instr]]
 
-        if kind == "branch":
-            # bc1t label  |  bc1t 0, label (only condition code 0 is modelled)
-            if len(operands) == 2:
-                if operands[0].strip() not in ("0", "$fcc0"):
-                    self._add_error(line_num, f"Only FP condition code 0 is supported for '{instr}'", original_text)
-                    return None
-                operands = operands[1:]
-            if not self._check_operand_count(instr, operands, 1, line_num, original_text):
+        if entry["word"] is not None:                       # eret: one fixed word
+            if not self._check_operand_count(instr, operands, 0, line_num, original_text):
                 return None
-            offset = self._branch_offset(operands[0], address, line_num, original_text)
-            if offset is None:
-                return None
-            return (COP1_OPCODE << 26) | (COP1_RS_BC << 21) | (spec["tf"] << 16) | offset
+            return entry["word"]
 
-        if kind == "move":
-            if not self._check_operand_count(instr, operands, 2, line_num, original_text):
-                return None
-            rt = self._parse_register(operands[0], line_num, original_text)
-            if rt is None:
-                return None
-            fs = self._parse_fp_register(operands[1], line_num, original_text)
-            if fs is None:
-                return None
-            return (COP1_OPCODE << 26) | (spec["rs"] << 21) | (rt << 16) | (fs << 11)
-
-        # arith / compare / cvt
-        if kind == "compare" and len(operands) == 3:
-            if operands[0].strip() not in ("0", "$fcc0"):
+        specs = entry["operands"]
+        leading = entry["leading"]
+        if leading and len(operands) == len(specs) + 1:     # bc1t 0, label  /  c.eq.s 0, $f0, $f2
+            if operands[0].strip() not in OPERAND_TYPES[leading]["accepts"]:
                 self._add_error(line_num, f"Only FP condition code 0 is supported for '{instr}'", original_text)
                 return None
             operands = operands[1:]
-        expected = spec["ops"]
-        if not self._check_operand_count(instr, operands, len(expected), line_num, original_text):
-            return None
-        regs = {}
-        for op_type, op_str in zip(expected, operands):
-            reg = self._parse_fp_register(op_str, line_num, original_text, must_be_even=op_type in spec["double"])
-            if reg is None:
-                return None
-            regs[op_type] = reg
-        return ((COP1_OPCODE << 26) | (spec["fmt"] << 21) | (regs.get("ft", 0) << 16)
-                | (regs.get("fs", 0) << 11) | (regs.get("fd", 0) << 6) | spec["funct"])
 
-    def _encode_cop0(self, instr_details):
-        """mfc0 rt, rd / mtc0 rt, rd / eret."""
-        instr = instr_details["instruction"]
-        operands = instr_details["operands"]
-        line_num = instr_details["original_line_num"]
-        original_text = instr_details["original_text"]
-        if instr == "eret":
-            if not self._check_operand_count(instr, operands, 0, line_num, original_text):
+        values = {}
+        defaults = entry["defaults"]
+        if defaults and len(operands) == len(specs) - len(defaults):    # jalr rs  ->  jalr $ra, rs
+            values = {field: defaults[name] for name, _, field in specs if name in defaults}
+            specs = specs[len(defaults):]
+        elif len(operands) != len(specs):
+            if defaults:
+                self._add_error(line_num, f"Incorrect operand count for '{instr}'. Expected {len(specs) - len(defaults)} or {len(specs)}, got {len(operands)}.", original_text)
                 return None
-            return ERET_WORD
-        if not self._check_operand_count(instr, operands, 2, line_num, original_text):
+            # An integer load or store reaches this point already split into rt, offset, base
+            if not (entry["memory"] and entry["format"] == "I" and operands):
+                self._check_operand_count(instr, operands, len(specs), line_num, original_text)
+                return None
+
+        failed = False
+        for i, (_, type_name, field) in enumerate(specs):
+            value = self._parse_operand(type_name, operands[i], instr, address, line_num, original_text)
+            if value is None:
+                failed = True
+                if instr not in _PARSE_EVERY_OPERAND:
+                    break
+            else:
+                values[field] = value
+        if failed:
             return None
-        rt = self._parse_register(operands[0], line_num, original_text)
-        if rt is None:
-            return None
-        rd = self._parse_cop0_register(operands[1], line_num, original_text)
-        if rd is None:
-            return None
-        return (COP0_OPCODE << 26) | (COP0_INSTRUCTIONS[instr] << 21) | (rt << 16) | (rd << 11)
+
+        fields = FORMATS[entry["format"]]["fields"]
+        word = entry["base"]
+        for field, value in values.items():
+            word = codec.insert(word, fields[field], value)
+        return word
 
     def _resolve_label(self, label_name, current_pc, line_num, instruction_text):
         """Looks up label address, returns address integer or None on error.
@@ -765,217 +743,6 @@ class MipsAssembler:
             self._add_error(line_num, f"Undefined label: '{label_name}'", instruction_text)
             return None
         return self.symbol_table[label_name]
-
-    def _encode_r_type(self, instr_details):
-        """Encodes R-type instruction, returning integer machine code or None on error."""
-        instr = instr_details["instruction"]
-        operands = instr_details["operands"]
-        line_num = instr_details["original_line_num"]
-        original_text = instr_details["original_text"]
-
-        # Handle syscall/break which have fixed funct codes
-        if instr == 'syscall': funct = 0x0c
-        elif instr == 'break': funct = 0x0d
-        else: funct = R_TYPE_FUNCT.get(instr)
-
-        if funct is None:
-            self._add_error(line_num, f"Internal Error: Unknown R-type '{instr}' in _encode_r_type", original_text)
-            return None
-
-        expected_ops = R_TYPE_FORMATS.get(instr, [])
-        actual_ops_count = len(operands)
-        rd_val, rs_val, rt_val, shamt_val = 0, 0, 0, 0
-
-        # --- Special handling for jalr optional rd ---
-        if instr == 'jalr':
-            if actual_ops_count == 1: # Only rs provided, rd defaults to $ra (31)
-                rs_op = operands[0]
-                rd_val = 31 # Default $ra
-                rs_val = self._parse_register(rs_op, line_num, original_text)
-                if rs_val is None: return None
-            elif actual_ops_count == 2: # Both rd, rs provided
-                rd_op, rs_op = operands
-                rd_val = self._parse_register(rd_op, line_num, original_text)
-                rs_val = self._parse_register(rs_op, line_num, original_text)
-                if rd_val is None or rs_val is None: return None
-            else:
-                self._add_error(line_num, f"Incorrect operand count for '{instr}'. Expected 1 or 2, got {actual_ops_count}.", original_text)
-                return None
-            # jalr uses rt=0, shamt=0 implicitly
-        # --- Standard R-type operand parsing ---
-        else:
-            if actual_ops_count != len(expected_ops):
-                # Handle instructions with no operands like syscall, break
-                if not expected_ops and actual_ops_count == 0:
-                    pass # Correct, no operands needed or parsed
-                else:
-                    self._add_error(line_num, f"Incorrect operand count for '{instr}'. Expected {len(expected_ops)}, got {actual_ops_count}.", original_text)
-                    return None
-
-            vals = {}
-            has_error = False
-            for i, op_type in enumerate(expected_ops):
-                op_str = operands[i]
-                if op_type in ["rd", "rs", "rt"]:
-                    reg_num = self._parse_register(op_str, line_num, original_text)
-                    if reg_num is None: has_error = True; break
-                    vals[op_type] = reg_num
-                elif op_type == "shamt":
-                    shamt = self._parse_immediate(op_str, line_num, original_text, bits=5, signed=False)
-                    if shamt is None: has_error = True; break
-                    vals[op_type] = shamt
-            if has_error: return None
-
-            rd_val = vals.get("rd", 0)
-            rs_val = vals.get("rs", 0)
-            rt_val = vals.get("rt", 0)
-            shamt_val = vals.get("shamt", 0)
-
-        # Format: opcode(6)=0 rs(5) rt(5) rd(5) shamt(5) funct(6)
-        return (0 << 26) | (rs_val << 21) | (rt_val << 16) | (rd_val << 11) | (shamt_val << 6) | funct
-
-
-    def _encode_i_type(self, instr_details):
-        """Encodes I-type instruction, returning integer machine code or None on error."""
-        instr = instr_details["instruction"]
-        operands = instr_details["operands"]
-        line_num = instr_details["original_line_num"]
-        original_text = instr_details["original_text"]
-        address = instr_details["address"]
-
-        opcode = I_TYPE_OPCODE.get(instr)
-        if opcode is None:
-            self._add_error(line_num, f"Internal Error: Unknown I-type '{instr}' in _encode_i_type", original_text)
-            return None
-
-        expected_ops = I_TYPE_FORMATS.get(instr, [])
-        actual_ops_count = len(operands)
-
-        # Simple operand count check first
-        if actual_ops_count != len(expected_ops):
-            # Check for memory ops parsed into rt, imm, rs format already
-            if instr in ['lw', 'sw', 'lb', 'sb', 'lh', 'sh', 'lbu', 'lhu'] and len(expected_ops) == 3 and actual_ops_count > 0:
-                 # Assume parsing put rt, imm, rs into operands correctly earlier
-                 pass # Allow processing
-            else:
-                 self._add_error(line_num, f"Incorrect operand count for '{instr}'. Expected {len(expected_ops)}, got {actual_ops_count}.", original_text)
-                 return None
-
-        rs_val, rt_val, imm_val = 0, 0, 0
-        vals = {}
-        has_error = False
-
-        for i, op_type in enumerate(expected_ops):
-            op_str = operands[i]
-            if op_type in ["rt", "rs"]:
-                 reg_num = self._parse_register(op_str, line_num, original_text)
-                 if reg_num is None: has_error = True; break
-                 vals[op_type] = reg_num
-            elif op_type == "imm":
-                 # lui, andi, ori and xori zero-extend their immediate. sltiu sign-extends it like
-                 # slti (only the comparison is unsigned), and also takes the raw 16-bit pattern.
-                 signed_imm = instr not in ['andi', 'ori', 'xori', 'lui']
-                 if instr == 'sltiu':
-                     try:
-                         signed_imm = not (0x8000 <= parse_int(op_str) <= 0xFFFF)
-                     except ValueError:
-                         pass
-                 imm = self._parse_immediate(op_str, line_num, original_text, bits=16, signed=signed_imm)
-                 if imm is None: has_error = True; break
-                 vals[op_type] = imm
-            elif op_type == "label": # Branch/REGIMM instructions
-                 target_addr = self._resolve_label(op_str, address, line_num, original_text)
-                 if target_addr is None: has_error = True; break
-                 pc_plus_4 = address + 4
-                 byte_offset = target_addr - pc_plus_4
-                 if byte_offset % 4 != 0:
-                     self._add_error(line_num, f"Branch target address 0x{target_addr:08x} for label '{op_str}' is not word-aligned relative to PC+4 (0x{pc_plus_4:08x})", original_text)
-                     has_error = True; break
-                 word_offset = byte_offset >> 2
-                 if not (-(1 << 15) <= word_offset <= (1 << 15) - 1):
-                     self._add_error(line_num, f"Branch target '{op_str}' (offset {word_offset}) too far for 16-bit signed relative offset.", original_text)
-                     has_error = True; break
-                 vals["imm"] = word_offset & 0xFFFF # Get 16-bit representation
-                 logger.debug(f"Branch '{instr}' to '{op_str}' (0x{target_addr:08x}) from 0x{address:08x}. Offset = ({target_addr} - {pc_plus_4}) / 4 = {word_offset}. Encoded imm = 0x{vals['imm']:04x}")
-
-        if has_error: return None
-
-        # Assign parsed values, handling defaults
-        rs_val = vals.get("rs", 0)
-        rt_val = vals.get("rt", 0) # Default rt for non-REGIMM
-        imm_val = vals.get("imm", 0)
-
-        # --- Special handling for REGIMM (opcode 0x1) ---
-        # These use the 'rt' field to differentiate the instruction variant
-        if opcode == 0x1:
-            if instr == 'bltz': rt_val = 0x00
-            elif instr == 'bgez': rt_val = 0x01
-            elif instr == 'bltzal': rt_val = 0x10
-            elif instr == 'bgezal': rt_val = 0x11
-            else:
-                 self._add_error(line_num, f"Internal Error: Unknown REGIMM instruction '{instr}'", original_text)
-                 return None
-            logger.debug(f"REGIMM instruction '{instr}' setting rt field to 0x{rt_val:02x}")
-        # --- End REGIMM handling ---
-
-        # --- Special handling for branch instructions using rt=0 but not REGIMM ---
-        elif instr in ['blez', 'bgtz']:
-             rt_val = 0 # These instructions require rt field to be 0
-             logger.debug(f"Branch instruction '{instr}' setting rt field to 0")
-
-
-        # Format: opcode(6) rs(5) rt(5) immediate(16)
-        return (opcode << 26) | (rs_val << 21) | (rt_val << 16) | imm_val
-
-
-    def _encode_j_type(self, instr_details):
-        """Encodes J-type instruction, returning integer machine code or None on error."""
-        instr = instr_details["instruction"]
-        operands = instr_details["operands"]
-        line_num = instr_details["original_line_num"]
-        original_text = instr_details["original_text"]
-        address = instr_details["address"]
-
-        opcode = J_TYPE_OPCODE.get(instr)
-        if opcode is None:
-            self._add_error(line_num, f"Internal Error: Unknown J-type '{instr}' in _encode_j_type", original_text)
-            return None
-
-        expected_ops = J_TYPE_FORMATS.get(instr, [])
-        if len(operands) != len(expected_ops):
-            self._add_error(line_num, f"Incorrect operand count for '{instr}'. Expected {len(expected_ops)}, got {len(operands)}.", original_text)
-            return None
-
-        target_str = operands[0]
-        target_addr = None
-
-        # Check if target is a label or an absolute address
-        if target_str in self.symbol_table:
-            target_addr = self.symbol_table[target_str]
-        else:
-            try: # Try parsing as an absolute address
-                target_addr = int(target_str, 0)
-            except ValueError:
-                 self._add_error(line_num, f"Invalid jump target: '{target_str}' is not a defined label or a valid address.", original_text)
-                 return None
-
-        # Jump target encoding: uses lower 28 bits of target address, shifted right by 2
-        # Check alignment
-        if target_addr % 4 != 0:
-            self._add_error(line_num, f"Jump target address 0x{target_addr:08x} is not word-aligned.", original_text)
-            return None
-
-        # Check if target is in the same 256MB segment (optional, but good practice)
-        if (address & 0xF0000000) != (target_addr & 0xF0000000):
-            logger.warning(f"Warning line {line_num}: Jump target 0x{target_addr:08x} crosses 256MB boundary from 0x{address:08x}.")
-            # Some assemblers might error here, we'll allow it with a warning
-
-        encoded_addr_part = (target_addr >> 2) & 0x03FFFFFF # Mask to 26 bits
-        logger.debug(f"Jump '{instr}' to '{target_str}' (0x{target_addr:08x}) from 0x{address:08x}. Encoded addr part = 0x{encoded_addr_part:07x}")
-
-        # Format: opcode(6) address(26)
-        return (opcode << 26) | encoded_addr_part
-
 
     def assemble(self, payload):
         """ Main method to assemble MIPS code. Payload can be a string or list of dicts. """
