@@ -27,8 +27,18 @@ for (const c of cases) {
   if (d.mnemonic !== c.name) failures.push(`${at}: decode() names it ${d.mnemonic}`);
 }
 
+// Words one field away from an instruction in the table, which are other instructions it does not have.
+const RESERVED: [string, number][] = [
+  ['rotr', 0x00294842], ['rotrv', 0x01494846], ['bc1fl', 0x45020002], ['bc1tl', 0x45030002],
+  ['bc1t on condition 1', 0x45050002], ['c.eq.s on condition 1', 0x46041132],
+];
+for (const [name, word] of RESERVED) {
+  const d = decode(word);
+  if (lookup(word) !== null || !d.text.startsWith('.word')) failures.push(`${name}: decodes to ${d.text}`);
+}
+
 if (failures.length) {
-  console.error(`${failures.length} of ${cases.length} golden words disagree:\n  ${failures.join('\n  ')}`);
+  console.error(`${failures.length} of ${cases.length + RESERVED.length} words disagree:\n  ${failures.join('\n  ')}`);
   process.exit(1);
 }
-console.log(`All ${cases.length} golden words decode as expected.`);
+console.log(`All ${cases.length} golden words and ${RESERVED.length} reserved words decode as expected.`);
