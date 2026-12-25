@@ -51,10 +51,10 @@ The rules for values are the same everywhere:
 - Words and addresses are strings of `0x` and 8 lowercase hex digits.
 - Runs of bytes are strings of lowercase hex digits, two per byte, in address order.
 - A list of register writes is `[[number, value], ...]`, by ascending register number.
-- A key with nothing to say is left out: no empty lists, no `false` for `taken`, no `null`.
-- A reader rejects a key it does not know. Version 1 may gain optional keys; a change to the meaning of an existing one makes version 2.
+- An optional key with nothing to say is left out: no empty lists, no `false` for `taken`, no `null`. The keys of `image` are always there, so an empty program has `"text":[]`.
+- A reader rejects a key it does not know, so that a misspelt or missing effect cannot pass as a match. Version 1 may gain optional keys, and a trace that uses one then needs a reader that knows it. A change to the meaning of an existing key makes version 2.
 
-The canonical form of a line has its keys sorted, no spaces outside strings, and non-ASCII characters written as `\u` escapes. In Python it is `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)`. Stored traces and checksums use it; a reader accepts any JSON spelling.
+The canonical form of a line has its keys sorted and no spaces outside strings. In strings, `"` and `\` get a backslash; backspace, form feed, line feed, carriage return and tab are `\b`, `\f`, `\n`, `\r` and `\t`; every other character outside U+0020 to U+007E is `\u` and four lowercase hex digits, or two of those (a surrogate pair) beyond U+FFFF. In Python it is `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)`. Stored traces and checksums use it; a reader accepts any JSON spelling.
 
 ### Header
 
@@ -153,7 +153,7 @@ Each row names programs in [`conformance/mips32/programs/`](../../conformance/mi
 |---|---|---|
 | Entry point | a `main` declared `.globl`, otherwise the first instruction | `registers_at_start` |
 | Reset | `$gp` = `0x10008000`, `$sp` = `0x7fffeffc`, Status = `0x0000ff11`, heap at `0x10040000`, all else 0 | `registers_at_start`, `heap` |
-| Accessible memory | a load or store may start at `0x10000000` to `0x103fffff` (data and heap), `0x7fbffffd` to `0x7ffffffc` (stack), `0x90000000` to `0x903fffff` (kernel data) or `0xffff0000` to `0xfffffffe` (device page). Bytes never written read as 0 | `memory`, `memory_edges` |
+| Accessible memory | a load or store may start at `0x10000000` to `0x103fffff` (data and heap), `0x7fbffffd` to `0x7ffffffc` (stack), `0x90000000` to `0x903fffff` (kernel data) or `0xffff0000` to `0xfffffffe` (device page). Bytes never written read as 0. *MARS crashes* on the lowest three, `0x7fbffffd` to `0x7fbfffff` | `memory`, `memory_edges` |
 | Text segments | `0x00400000` to `0x007fffff` and `0x80000000` to `0x803fffff` can be executed, but a load or store there raises an address error. So a program cannot modify itself | `exceptions_handled`, `error_store_address` |
 | Any other address | address error, as is an address that is not a multiple of the access size | `exceptions_handled`, `memory_edges` |
 | Device page | plain memory; no device is attached | `memory` |
@@ -208,7 +208,7 @@ Each row names programs in [`conformance/mips32/programs/`](../../conformance/mi
 
 | Case | Behaviour | Shown by |
 |---|---|---|
-| Services | 1 to 17; any other number raises exception 8 | `exceptions_handled`, `error_syscall` |
+| Services | 1 to 17; any other number raises exception 8. *MARS has more,* from 30 up | `exceptions_handled`, `error_syscall` |
 | Input the service cannot read | *differs from MARS,* which stops the program. It is refused and the service waits for another line | `input_refused` |
 | Numbers typed | what Java's `Integer.parseInt` and `Double.parseDouble` accept, after trimming spaces | `console_input`, `input_refused` |
 | `read_string` (8) | at most `$a1` − 1 characters, a line feed if there is room, then a zero byte. With `$a1` = 1 only the zero byte, with less nothing | `console_input` |
@@ -222,5 +222,5 @@ Each row names programs in [`conformance/mips32/programs/`](../../conformance/mi
 | Bad buffer in `read_string` or `read` | the bytes before the bad address are stored, then exception 5 is raised. `read` has written `$v0` by then | `syscall_exceptions` |
 | Bad buffer in `write`, bad name in `open` | exception 4, and nothing is written, opened or returned | `syscall_exceptions` |
 | Files (13 to 16) | in memory, empty when the program starts. Descriptors 0 to 2 are the console and at most 32 are open; *MARS crashes* when a program asks for more. `open` takes flags 0, 1 and 9 and returns the lowest free descriptor, or −1, which it also returns for a name that is already open. It keeps the descriptor in use even when the file to read does not exist | `files`, `many_files` |
-| `read` (14) from descriptor 0 | takes a line and its line feed; what does not fit is left for the next `read` | `console_as_a_file` |
+| `read` (14) from descriptor 0 | takes a line and its line feed; what does not fit is left for the next `read`. *MARS* reads piped input without regard to lines | `console_as_a_file` |
 | Negative length in 14 or 15 | returns −1. *MARS crashes* | `console_as_a_file` |
