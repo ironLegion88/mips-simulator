@@ -335,7 +335,7 @@ def read(lines):
     for number, line in enumerate(lines, 1):
         try:
             obj = json.loads(line)
-        except ValueError as e:
+        except (ValueError, RecursionError) as e:       # the second for a line nested thousands deep
             raise TraceError(f"line {number}: not JSON ({e})") from None
         try:
             kind = validate(obj)

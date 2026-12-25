@@ -67,7 +67,7 @@ def problems(name, lines, timing, traces=TRACES):
         return f"no {' or '.join(missing)}; run tools/traces.py update {name}"
     try:
         found = trace.diff(text(trace_file).splitlines(), lines, strict=True)
-    except trace.TraceError as e:
+    except ValueError as e:         # a TraceError, or bytes that are not UTF-8
         return f"{trace_file.name} is not a valid trace: {e}"
     if found is not None:
         return str(found)
@@ -103,6 +103,13 @@ def _selected(names):
     if unknown:
         sys.exit(f"no program called {', '.join(unknown)}")
     return {name: known[name] for name in names} if names else known
+
+
+def _positive(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"expected a number from 1, got {value}")
+    return number
 
 
 def cmd_run(args):
@@ -166,7 +173,7 @@ def main(argv=None):
     run = commands.add_parser("run", help="write the trace of a program")
     run.add_argument("file")
     run.add_argument("--input", help="a file of input lines (default: FILE with the suffix .in, if there is one)")
-    run.add_argument("--limit", type=int, default=tracer.STEP_LIMIT, help="stop after this many instructions")
+    run.add_argument("--limit", type=_positive, default=tracer.STEP_LIMIT, help="stop after this many instructions")
     run.add_argument("--out", help="write here instead of to the terminal")
     run.set_defaults(do=cmd_run)
     diff = commands.add_parser("diff", help="show the first difference between two traces")
