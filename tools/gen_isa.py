@@ -8,6 +8,8 @@ For each instruction set it writes
     backend/isa/<id>/_table.py               (used by the assembler, disassembler, simulator, timing model)
     frontend/src/isa/<id>/table.generated.ts (used by the client decoder, Convert and Learn)
     isa/<id>/table.json                      (for other tools)
+    isa/<id>/golden.json                     (one word per instruction, which the Python and
+                                              TypeScript decoders are both tested against)
 Only this script reads TOML, through tomllib (Python 3.11 or later); the app imports the
 generated files. The schema is described at the top of isa/mips32/instructions.toml.
 """
@@ -450,6 +452,48 @@ def render_json(t, source):
     return "{\n" + ",\n".join(lines) + "\n}\n"
 
 
+def _signed(spec):
+    return spec["kind"] == "pcrel" or (spec["kind"] == "immediate" and spec.get("signed") in (True, "either"))
+
+
+def _golden_value(spec, position):
+    """An operand value for a golden word: registers are distinct, even (valid for a double's
+    register pair) and nonzero; signed fields are negative and unsigned ones have their top bit
+    set, so a decoder that swaps two fields or gets a sign wrong gives a different answer."""
+    if spec["kind"] == "register":
+        return 2 * position + 6
+    if _signed(spec):
+        return -8
+    return (1 << spec["bits"]) - 3
+
+
+def golden_cases(t):
+    """One word per instruction that has an encoding, with its name and operand values."""
+    cases = []
+    for e in t["instructions"]:
+        if e["base"] is None:
+            continue
+        fields = t["formats"][e["format"]]["fields"] if e["format"] else {}
+        word, operands = e["base"], {}
+        for position, (name, type_name, field) in enumerate(e["operands"]):
+            spec = t["operand_types"][type_name]
+            value = _golden_value(spec, position)
+            word = codec.insert(word, fields[field], value)
+            operands[name] = value
+        cases.append({"name": e["name"], "word": word, "operands": operands})
+    return cases
+
+
+def render_golden(t, source):
+    """isa/<id>/golden.json: words every decoder of this instruction set must agree on."""
+    head = {"generated_from": source, "isa": t["id"],
+            "about": "One word per instruction with an encoding, its name, and its operand values: "
+                     "register numbers, and immediates sign-extended where the operand type is signed."}
+    lines = [f"  {_js(k)}: {_js(v)}," for k, v in head.items()]
+    body = ",\n".join(f"    {_js(c)}" for c in golden_cases(t))
+    return "{\n" + "\n".join(lines) + '\n  "cases": [\n' + body + "\n  ]\n}\n"
+
+
 def outputs(isa_dir):
     """[(path, text)] for one isa/<id>/ directory."""
     import tomllib
@@ -465,6 +509,7 @@ def outputs(isa_dir):
         (os.path.join(ROOT, "backend", "isa", ident, "_table.py"), render_python(table, source)),
         (os.path.join(ROOT, "frontend", "src", "isa", ident, "table.generated.ts"), render_ts(table, source)),
         (os.path.join(ROOT, "isa", ident, "table.json"), render_json(table, source)),
+        (os.path.join(ROOT, "isa", ident, "golden.json"), render_golden(table, source)),
     ]
 
 
