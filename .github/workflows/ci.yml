@@ -80,6 +80,17 @@ jobs:
       - name: Check the client decoder against the golden words
         run: npx tsc -p scripts/tsconfig.isa.json && node .isa-check/scripts/check-isa-golden.js
 
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Check the engine against live Python servers
+        run: |
+          python -m pip install -r ../backend/requirements.txt
+          npx tsc -p scripts/tsconfig.engine.json && node .engine-check/scripts/check-http-engine.js
+
       - name: Lint
         run: npm run lint
 

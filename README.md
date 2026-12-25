@@ -172,6 +172,7 @@ python -m pytest backend/tests
 npm ci
 npx tsc --noEmit                    # type-check
 npx tsc -p scripts/tsconfig.isa.json && node .isa-check/scripts/check-isa-golden.js   # decoder vs golden words
+npx tsc -p scripts/tsconfig.engine.json && node .engine-check/scripts/check-http-engine.js   # client vs live servers
 npm run lint
 npm run build                       # fails on type or lint errors too
 ```
