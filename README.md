@@ -145,7 +145,7 @@ backend/
   mips_simulator.py       functional simulator and step-back history
   timing_model.py         pipeline and cache timing
   cache_simulator.py      cache levels used by the timing model
-  trace.py                execution traces: read, write, check and compare
+  trace.py  tracer.py     execution traces: read, write, check, compare; run a program and record one
   mips_fpu.py  mips_coproc0.py  mips_mmu.py  vfs.py
   tests/                  pytest suite; mars_programs/ holds whole programs checked against MARS
 frontend/src/
