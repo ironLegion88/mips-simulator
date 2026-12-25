@@ -1526,3 +1526,32 @@ def test_constant_operands_set_and_rotate_compute_what_mars_does():
     got = [state["registers"][r] - (1 << 32) if state["registers"][r] & 0x80000000 else state["registers"][r] for r in regs]
     assert got == [-6, -8, -100007, -40007, -28, -700000, -21, 305397760, 305420031, -305419897, 39993, -10,
                    1, 0, 1, 1, 0, 1, 1, 1, 591751041, 2014458966]
+
+
+# Operand bits, high word first for doubles, and the NaN MARS 4.5 stores for each result
+@pytest.mark.parametrize("operation, a, b", [
+    ("sub", "inf", "inf"), ("mul", "inf", "zero"), ("div", "zero", "zero"), ("add", "payload", "one"),
+    ("add", "one", "payload"), ("mul", "negative", "one"), ("cvt", "payload", None), ("cvt", "negative", None),
+])
+def test_a_computed_nan_is_the_canonical_one(operation, a, b):
+    singles = {"inf": 0x7f800000, "zero": 0, "one": 0x3f800000, "payload": 0x7fc12345, "negative": 0xffc00000}
+    doubles = {"inf": 0x7ff00000, "zero": 0, "one": 0x3ff00000, "payload": 0x7ff81234, "negative": 0xfff80000}
+
+    def result(source, setup, registers):
+        sim = MipsSimulator()
+        built = MipsAssembler().assemble(".text\nmain: " + source)
+        assert not built["errors"], built["errors"]
+        sim.load_program([m["hex"] for m in built["machine_code"]], built["data_segment"])
+        for register, bits in setup.items():
+            sim.fpu.registers[register] = bits
+        sim.step()
+        return [sim.fpu.registers[r] for r in registers]
+
+    operands = "$f2" if operation == "cvt" else "$f2, $f4"
+    to_single, to_double = ("cvt.s.d", "cvt.d.s") if operation == "cvt" else (f"{operation}.s", f"{operation}.d")
+    single = {2: singles[a], 4: singles.get(b, 0)}
+    double = {2: 0x56789abc if a == "payload" else 0, 3: doubles[a], 4: 0, 5: doubles.get(b, 0)}
+    if operation == "cvt":
+        single, double = double, single
+    assert result(f"{to_single} $f6, {operands}", single, [6]) == [0x7fc00000]
+    assert result(f"{to_double} $f6, {operands}", double, [7, 6]) == [0x7ff80000, 0]
