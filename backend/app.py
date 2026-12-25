@@ -235,9 +235,9 @@ def handle_simulate_run():
         def run_sim():
             try:
                 for state in simulator.yield_state(step_limit, min_interval=RUN_EMIT_INTERVAL,
-                                                   on_idle=lambda: socketio.sleep(0),
                                                    idle_interval=RUN_IDLE_INTERVAL, prepared=True):
-                    socketio.emit('state_update', state)
+                    if state is not None:
+                        socketio.emit('state_update', state)
                     socketio.sleep(0)
             except Exception as run_error:
                 logger.error(f"Error during simulation run: {run_error}", exc_info=True)

@@ -1132,17 +1132,14 @@ def test_throttled_run_stops_at_breakpoint_and_on_pause():
     sim.breakpoints = set()
 
     sim = build(INFINITE)
-    calls = []
-
-    def on_idle():
-        calls.append(1)
-        if len(calls) == 3:
-            sim.request_pause()
-
-    states = list(sim.yield_state(100000, min_interval=10.0, clock=FakeClock(), on_idle=on_idle,
-                                  idle_interval=0.005))
-    assert states[-1]["state"] == "paused" and states[-1]["error"] is None
-    assert len(calls) == 3 and sim.steps_executed < 100
+    idle = 0
+    for state in sim.yield_state(100000, min_interval=10.0, clock=FakeClock(), idle_interval=0.005):
+        if state is None:
+            idle += 1
+            if idle == 3:
+                sim.request_pause()
+    assert state["state"] == "paused" and state["error"] is None
+    assert idle == 3 and sim.steps_executed < 100
 
 
 # --------------------------------------------------------------------------- REST endpoints
