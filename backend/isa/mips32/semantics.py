@@ -365,19 +365,14 @@ def jal(sim, d):
     return (d['addr'] << 2) | (sim.pc & 0xF0000000)
 
 
-def _jump_register(sim, target_addr):
-    if target_addr % 4 != 0:
-        sim._raise_exception(EXC_ADEL, f"jump target not aligned on word boundary 0x{target_addr & MASK32:08x}",
-                             bad_vaddr=target_addr)
-    return target_addr
-
+# A jump to a misaligned address completes, link included; the fetch from it then fails
 
 def jr(sim, d):
-    return _jump_register(sim, sim.registers[d['rs']])
+    return sim.registers[d['rs']]
 
 
 def jalr(sim, d):
-    target_addr = _jump_register(sim, sim.registers[d['rs']])
+    target_addr = sim.registers[d['rs']]
     sim._set_register(d['rd'] if d['rd'] != 0 else 31, _link(sim))    # rd = $zero links $ra
     return target_addr
 
