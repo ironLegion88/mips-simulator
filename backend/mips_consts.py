@@ -411,7 +411,10 @@ def split_operands(text):
 FP_REGISTER_MAP = {f"$f{i}": i for i in range(32)}
 
 def float_to_bits32(value):
-    """IEEE-754 single bit pattern of a Python float (overflow rounds to +/-inf)."""
+    """IEEE-754 single bit pattern of a Python float (overflow rounds to +/-inf). A NaN is always the
+    canonical one, as in MARS; the bits Python's own arithmetic leaves depend on the host processor."""
+    if value != value:
+        return 0x7FC00000
     try:
         return _struct.unpack('<I', _struct.pack('<f', value))[0]
     except OverflowError:
@@ -419,6 +422,9 @@ def float_to_bits32(value):
 
 
 def double_to_bits64(value):
+    """IEEE-754 double bit pattern of a Python float; a NaN is always the canonical one."""
+    if value != value:
+        return 0x7FF8000000000000
     return _struct.unpack('<Q', _struct.pack('<d', value))[0]
 
 
