@@ -1282,6 +1282,23 @@ def test_pause_replies_with_the_paused_state_and_every_state_names_its_run(clien
     assert run and {s["run"] for s in before + after} == {run}
 
 
+def test_a_state_that_cannot_be_sent_ends_the_run(client, pushed, monkeypatch):
+    from backend import app as app_module
+    emit, failures = app_module.socketio.emit, [OSError("cannot send")]
+
+    def emit_failing_once(*args):
+        if failures:
+            raise failures.pop()
+        emit(*args)
+
+    monkeypatch.setattr(app_module.socketio, "emit", emit_failing_once)
+    load_via_api(client, INFINITE)
+    client.post("/api/simulate/run", json={})
+    states = pushed(0.4)
+    assert [s["state"] for s in states] == ["error"] and "cannot send" in states[0]["error"]
+    assert client.get("/api/simulate/state").get_json()["state"] == "error"
+
+
 def test_step_endpoint_takes_a_count(client):
     load_via_api(client, INFINITE)
     assert client.post("/api/simulate/step", json={"count": 25}).get_json()["steps"] == 25

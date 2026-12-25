@@ -142,6 +142,19 @@ def test_an_error_inside_a_run_is_its_last_state(session, monkeypatch):
     assert [s["state"] for s in states] == ["error"] and "out of order" in states[0]["error"]
 
 
+def test_a_run_that_cannot_go_on_ends_in_an_error(session):
+    load(session, INFINITE)
+    run = start(session)
+    slices(session, run)
+    session.fail_run(run, OSError("nobody listens"))
+    assert ask(session, "state")["state"] == "error"
+    states = drain(session, run)
+    assert [s["state"] for s in states] == ["error"] and "nobody listens" in states[0]["error"]
+    load(session, SHORT)
+    session.fail_run(run, OSError("again"))                     # over already: nothing changes
+    assert ask(session, "state")["state"] == "loaded" and not session.is_running(run)
+
+
 def test_a_run_waits_for_input_and_a_new_one_continues(session):
     load(session, READ)
     first = start(session)

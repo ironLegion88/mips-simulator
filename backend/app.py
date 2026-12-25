@@ -95,11 +95,16 @@ def handle_simulate_run():
 
 def stream(run):
     """Drives one run, giving way after every slice so that other requests are served."""
-    while session.is_running(run):
-        state = session.advance(run)
-        if state is not None:
-            socketio.emit('state_update', state)
-        socketio.sleep(0)
+    try:
+        while session.is_running(run):
+            state = session.advance(run)
+            if state is not None:
+                socketio.emit('state_update', state)
+            socketio.sleep(0)
+    except Exception as e:
+        session.fail_run(run, e)
+        if session.is_running(run):
+            socketio.emit('state_update', session.advance(run))
 
 
 @app.route('/api/simulate/pause', methods=['POST'])

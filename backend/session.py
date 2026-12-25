@@ -248,10 +248,8 @@ class Session:
             try:
                 state = next(self._loop)
             except Exception as e:
-                logger.error(f"Error during simulation run: {e}", exc_info=True)
-                self.simulator.state = "error"
-                self.simulator.error_message = f"Internal error during run: {e}"
-                state = self.simulator.get_state()
+                self.fail_run(run, e)
+                return self._last.pop(run)
             if state is None:
                 return None
             if state["state"] != "running":
@@ -262,6 +260,16 @@ class Session:
         """advance() for a caller outside Python: the state as JSON text, or None."""
         state = self.advance(run)
         return None if state is None else json.dumps(state)
+
+    def fail_run(self, run, error):
+        """Ends a run that cannot go on, for example because its states cannot be sent. Its last state
+        is an "error". Does nothing if the run is already over."""
+        with self._lock:
+            if run == self.run and self._loop is not None:
+                logger.error(f"Error during simulation run: {error}", exc_info=error)
+                self.simulator.state = "error"
+                self.simulator.error_message = f"Internal error during run: {error}"
+                self._end_run()
 
     def _end_run(self):
         """Ends the run in progress, if there is one, with the machine's present state as its last."""
