@@ -65,13 +65,16 @@ class RejectedInput(ValueError):
 
 # The numbers MARS accepts, which are the ones Java's Integer.parseInt and Double.parseDouble do.
 # Python's int() and float() also take digit separators (1_000) and lower-case nan and inf.
+# parseInt takes the digits of any script (up to U+FFFF), parseDouble only 0 to 9.
 _INT_INPUT = re.compile(r"[+-]?\d+")
 _FLOAT_INPUT = re.compile(r"([+-]?(?:NaN|Infinity|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?))|"
-                          r"([+-]?0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+)[pP][+-]?\d+)")
+                          r"([+-]?0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+)[pP][+-]?\d+)", re.ASCII)
+# What Java's trim() drops around a number. Python's strip() would also drop other spaces, such as U+00A0.
+_TRIMMED = "".join(map(chr, range(0x21)))
 
 
 def _parse_int_input(text):
-    if not _INT_INPUT.fullmatch(text):
+    if not _INT_INPUT.fullmatch(text) or max(text) > "\uffff":
         raise ValueError(f"not an integer: {text!r}")
     return int(text)
 
@@ -961,22 +964,22 @@ class MipsSimulator:
         success = False
         try:
             if syscall_code == 5: # read_int
-                value = _parse_int_input(input_data.strip())
+                value = _parse_int_input(input_data.strip(_TRIMMED))
                 if not (-(1 << 31) <= value < (1 << 31)):
                     raise RejectedInput(f"{value} does not fit in 32 bits. Enter an integer from {-(1 << 31)} to {(1 << 31) - 1}.")
                 self._set_register(2, value) # Store result in $v0
-                self.persistent_output += input_data.strip() + "\n" # Echo input
+                self.persistent_output += input_data.strip(_TRIMMED) + "\n" # Echo input
                 success = True
                 logger.info(f"Syscall read_int: Received '{input_data}', stored {value} in $v0.")
             elif syscall_code == 6: # read_float -> $f0
-                value = _parse_float_input(input_data.strip())
+                value = _parse_float_input(input_data.strip(_TRIMMED))
                 self._set_fpr(0, float_to_bits32(value))
-                self.persistent_output += input_data.strip() + "\n"
+                self.persistent_output += input_data.strip(_TRIMMED) + "\n"
                 success = True
             elif syscall_code == 7: # read_double -> $f0/$f1
-                value = _parse_float_input(input_data.strip())
+                value = _parse_float_input(input_data.strip(_TRIMMED))
                 self._set_fpr_double(0, value)
-                self.persistent_output += input_data.strip() + "\n"
+                self.persistent_output += input_data.strip(_TRIMMED) + "\n"
                 success = True
             elif syscall_code == 12: # read_char -> $v0
                 if not input_data:
@@ -1018,7 +1021,7 @@ class MipsSimulator:
         except ValueError as e: # Catch parsing errors (e.g., int("abc"))
             logger.error(f"Invalid input provided for syscall {syscall_code}: '{input_data}'. Error: {e}")
             expected = INPUT_EXPECTED.get(syscall_code, "valid input")
-            shown = input_data.strip()
+            shown = input_data.strip(_TRIMMED)
             if isinstance(e, RejectedInput): self.error_message = str(e)
             elif shown: self.error_message = f'"{shown}" is not {expected}. Enter {expected}.'
             else: self.error_message = f"Enter {expected}."

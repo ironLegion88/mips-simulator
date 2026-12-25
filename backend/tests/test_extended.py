@@ -617,7 +617,8 @@ def waiting_for(service, before=""):
 # Accepted and rejected as MARS 4.5 does (it uses Java's Integer.parseInt and Float.parseFloat)
 @pytest.mark.parametrize("text, value", [
     (" 5 ", 5), ("+5", 5), ("-2147483648", 0x80000000), ("007", 7),
-    ("1_000", None), ("0x10", None), ("", None), ("5.0", None), ("2147483648", None), ("- 5", None)])
+    ("1_000", None), ("0x10", None), ("", None), ("5.0", None), ("2147483648", None), ("- 5", None),
+    ("\u0661\u0662", 12), ("\x0b42\x1f", 42), ("\u00a042", None), ("\U0001d7cf", None)])
 def test_read_int_accepts_what_mars_accepts(text, value):
     sim = waiting_for(5)
     assert sim.provide_input(text) == (value is not None)
@@ -632,7 +633,8 @@ def test_read_int_accepts_what_mars_accepts(text, value):
     ("1.5f", 0x3fc00000), ("1.5D", 0x3fc00000), ("0x1p3", 0x41000000), ("0x1p9999", 0x7f800000),
     ("NaN", 0x7fc00000), ("-Infinity", 0xff800000), ("1e99", 0x7f800000),
     ("1_0.5", None), ("nan", None), ("inf", None), ("infinity", None), ("NaNf", None), ("0x10", None),
-    ("", None), ("f", None), (".", None), ("1e", None)])
+    ("", None), ("f", None), (".", None), ("1e", None),
+    ("\t2.5\x1f", 0x40200000), ("\u0661\u0662", None), ("\u00a042", None)])
 def test_read_float_accepts_what_mars_accepts(text, bits):
     sim = waiting_for(6)
     assert sim.provide_input(text) == (bits is not None)

@@ -210,7 +210,7 @@ Each row names programs in [`conformance/mips32/programs/`](../../conformance/mi
 |---|---|---|
 | Services | 1 to 17; any other number raises exception 8 | `exceptions_handled`, `error_syscall` |
 | Input the service cannot read | *differs from MARS,* which stops the program. It is refused and the service waits for another line | `input_refused` |
-| Numbers typed | what Java's `Integer.parseInt` and `Double.parseDouble` accept, after trimming spaces | `console_input`, `input_refused` |
+| Numbers typed | what Java's `Integer.parseInt` and `Double.parseDouble` accept, after dropping characters up to U+0020 at both ends. So an integer may use the digits of any script, a floating-point number only 0 to 9 | `console_input`, `input_refused` |
 | `read_string` (8) | at most `$a1` − 1 characters, a line feed if there is room, then a zero byte. With `$a1` = 1 only the zero byte, with less nothing | `console_input` |
 | Input characters beyond U+00FF | the low 8 bits are stored | `input_refused` |
 | `read_char` (12) | the first character of the line | `console_input`, `input_refused` |
