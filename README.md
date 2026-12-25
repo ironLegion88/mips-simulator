@@ -62,7 +62,7 @@ It's a web app built for people learning computer architecture on their own: a P
 
 | Area | Support |
 | :--- | :--- |
-| Integer instructions | MIPS32 arithmetic, logic, shifts, `mult`/`div` with HI/LO, byte/half/word loads and stores, branches (including `bltzal`/`bgezal`), `j`/`jal`/`jr`/`jalr`, and `mul` |
+| Integer instructions | MIPS32 arithmetic, logic, shifts, `mult`/`div` with HI/LO, byte/half/word loads and stores, branches (including `bltzal`/`bgezal`), `j`/`jal`/`jr`/`jalr`, `mul`, and `clz`/`clo` |
 | Floating point (COP1) | Single and double `add`/`sub`/`mul`/`div`, `abs`/`mov`/`neg`, `c.eq`/`c.lt`/`c.le`, `cvt`, `mfc1`/`mtc1`, `bc1t`/`bc1f`, `lwc1`/`swc1`/`ldc1`/`sdc1` |
 | System (CP0) | Status, Cause, EPC, BadVAddr, Count and Compare; `mfc0`/`mtc0`/`eret`; an exception records Cause, EPC and BadVAddr and, with no handler at `0x80000180`, stops the program with a `Runtime exception at …` message, as MARS does |
 | Pseudo-instructions | **Branches:** `b` `beqz` `bnez`; `blt` `bgt` `ble` `bge` and the unsigned `bltu` `bgtu` `bleu` `bgeu`, comparing with a register or a constant, as `beq` and `bne` also can. **Arithmetic and logic:** `move` `clear` `nop` `li` `la` `neg` `negu` `not` `abs` `subi` `subiu` `mulu` `rol` `ror`; three-operand `div` `divu` `rem` `remu`, which run `break` on a zero divisor; `seq` `sne` `sge` `sgeu` `sgt` `sgtu` `sle` `sleu`; and a constant in place of the last register of `add` `addu` `sub` `subu` `mul` `and` `or` `xor`, or wider than 16 bits in `addi` `addiu` `andi` `ori` `xori`. **Floating point:** `l.s` `s.s` `l.d` `s.d` `li.s` `li.d` |
@@ -73,7 +73,7 @@ It's a web app built for people learning computer architecture on their own: a P
 | Memory-mapped I/O | A keyboard receiver at `0xFFFF0000` in the simulator; nothing in the UI drives it yet, and there is no display register |
 | Timing model | Trace-driven, in-order five-stage pipeline; forwarding on or off; branches resolved in ID; the four predictors above; LRU, write-allocate L1 instruction and data caches (latency is reported but not added to CPI) |
 
-Most programs written for MARS 4.5 assemble and run unchanged. The pseudo-instructions MARS also has expand to the same machine words, so addresses line up too; execution starts at `main` when it is declared `.globl`, as with MARS's start-at-main setting; exceptions stop the program with MARS's messages; and `read_string`, `print_float` and `print_double` store and print exactly as MARS does. The backend tests run [22 complete programs](backend/tests/mars_programs/) and compare their output with MARS's. What is missing is mostly less common instructions, such as the unaligned `lwl`, `lwr`, `swl`, `swr` and `ulw` and the overflow-checking `mulo`. As in MARS's default mode, branch delay slots are not simulated, so `jal` links to PC + 4.
+Most programs written for MARS 4.5 assemble and run unchanged. The pseudo-instructions MARS also has expand to the same machine words, so addresses line up too; execution starts at `main` when it is declared `.globl`, as with MARS's start-at-main setting; exceptions stop the program with MARS's messages; and `read_string`, `print_float` and `print_double` store and print exactly as MARS does. The backend tests run [23 complete programs](backend/tests/mars_programs/) and compare their output with MARS's. What is missing is mostly less common instructions, such as the unaligned `lwl`, `lwr`, `swl`, `swr` and `ulw` and the overflow-checking `mulo`. As in MARS's default mode, branch delay slots are not simulated, so `jal` links to PC + 4.
 
 </details>
 
@@ -119,12 +119,15 @@ flowchart LR
   Sim --> Timing["Timing model<br/>pipeline + L1 caches"]
 ```
 
-The assembler, disassembler and simulator are written from scratch in Python. The simulator executes each instruction, records an undo delta so stepping backward is exact, and passes a `(pc, word, branch outcome, memory access)` record to the timing model. The timing model works out stage occupancy, hazards, branch prediction and cache behaviour from that trace. When you change the timing configuration, the instructions already executed are replayed through the new model. During a run, state streams to the browser over Socket.IO at about 20 updates a second.
+The assembler, disassembler and simulator are written from scratch in Python. Every instruction is described once, in [`isa/mips32/instructions.toml`](isa/mips32/instructions.toml): its encoding, operands, the registers it reads and writes, how the datapath figure routes it, and its reference text. [`tools/gen_isa.py`](tools/gen_isa.py) turns that file into Python and TypeScript tables, which the assembler, disassembler, simulator, timing model and the browser's decoder all read, and each instruction's behaviour is one function in [`backend/isa/mips32/semantics.py`](backend/isa/mips32/semantics.py). The simulator executes each instruction, records an undo delta so stepping backward is exact, and passes a `(pc, word, branch outcome, memory access)` record to the timing model. The timing model works out stage occupancy, hazards, branch prediction and cache behaviour from that trace. When you change the timing configuration, the instructions already executed are replayed through the new model. During a run, state streams to the browser over Socket.IO at about 20 updates a second.
 
 ## Project layout
 
 ```text
+isa/mips32/               instructions.toml, the instruction table; generated table.json and golden.json
+tools/gen_isa.py          generates the instruction tables from it
 backend/
+  isa/                    generated _table.py, bit-field helpers, semantics.py (one function per instruction)
   app.py                  Flask REST + Socket.IO API
   mips_preprocessor.py    macros and multi-file merge
   mips_assembler.py       assembler: pseudo-instructions, directives, encoding
@@ -135,6 +138,7 @@ backend/
   mips_fpu.py  mips_coproc0.py  mips_mmu.py  vfs.py
   tests/                  pytest suite; mars_programs/ holds whole programs checked against MARS
 frontend/src/
+  isa/mips32/             generated table and the decoder built on it
   app/                    routes: / (Code), datapath, memory, profile, convert, learn
   components/             editor, inspector, datapath and pipeline figures, app shell
   lib/                    API client, store, decoding helpers, examples, reference
@@ -147,16 +151,20 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs these checks on
 
 ```bash
 # Backend, from the repo root with the venv active
+python tools/gen_isa.py --check     # the generated instruction tables match instructions.toml
 python -m pytest backend/tests
 
 # Frontend, from frontend/
 npm ci
 npx tsc --noEmit                    # type-check
+npx tsc -p scripts/tsconfig.isa.json && node .isa-check/scripts/check-isa-golden.js   # decoder vs golden words
 npm run lint
 npm run build                       # fails on type or lint errors too
 ```
 
 Besides unit tests, the backend suite runs the complete programs in [`backend/tests/mars_programs/`](backend/tests/mars_programs/) (strings, arithmetic, sorting and searching, recursion, procedures and the stack, jump tables, linked data, bit operations and console input) and checks that each prints exactly what MARS 4.5 printed for it. To add a program, put `NN_name.asm` (and `NN_name.in` if it reads input) in that folder and capture its output with `python backend/tests/mars_programs/regenerate.py path/to/Mars4_5.jar NN_name`.
+
+To add an instruction, add an entry to `isa/mips32/instructions.toml`, run `python tools/gen_isa.py`, and write its function in `backend/isa/mips32/semantics.py`; the assembler, disassembler, timing model, the browser's decoder and the Learn page's reference read it from the generated tables. `clz` and `clo` were added this way. CI fails if a generated file is out of date, and both decoders are checked against `isa/mips32/golden.json`, one word per instruction.
 
 ## Roadmap
 
