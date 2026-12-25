@@ -76,7 +76,7 @@ def test_double_load_needs_an_even_register():
 
 def test_double_store_needs_doubleword_alignment():
     sim = run_words([0xF5020004], r8=DATA)                     # sdc1 $f2, 4($t0)
-    assert sim.error_message == ("Runtime exception at 0x00400000: store address not aligned on "
+    assert sim.error_message == ("Runtime exception at 0x00400000: address not aligned on "
                                  "doubleword boundary 0x10010004")
     assert sim.coproc0.registers[8] == DATA + 4                # BadVAddr
 

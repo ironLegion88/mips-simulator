@@ -30,9 +30,16 @@ DATA_START = 0x10010000
 GLOBAL_POINTER = 0x10008000 # Initial $gp, as in MARS
 HEAP_START = 0x10040000 # First address sbrk hands out, as in MARS
 STACK_START = 0x7fffeffc # Initial $sp, as in MARS; the stack grows downwards from here
-# Text segments, as in MARS: a PC inside one with no instruction there means the program ran off its end
-TEXT_LIMIT = 0x10000000
-KTEXT_START, KTEXT_LIMIT = 0x80000000, 0x90000000
+# MARS's memory map: 4 MiB per segment, then the memory-mapped I/O page. Anything else is out of range.
+# A PC inside a text segment with no instruction there means the program ran off its end.
+SEGMENT_SIZE = 4 << 20
+TEXT_LIMIT = TEXT_START + SEGMENT_SIZE
+DATA_SEGMENT_START, DATA_SEGMENT_LIMIT = 0x10000000, 0x10000000 + SEGMENT_SIZE
+STACK_TOP = 0x7ffffffc                      # the highest stack address that can be accessed
+STACK_LIMIT = STACK_TOP - SEGMENT_SIZE      # the stack segment lies above this address
+KTEXT_START, KTEXT_LIMIT = 0x80000000, 0x80000000 + SEGMENT_SIZE
+KDATA_START, KDATA_LIMIT = 0x90000000, 0x90000000 + SEGMENT_SIZE
+MMIO_START, MMIO_LIMIT = 0xffff0000, 0xffffffff
 EXCEPTION_VECTOR = 0x80000180
 # Cause.ExcCode values (the numbers MARS uses)
 MAX_STEPS = 1000000 # Safety limit for run loop to prevent accidental infinite loops
@@ -225,16 +232,18 @@ class MipsSimulator:
     # --- Memory Access Methods ---
 
     def _check_address(self, address, num_bytes, is_read=True):
-        """Raises AddressError for an access MARS rejects: below the text segment (a null pointer, say)
-        or not aligned to its size. Messages follow MARS."""
+        """Raises AddressError for an access MARS rejects: not aligned to its size, to a text segment,
+        or outside every segment (a null pointer, say). Messages follow MARS."""
         addr = address & MASK32
-        store = "" if is_read else "store "
-        if addr < TEXT_START:
-            raise AddressError(addr, is_read, f"{store}address out of range 0x{addr:08x}")
         if num_bytes in (2, 4) and addr % num_bytes:
             unit = "word" if num_bytes == 4 else "halfword"
-            raise AddressError(addr, is_read, f"{store}address not aligned on {unit} boundary 0x{addr:08x}")
-        return True
+            raise AddressError(addr, is_read, f"{'fetch' if is_read else 'store'} address not aligned on {unit} boundary 0x{addr:08x}")
+        if (DATA_SEGMENT_START <= addr < DATA_SEGMENT_LIMIT or STACK_LIMIT < addr <= STACK_TOP
+                or MMIO_START <= addr < MMIO_LIMIT or KDATA_START <= addr < KDATA_LIMIT):
+            return True
+        if TEXT_START <= addr < TEXT_LIMIT or KTEXT_START <= addr < KTEXT_LIMIT:
+            raise AddressError(addr, is_read, f"Cannot {'read directly from' if is_read else 'write directly to'} text segment! 0x{addr:08x}")
+        raise AddressError(addr, is_read, f"address out of range 0x{addr:08x}")
 
     def read_memory(self, address, num_bytes):
         return self.mmu.read_memory(address, num_bytes)
