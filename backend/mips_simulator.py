@@ -493,13 +493,17 @@ class MipsSimulator:
 
     # --- Simulation Control ---
 
-    def step(self):
+    def step(self, count=1):
         """
-        Executes a single MIPS instruction located at the current PC.
+        Executes the MIPS instruction located at the current PC, or up to count instructions:
+        fewer if the program needs input, ends or fails first. Breakpoints do not stop it.
         Updates simulator state (PC, registers, memory, status).
         Returns the updated state dictionary.
         """
         self._step_internal()
+        while count > 1 and self.state == "paused":
+            self._step_internal()
+            count -= 1
         return self.get_state()
 
     def _step_internal(self):

@@ -1142,6 +1142,17 @@ def test_throttled_run_stops_at_breakpoint_and_on_pause():
     assert idle == 3 and sim.steps_executed < 100
 
 
+def test_step_takes_a_count_and_stops_early():
+    sim = build(INFINITE)
+    sim.breakpoints = {TEXT_START + 8}
+    state = sim.step(7)
+    assert state["steps"] == 7 and state["state"] == "paused"       # breakpoints are for runs
+    assert build("li $t0, 1\nli $v0, 5\nsyscall\nnop").step(50)["state"] == "input_wait"
+    sim = build("li $v0, 10\nsyscall\nnop")
+    assert sim.step(50)["state"] == "finished" and sim.steps_executed == 2
+    assert sim.step(50)["steps"] == 2                               # nothing runs after the end
+
+
 # --------------------------------------------------------------------------- REST endpoints
 
 @pytest.fixture
