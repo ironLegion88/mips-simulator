@@ -1,0 +1,4 @@
+{"image":{"data":"","data_base":"0x10010000","entry":"0x00400000","text":["0x2402003c","0x0000000c"],"text_base":"0x00400000"},"isa":"mips32","machine":{"byte_order":"little","delay_slots":false},"reset":{"brk":"0x10040000","cp0":[[12,"0x0000ff11"]],"gpr":[[28,"0x10008000"],[29,"0x7fffeffc"]]},"source":"conformance/mips32/programs/error_syscall.asm","trace":"opcodile-retire","version":1}
+{"gpr":[[2,"0x0000003c"]],"insn":"0x2402003c","name":"addiu","next_pc":"0x00400004","order":0,"pc":"0x00400000"}
+{"cp0":[[12,"0x0000ff13"],[13,"0x00000020"],[14,"0x00400004"]],"halt":"error","insn":"0x0000000c","name":"syscall","next_pc":"0x00400004","order":1,"pc":"0x00400004","trap":{"exc":8}}
+{"end":{"message":"Runtime exception at 0x00400004: invalid or unimplemented syscall service: 60","records":2,"state":"error"}}

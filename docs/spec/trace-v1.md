@@ -145,80 +145,82 @@ Timing is not part of a trace. Two engines may take different numbers of cycles 
 
 An engine has to follow this table to produce matching traces. The choices are those of [MARS 4.5](https://dpetersanderson.github.io/) unless the row says otherwise.
 
+Each row names programs in [`conformance/mips32/programs/`](../../conformance/mips32/programs/) that show it. Their traces, and those of the longer programs in `backend/tests/mars_programs/`, are in [`conformance/mips32/traces/`](../../conformance/mips32/traces/). An engine that produces the same traces from their headers follows the table.
+
 ### Start and memory
 
-| Case | Behaviour |
-|---|---|
-| Entry point | a `main` declared `.globl`, otherwise the first instruction |
-| Reset | `$gp` = `0x10008000`, `$sp` = `0x7fffeffc`, Status = `0x0000ff11`, heap at `0x10040000`, all else 0 |
-| Accessible memory | a load or store may start at `0x10000000` to `0x103fffff` (data and heap), `0x7fbffffd` to `0x7ffffffc` (stack), `0x90000000` to `0x903fffff` (kernel data) or `0xffff0000` to `0xfffffffe` (device page). Bytes never written read as 0 |
-| Text segments | `0x00400000` to `0x007fffff` and `0x80000000` to `0x803fffff` can be executed, but a load or store there raises an address error. So a program cannot modify itself |
-| Any other address | address error, as is an address that is not a multiple of the access size |
-| Device page | plain memory; no device is attached |
-| Fetch past the last instruction | inside a text segment the program finishes with exit code 0 |
-| Fetch from anywhere else, or a misaligned PC | exception 4 with EPC and BadVAddr set to the PC. The program stops even if a handler is loaded |
+| Case | Behaviour | Shown by |
+|---|---|---|
+| Entry point | a `main` declared `.globl`, otherwise the first instruction | `registers_at_start` |
+| Reset | `$gp` = `0x10008000`, `$sp` = `0x7fffeffc`, Status = `0x0000ff11`, heap at `0x10040000`, all else 0 | `registers_at_start`, `heap` |
+| Accessible memory | a load or store may start at `0x10000000` to `0x103fffff` (data and heap), `0x7fbffffd` to `0x7ffffffc` (stack), `0x90000000` to `0x903fffff` (kernel data) or `0xffff0000` to `0xfffffffe` (device page). Bytes never written read as 0 | `memory`, `memory_edges` |
+| Text segments | `0x00400000` to `0x007fffff` and `0x80000000` to `0x803fffff` can be executed, but a load or store there raises an address error. So a program cannot modify itself | `exceptions_handled`, `error_store_address` |
+| Any other address | address error, as is an address that is not a multiple of the access size | `exceptions_handled`, `memory_edges` |
+| Device page | plain memory; no device is attached | `memory` |
+| Fetch past the last instruction | inside a text segment the program finishes with exit code 0 | `end_of_program` |
+| Fetch from anywhere else, or a misaligned PC | exception 4 with EPC and BadVAddr set to the PC. The program stops even if a handler is loaded | `error_misaligned_jump`, `error_fetch_outside_text`, `error_fetch_with_handler` |
 
 ### Integer instructions
 
-| Case | Behaviour |
-|---|---|
-| Overflow in `add`, `addi`, `sub` | exception 12; the destination keeps its value |
-| `div`, `divu` by zero | no exception; HI and LO keep their values |
-| `div` of −2³¹ by −1 | LO = `0x80000000`, HI = 0 |
-| `mul` | also writes HI and LO, with the product as `mult` leaves it |
-| `jalr` with `rd` = `$zero` | jumps and drops the link |
-| `jalr` with `rd` = `rs` | jumps to the old value of the register |
-| `jr`, `jalr` to a misaligned address | the jump completes; the next fetch fails |
-| `bltzal`, `bgezal` not taken | do not write `$ra` |
+| Case | Behaviour | Shown by |
+|---|---|---|
+| Overflow in `add`, `addi`, `sub` | exception 12; the destination keeps its value | `exceptions_handled`, `error_overflow` |
+| `div`, `divu` by zero | no exception; HI and LO keep their values | `multiply_divide` |
+| `div` of −2³¹ by −1 | LO = `0x80000000`, HI = 0 | `multiply_divide` |
+| `mul` | also writes HI and LO, with the product as `mult` leaves it | `multiply_divide` |
+| `jalr` with `rd` = `$zero` | jumps and drops the link | `branches` |
+| `jalr` with `rd` = `rs` | jumps to the old value of the register | `branches` |
+| `jr`, `jalr` to a misaligned address | the jump completes; the next fetch fails | `error_misaligned_jump` |
+| `bltzal`, `bgezal` not taken | do not write `$ra` | `branches` |
 
 ### Decoding
 
-| Case | Behaviour |
-|---|---|
-| Fields that must be zero | ignored, apart from those in the next row |
-| `srl` with a non-zero `rs`, `srlv` with a non-zero `shamt`, `c.cond.fmt` with a non-zero `fd`, `bc1t` and `bc1f` with a non-zero `cc` or `nd` | exception 10. These are the words of `rotr`, `rotrv`, `bc1fl`, `bc1tl` and FP condition flags 1 to 7, which are not implemented, or of no instruction |
-| `eret` | only the exact word `0x42000018`; otherwise exception 10 |
-| `mfc0`, `mtc0` with a `sel` field | `sel` is ignored |
-| A word no instruction matches | exception 10 |
+| Case | Behaviour | Shown by |
+|---|---|---|
+| Fields that must be zero | ignored, apart from those in the next row | `ignored_fields` |
+| `srl` with a non-zero `rs`, `srlv` with a non-zero `shamt`, `c.cond.fmt` with a non-zero `fd`, `bc1t` and `bc1f` with a non-zero `cc` or `nd` | exception 10. These are the words of `rotr`, `rotrv`, `bc1fl`, `bc1tl` and FP condition flags 1 to 7, which are not implemented, or of no instruction | `reserved_words` |
+| `eret` | only the exact word `0x42000018`; otherwise exception 10 | `reserved_words` |
+| `mfc0`, `mtc0` with a `sel` field | `sel` is ignored | `ignored_fields` |
+| A word no instruction matches | exception 10 | `reserved_words`, `error_reserved_word` |
 
 ### Exceptions and Coprocessor 0
 
-| Case | Behaviour |
-|---|---|
-| Taking an exception | sets Cause.ExcCode, EPC to the instruction's own address and Status.EXL, and BadVAddr for an address error. Execution goes on at `0x80000180` if an instruction is loaded there; otherwise the machine stops, with the PC on the instruction |
-| An exception while Status.EXL is set | handled the same way, so EPC is overwritten |
-| `eret` | clears Status.EXL and jumps to EPC, whether or not EXL was set |
-| Registers that exist | BadVAddr 8, Count 9, Compare 11, Status 12, Cause 13, EPC 14, with every bit writable. Others read 0 and ignore writes |
-| Count | *not in MARS.* Goes up by 1 as each instruction starts, so `mfc0` sees its own tick. An instruction that raises an exception counts; a fetch that fails does not |
-| Compare | *not in MARS.* Holds what is written; there is no timer interrupt, nor any other |
+| Case | Behaviour | Shown by |
+|---|---|---|
+| Taking an exception | sets Cause.ExcCode, EPC to the instruction's own address and Status.EXL, and BadVAddr for an address error. Execution goes on at `0x80000180` if an instruction is loaded there; otherwise the machine stops, with the PC on the instruction | `exceptions_handled`, `error_break` |
+| An exception while Status.EXL is set | handled the same way, so EPC is overwritten | `nested_exception` |
+| `eret` | clears Status.EXL and jumps to EPC, whether or not EXL was set | `coprocessor0` |
+| Registers that exist | BadVAddr 8, Count 9, Compare 11, Status 12, Cause 13, EPC 14, with every bit writable. Others read 0 and ignore writes | `coprocessor0` |
+| Count | *not in MARS.* Goes up by 1 as each instruction starts, so `mfc0` sees its own tick. An instruction that raises an exception counts; a fetch that fails does not | `count` |
+| Compare | *not in MARS.* Holds what is written; there is no timer interrupt, nor any other | `count` |
 
 ### Floating point
 
-| Case | Behaviour |
-|---|---|
-| Rounding | to nearest, ties to even; there is no FCSR to change it. Subnormal numbers are kept. No FP operation raises an exception |
-| NaN results | arithmetic and conversions give `0x7fc00000` or `0x7ff8000000000000`. `abs`, `neg` and `mov` only touch the sign bit or copy, whatever the value |
-| `cvt.w` | *differs from MARS,* which truncates. Rounds to nearest, ties to even; NaN, infinities and values that do not fit give `0x7fffffff` |
-| Comparisons with NaN | `c.eq`, `c.lt` and `c.le` are false |
-| A double in an odd register | the machine stops with an error; no exception is recorded |
+| Case | Behaviour | Shown by |
+|---|---|---|
+| Rounding | to nearest, ties to even; there is no FCSR to change it. Subnormal numbers are kept. No FP operation raises an exception | `float_arithmetic` |
+| NaN results | arithmetic and conversions give `0x7fc00000` or `0x7ff8000000000000`. `abs`, `neg` and `mov` only touch the sign bit or copy, whatever the value | `float_arithmetic`, `float_convert` |
+| `cvt.w` | *differs from MARS,* which truncates. Rounds to nearest, ties to even; NaN, infinities and values that do not fit give `0x7fffffff` | `float_to_integer` |
+| Comparisons with NaN | `c.eq`, `c.lt` and `c.le` are false | `float_compare` |
+| A double in an odd register | the machine stops with an error; no exception is recorded | `error_odd_double` |
 
 ### Syscalls
 
-| Case | Behaviour |
-|---|---|
-| Services | 1 to 17; any other number raises exception 8 |
-| Input the service cannot read | *differs from MARS,* which stops the program. It is refused and the service waits for another line |
-| Numbers typed | what Java's `Integer.parseInt` and `Double.parseDouble` accept, after trimming spaces |
-| `read_string` (8) | at most `$a1` − 1 characters, a line feed if there is room, then a zero byte. With `$a1` = 1 only the zero byte, with less nothing |
-| Input characters beyond U+00FF | the low 8 bits are stored |
-| `read_char` (12) | the first character of the line |
-| `print_int` (1) | signed decimal |
-| `print_float` (2), `print_double` (3) | as Java's `Float.toString` and `Double.toString`: the shortest digits that identify the value, at least one after the point, plain for magnitudes from 10⁻³ up to 10⁷ and otherwise as `1.5E10`; also `NaN`, `Infinity` and `-Infinity` |
-| `print_char` (11) | the low 8 bits of `$a0` |
-| `print_string` (4) | up to the zero byte. If the string runs into inaccessible memory, the characters before that are printed and then exception 4 is raised |
-| `sbrk` (9) | returns the old end of the heap and rounds the new one up to a multiple of 4. A negative amount, or an end at or beyond `0x10400000`, raises exception 8 |
-| Bad buffer in `read_string` or `read` | the bytes before the bad address are stored, then exception 5 is raised. `read` has written `$v0` by then |
-| Bad buffer in `write`, bad name in `open` | exception 4, and nothing is written, opened or returned |
-| Files (13 to 16) | in memory, empty when the program starts. Descriptors 0 to 2 are the console and at most 32 are open. `open` takes flags 0, 1 and 9 and returns the lowest free descriptor, or −1, which it also returns for a name that is already open. It keeps the descriptor in use even when the file to read does not exist |
-| `read` (14) from descriptor 0 | takes a line and its line feed; what does not fit is left for the next `read` |
-| Negative length in 14 or 15 | returns −1. *MARS crashes* |
+| Case | Behaviour | Shown by |
+|---|---|---|
+| Services | 1 to 17; any other number raises exception 8 | `exceptions_handled`, `error_syscall` |
+| Input the service cannot read | *differs from MARS,* which stops the program. It is refused and the service waits for another line | `input_refused` |
+| Numbers typed | what Java's `Integer.parseInt` and `Double.parseDouble` accept, after trimming spaces | `console_input`, `input_refused` |
+| `read_string` (8) | at most `$a1` − 1 characters, a line feed if there is room, then a zero byte. With `$a1` = 1 only the zero byte, with less nothing | `console_input` |
+| Input characters beyond U+00FF | the low 8 bits are stored | `input_refused` |
+| `read_char` (12) | the first character of the line | `console_input`, `input_refused` |
+| `print_int` (1) | signed decimal | `console_output` |
+| `print_float` (2), `print_double` (3) | as Java's `Float.toString` and `Double.toString`: the shortest digits that identify the value, at least one after the point, plain for magnitudes from 10⁻³ up to 10⁷ and otherwise as `1.5E10`; also `NaN`, `Infinity` and `-Infinity` | `console_output` |
+| `print_char` (11) | the low 8 bits of `$a0` | `console_output` |
+| `print_string` (4) | up to the zero byte. If the string runs into inaccessible memory, the characters before that are printed and then exception 4 is raised | `console_output`, `syscall_exceptions` |
+| `sbrk` (9) | returns the old end of the heap and rounds the new one up to a multiple of 4. A negative amount, or an end at or beyond `0x10400000`, raises exception 8 | `heap`, `syscall_exceptions` |
+| Bad buffer in `read_string` or `read` | the bytes before the bad address are stored, then exception 5 is raised. `read` has written `$v0` by then | `syscall_exceptions` |
+| Bad buffer in `write`, bad name in `open` | exception 4, and nothing is written, opened or returned | `syscall_exceptions` |
+| Files (13 to 16) | in memory, empty when the program starts. Descriptors 0 to 2 are the console and at most 32 are open; *MARS crashes* when a program asks for more. `open` takes flags 0, 1 and 9 and returns the lowest free descriptor, or −1, which it also returns for a name that is already open. It keeps the descriptor in use even when the file to read does not exist | `files`, `many_files` |
+| `read` (14) from descriptor 0 | takes a line and its line feed; what does not fit is left for the next `read` | `console_as_a_file` |
+| Negative length in 14 or 15 | returns −1. *MARS crashes* | `console_as_a_file` |

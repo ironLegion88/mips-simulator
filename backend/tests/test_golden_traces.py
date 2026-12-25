@@ -3,13 +3,16 @@
 A failure names the first instruction that differs. After an intended change, run
 `python tools/traces.py update`, read the diff of the traces, and commit them with the change.
 """
+import collections
 import json
+import re
 import shutil
 
 import pytest
 
 from backend import mips_simulator, trace
 from backend.isa.mips32._table import INSTRUCTIONS
+from backend.tests.test_trace import SPEC
 from tools import traces
 
 PROGRAMS = traces.programs()
@@ -24,10 +27,73 @@ def test_program_matches_its_reference_trace(name):
     if printed.exists():                    # what MARS printed, which has no echo of the input
         records = [obj for kind, obj in trace.read(lines) if kind == "record"]
         assert "".join(obj.get("env", {}).get("out", "") for obj in records) == traces.text(printed)
+    else:
+        assert re.search("^#! mars: ", traces.text(PROGRAMS[name]), re.M), "no .out file, and no line saying how MARS differs"
+    error = PROGRAMS[name].with_suffix(".error")
+    end = json.loads(lines[-1])["end"]
+    if error.exists():                      # MARS's message, spacing aside
+        assert "".join(end["message"].split()) == "".join(traces.text(error).split())
+    elif printed.exists():
+        assert end["state"] == "finished"
 
 
 def test_every_reference_trace_has_a_program():
     assert traces.strays() == []
+
+
+# --- What the programs cover ----------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def covered():
+    """What happens somewhere in the reference traces."""
+    seen = collections.defaultdict(set)
+    for name in PROGRAMS:
+        service = 0                         # $v0
+        for kind, obj in trace.read(traces.text(traces.reference_files(name)[0]).splitlines()):
+            if kind == "end":
+                seen["states"].add(obj["end"]["state"])
+            if kind != "record":
+                continue
+            done = obj.get("name")
+            seen["names"].add(done)
+            seen["branches"].add((done, obj.get("taken", False)))
+            seen["next taken"].add(obj.get("taken", False) and int(obj["next_pc"], 16) == int(obj["pc"], 16) + 4)
+            if done == "syscall":
+                seen["services"].add(service)
+            if "trap" in obj:
+                seen["traps"].add((obj["trap"]["exc"], "insn" in obj, obj.get("halt")))
+            seen["env"].update(obj.get("env", ()))
+            service = next((int(value, 16) for number, value in obj.get("gpr", ()) if number == 2), service)
+    return seen
+
+
+def test_every_instruction_is_executed(covered):
+    assert {e["name"] for e in INSTRUCTIONS if e["kind"] == "real"} - covered["names"] == set()
+
+
+def test_every_branch_is_taken_and_passed_over(covered):
+    branches = {e["name"] for e in INSTRUCTIONS if e["kind"] == "real" and e["class"] == "branch"}
+    assert {(name, taken) for name in branches for taken in (True, False)} <= covered["branches"]
+    assert True in covered["next taken"]
+
+
+def test_every_exception_is_raised_with_and_without_a_handler(covered):
+    assert covered["traps"] == {(code, True, halt) for code in (4, 5, 8, 9, 10, 12) for halt in (None, "error")} | {(4, False, "error")}
+
+
+def test_every_syscall_and_every_kind_of_console_effect_appears(covered):
+    assert set(range(1, 18)) <= covered["services"]
+    assert covered["env"] == {"out", "in", "rejected", "echo", "mem", "brk"}
+    assert covered["states"] == {"finished", "error"}
+
+
+def test_every_machine_choice_in_the_specification_names_its_programs():
+    tables = SPEC.read_text(encoding="utf-8").split("## What this machine does")[1]
+    rows = [line for line in tables.splitlines() if line.startswith("| ") and not line.startswith("| Case")]
+    assert len(rows) > 40
+    for row in rows:
+        named = re.findall(r"`(\w+)`", row.rsplit("|", 2)[1])
+        assert named and set(named) <= set(PROGRAMS), row
 
 
 # --- The check itself ----------------------------------------------------------------------------

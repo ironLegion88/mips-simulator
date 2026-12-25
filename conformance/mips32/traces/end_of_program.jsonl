@@ -1,0 +1,5 @@
+{"image":{"data":"","data_base":"0x10010000","entry":"0x00400000","text":["0x24040005","0x24020001","0x0000000c"],"text_base":"0x00400000"},"isa":"mips32","machine":{"byte_order":"little","delay_slots":false},"reset":{"brk":"0x10040000","cp0":[[12,"0x0000ff11"]],"gpr":[[28,"0x10008000"],[29,"0x7fffeffc"]]},"source":"conformance/mips32/programs/end_of_program.asm","trace":"opcodile-retire","version":1}
+{"gpr":[[4,"0x00000005"]],"insn":"0x24040005","name":"addiu","next_pc":"0x00400004","order":0,"pc":"0x00400000"}
+{"gpr":[[2,"0x00000001"]],"insn":"0x24020001","name":"addiu","next_pc":"0x00400008","order":1,"pc":"0x00400004"}
+{"env":{"out":"5"},"insn":"0x0000000c","name":"syscall","next_pc":"0x0040000c","order":2,"pc":"0x00400008"}
+{"end":{"exit_code":0,"message":"Execution ran off the end of the program.","records":3,"state":"finished"}}
