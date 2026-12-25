@@ -473,12 +473,25 @@ def test_step_jr_unaligned(simulator):
     # jr $t0 -> 0x01000008
     sim = load_test_code(simulator, ["0x01000008"])
     sim.registers[8] = 0x00400001 # Unaligned address
-    state = sim.step()
+    state = sim.step() # the jump itself completes, as in MARS
+    assert state["state"] == "paused" and state["pc"] == 0x00400001
+    state = sim.step() # the fetch from the target fails
     assert state["state"] == "error"
-    assert state["error"] == "Runtime exception at 0x00400000: jump target not aligned on word boundary 0x00400001"
-    assert state["pc"] == TEXT_START # stays on the jr
+    assert state["error"] == "invalid program counter value: 0x00400001"
     assert sim.coproc0.read_reg(8) == 0x00400001 # BadVAddr
+    assert sim.coproc0.read_reg(14) == 0x00400001 # EPC
     assert sim.coproc0.read_reg(13) >> 2 & 0x1F == 4 # AdEL
+    state = sim.step_backward() # undoes the jump and the failed fetch
+    assert state["pc"] == TEXT_START and state["state"] in ("loaded", "paused")
+    assert sim.coproc0.read_reg(13) == 0
+
+def test_step_jalr_unaligned_links(simulator):
+    """JALR to an unaligned address still writes its link, as in MARS."""
+    sim = load_test_code(simulator, ["0x01004809"]) # jalr $t1, $t0
+    sim.registers[8] = 0x00400002
+    state = sim.run(step_limit=10)
+    assert state["error"] == "invalid program counter value: 0x00400002"
+    assert state["registers"][9] == TEXT_START + 4
 
 def test_step_jalr(simulator):
     """Tests the JALR (Jump And Link Register) instruction."""
