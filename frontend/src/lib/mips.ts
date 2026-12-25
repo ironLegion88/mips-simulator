@@ -167,9 +167,13 @@ export function activate(d: Decoded, pc: number, regs: number[], readMem?: (addr
     case 'jr': case 'jalr': {
       add(['reg'], ['rs']);
       control = ctl({ RegDst: d.klass === 'jalr' ? 1 : 'X', MemtoReg: 'X', Jump: 1, RegWrite: d.klass === 'jalr' ? 1 : 0, ALUOp: 'X' });
-      nextPc = u32(rsV);
+      // As in MARS, jalr writes the link before it reads a target held in the same register
+      const linkFirst = d.klass === 'jalr' && d.rs === d.rd && d.rd !== 0;
+      nextPc = linkFirst ? u32(pc + 4) : u32(rsV);
       values.rs = hex(rsV);
-      caption = `${name} reads ${REG_NAMES[d.rs]} and loads it into the PC, returning to ${hex(nextPc)}.`;
+      caption = linkFirst
+        ? `jalr writes the return address to ${REG_NAMES[d.rd]} first, so the PC goes on to ${hex(nextPc)}. MIPS32 leaves the use of one register for both undefined.`
+        : `${name} reads ${REG_NAMES[d.rs]} and loads it into the PC, returning to ${hex(nextPc)}.`;
       break;
     }
     case 'muldiv': {
