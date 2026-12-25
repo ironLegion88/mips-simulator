@@ -43,6 +43,9 @@ next-env.d.ts
 # Monaco is copied from node_modules by scripts/copy-monaco.mjs
 /public/monaco
 
+# Pyodide and the simulator core, put here by scripts/copy-engine.mjs
+/public/engine
+
 # check scripts compiled by scripts/tsconfig.*.json
 /.isa-check
 /.engine-check
