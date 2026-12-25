@@ -16,6 +16,7 @@ m:   .asciiz "hello world"
 buf: .space 64
 .text
 """
+BUF = 0x10010000 + 43     # the address of buf
 SHOW_V0 = "move $a0, $v0\nli $v0, 1\nsyscall\nli $a0, 32\nli $v0, 11\nsyscall\n"
 SHOW_BUF = "la $a0, buf\nli $v0, 4\nsyscall\n"
 
@@ -80,7 +81,8 @@ def test_stepping_back_undoes_file_syscalls(name):
     sim = load(*PROGRAMS[name][0])
 
     def everything():
-        return (sim.pc, sim.registers[:], sim.persistent_output, sim.vfs.snapshot(),
+        files = {name: bytes(data) for name, data in sim.vfs.files.items()}
+        return (sim.pc, sim.registers[:], sim.persistent_output, files, dict(sim.vfs.table),
                 {a: v for a, v in sim.memory.items() if v})
 
     before = []
@@ -98,7 +100,7 @@ def test_standard_error_goes_to_the_console():
 
 
 def test_reading_descriptor_0_waits_for_a_line():
-    sim = load(read(0, 20), SHOW_BUF, read(0, 3))
+    sim = load(read(0, 20), SHOW_BUF, read(0, 3), read(0, 20), read(0, 1))
     state = sim.run()
     assert state["state"] == "input_wait" and state["input_kind"] == "string"
     assert sim.provide_input("abc")
@@ -106,6 +108,46 @@ def test_reading_descriptor_0_waits_for_a_line():
     assert sim.registers[2] == 14 and sim.persistent_output == "abc\n4 abc\n"      # the line and its newline
     assert sim.provide_input("wxyz")
     assert sim.registers[2] == 3            # no more than $a2 bytes
+    assert sim.run()["state"] == "input_wait"
+    assert sim.persistent_output.endswith("wxyz\n3 2 ")       # the rest of the line came without asking
+
+
+def test_stepping_back_over_console_reads_restores_the_unread_part():
+    sim = load(read(0, 1), read(0, 1))
+    sim.run()
+    sim.provide_input("ab")
+    assert sim.vfs.stdin == b"b\n"
+    sim.run()
+    assert sim.vfs.stdin == b"\n" and sim.persistent_output == "ab\n1 1 "
+    while sim.history:
+        sim.step_backward()
+    assert sim.vfs.stdin == b"" and sim.persistent_output == ""
+    assert not any(sim.memory[a] for a in range(BUF, BUF + 64))
+
+
+@pytest.mark.parametrize("step", [read(3, -1), read(0, -1), write(1, -1), write(3, -1)])
+def test_a_negative_length_returns_minus_1(step):
+    state = load(open_("a", 0), step).run()
+    assert state["state"] == "finished" and state["output"].endswith("-1 ")
+
+
+def test_a_large_read_is_one_undo_entry():
+    sim = load(open_("a", 0), read(3, 60000, "0x10020000"))
+    sim.vfs.files["a.txt"] = bytearray(b"x" * 60000)
+    assert sim.run()["output"] == "3 60000 "
+    delta = next(d for d in sim.history if d["blocks"])
+    assert len(delta["blocks"]) == 1 and not delta["memory_modified"] and len(delta["mem_writes"]) == 64
+    while sim.history:
+        sim.step_backward()
+    assert not any(v for a, v in sim.memory.items() if a >= 0x10020000)
+
+
+def test_a_watchpoint_inside_a_block_stops_the_run():
+    sim = load(open_("a", 1), write(3, 5), close(3), open_("a", 0), read(3, 5))
+    buf = BUF
+    sim.watchpoints.add(buf + 3)
+    assert sim.run()["state"] == "paused" and sim.registers[2] == 5
+    assert sim.step_backward()["last_change"]["memory"] == []
 
 
 @pytest.mark.parametrize("step, code, bad", [
@@ -121,6 +163,6 @@ def test_a_bad_buffer_is_an_address_error(step, code, bad):
 def test_files_do_not_outlive_the_program():
     sim = load(open_("a", 1), write(3, 5), close(3))
     sim.run()
-    assert sim.vfs.files == {"a.txt": b"hello"}
+    assert sim.vfs.files == {"a.txt": bytearray(b"hello")}
     sim.load_program(["0x00000000"], "")
     assert sim.vfs.files == {}

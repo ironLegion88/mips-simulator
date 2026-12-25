@@ -12,19 +12,25 @@ MAX_DESCRIPTORS = 32
 class VirtualFileSystem:
     """File contents by name, and a table of open descriptors.
 
-    Contents are bytes and table entries are tuples (name, flags, position), so snapshot() only has
-    to copy the two containers and step-back can restore them."""
+    A file's bytearray only ever grows; truncating a file gives it a new one. So a snapshot can share
+    the arrays and remember their lengths, and undoing a long run of writes copies nothing."""
 
     def __init__(self):
-        self.files = {}
+        self.files = {}         # name -> bytearray
+        self.stdin = b""        # what is left of the last console line read through descriptor 0
+        # descriptor -> (name, flags, position)
         self.table = {STDIN: ("STDIN", READ, 0), STDOUT: ("STDOUT", WRITE, 0), STDERR: ("STDERR", WRITE, 0)}
 
     def snapshot(self):
-        return dict(self.files), dict(self.table)
+        return {name: (data, len(data)) for name, data in self.files.items()}, dict(self.table), self.stdin
 
     def restore(self, snapshot):
-        files, table = snapshot
-        self.files, self.table = dict(files), dict(table)
+        files, table, self.stdin = snapshot
+        self.table = dict(table)
+        self.files = {}
+        for name, (data, length) in files.items():
+            del data[length:]
+            self.files[name] = data
 
     def open(self, name, flags):
         """Returns the lowest free descriptor, or -1 for other flags, a name that is already open, a
@@ -40,17 +46,20 @@ class VirtualFileSystem:
         if flags == READ:
             return fd if name in self.files else -1
         if flags == WRITE or name not in self.files:
-            self.files[name] = b""
+            self.files[name] = bytearray()
         return fd
 
     def read(self, fd, length):
         """Returns up to length bytes from the descriptor's position (b"" at the end of the file), or
-        None if it is not open for reading."""
+        None if it is not open for reading. Descriptor 0 gives what is left in stdin."""
+        if fd == STDIN:
+            data, self.stdin = self.stdin[:length], self.stdin[length:]
+            return data
         entry = self.table.get(fd)
         if entry is None or entry[1] != READ or entry[0] not in self.files:
             return None
         name, flags, position = entry
-        data = self.files[name][position:position + length]
+        data = bytes(self.files[name][position:position + length])
         self.table[fd] = (name, flags, position + len(data))
         return data
 

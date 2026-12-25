@@ -49,6 +49,8 @@ MASK32 = 0xFFFFFFFF
 # Executed-instruction records retained (since load) so a config change can be replayed.
 MAX_RETAINED_TRACE = 200000
 HISTORY_DEPTH = 1000
+# Memory writes of the last step that get_state lists, for the "what changed" highlight
+SHOWN_WRITES = 64
 
 # Syscall code -> kind of input the pending read syscall wants
 INPUT_SYSCALLS = {5: "int", 6: "float", 7: "double", 8: "string", 12: "char", 14: "string"}
@@ -518,6 +520,7 @@ class MipsSimulator:
             "memory_modified": {},
             "fpu_modified": {},
             "mem_writes": [],
+            "blocks": [],       # (address, old bytes) for each block a syscall stored
             "hi_w": False,
             "lo_w": False,
         }
@@ -578,6 +581,9 @@ class MipsSimulator:
 
         for addr, old_val in delta["memory_modified"].items():
             self.memory[addr] = old_val
+
+        for start, old in reversed(delta["blocks"]):
+            self.memory.update(zip(range(start, start + len(old)), old))
 
         for reg_index, old_val in delta.get("fpu_modified", {}).items():
             self.fpu.registers[reg_index] = old_val
@@ -754,8 +760,21 @@ class MipsSimulator:
         return self.vfs
 
     def _store_bytes(self, address, data):
-        for i, byte in enumerate(data):
-            self.write_memory(address + i, _signed_bits(byte, 8), 1)
+        """Stores a syscall's data byte by byte, with one undo entry for the whole block. Raises
+        AddressError at the first bad address, after storing the bytes before it."""
+        stored = 0
+        try:
+            for stored in range(len(data)):
+                self._check_address(address + stored, 1, is_read=False)
+            stored = len(data)
+        finally:
+            old = bytes(self.memory.get(address + i, 0) for i in range(stored))
+            self.memory.update(zip(range(address, address + stored), data))
+            if self.current_delta is not None and stored:
+                self.current_delta["blocks"].append((address, old))
+                self.current_delta["mem_writes"] += [
+                    {"addr": address + i, "size": 1, "old": old[i], "new": data[i]}
+                    for i in range(min(stored, SHOWN_WRITES))]
 
     def _read_c_string(self, address, into):
         """Appends the bytes from address up to a NUL to the bytearray `into`. Raises AddressError when
@@ -825,7 +844,10 @@ class MipsSimulator:
                  name = bytearray()
                  self._read_c_string(self.registers[4], name)
                  self._set_register(2, self._files().open(name.decode('latin-1'), self.registers[5]))
-            elif syscall_code == 14 and self.registers[4] == STDIN: # read from the console
+            elif syscall_code in (14, 15) and to_signed_32(self.registers[6]) < 0:
+                 self._set_register(2, -1) # no such length; MARS itself crashes here
+            elif syscall_code == 14 and self.registers[4] == STDIN and self.registers[6] and not self.vfs.stdin:
+                 # The last console line has been used up: ask for another
                  self.state = "input_wait"; self.input_needed = True; pc_next = self.pc # Halt PC
             elif syscall_code == 14: # read (fd in $a0, buffer in $a1, length in $a2)
                  data = self._files().read(self.registers[4], self.registers[6])
@@ -907,11 +929,13 @@ class MipsSimulator:
                  stored = text + ("\n" if len(text) < room else "") + ("\0" if room >= 0 else "")
                  self.persistent_output += input_data + "\n" # Echo the line as typed
                  logger.info(f"Syscall read_string: Received '{input_data}', storing {stored!r}")
-                 for i, char in enumerate(stored):
-                     self.write_memory(buffer_addr + i, _signed_bits(ord(char), 8), 1)
+                 self._store_bytes(buffer_addr, bytes(ord(char) & 0xFF for char in stored))
                  success = True
-            elif syscall_code == 14: # read from descriptor 0: the line and its newline, up to $a2 bytes
-                 data = (input_data + "\n").encode('latin-1', errors='replace')[:self.registers[6]]
+            elif syscall_code == 14: # read from descriptor 0: up to $a2 bytes of the line and its
+                 # newline; the next reads get the rest
+                 files = self._files()
+                 files.stdin = (input_data + "\n").encode('latin-1', errors='replace')
+                 data = files.read(STDIN, self.registers[6])
                  self.persistent_output += input_data + "\n"
                  self._set_register(2, len(data))
                  self._store_bytes(self.registers[5], data)
@@ -968,6 +992,10 @@ class MipsSimulator:
             for addr in last_delta["memory_modified"]:
                 if addr in self.watchpoints:
                     logger.info(f"Watchpoint hit at memory address 0x{addr:08x}")
+                    return True
+            for start, old in last_delta["blocks"]:
+                if any(start <= addr < start + len(old) for addr in self.watchpoints):
+                    logger.info(f"Watchpoint hit in the block stored at 0x{start:08x}")
                     return True
             for reg in last_delta["registers_modified"]:
                 if reg in self.watchpoints:
@@ -1066,7 +1094,7 @@ class MipsSimulator:
             "fpu": sorted(d.get("fpu_modified", {})),
             "hi": bool(d.get("hi_w", False)),
             "lo": bool(d.get("lo_w", False)),
-            "memory": [dict(m) for m in d.get("mem_writes", [])[:64]],
+            "memory": [dict(m) for m in d.get("mem_writes", [])[:SHOWN_WRITES]],
         }
 
     def get_state(self):
