@@ -1,7 +1,7 @@
 export const TEXT_BASE = 0x00400000;
 export const DATA_BASE = 0x10010000;
 export const HEAP_BASE = 0x10040000;
-export const STACK_TOP = 0x7ffffffc; // initial $sp in this simulator (backend STACK_START)
+export const STACK_TOP = 0x7fffeffc; // initial $sp in this simulator (backend STACK_START)
 export const KERNEL_BASE = 0x80000000;
 export const MMIO_BASE = 0xffff0000;
 

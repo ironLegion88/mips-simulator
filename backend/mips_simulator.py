@@ -27,7 +27,9 @@ logger = logging.getLogger(__name__)
 # Define common memory region start addresses (MIPS convention)
 TEXT_START = 0x00400000
 DATA_START = 0x10010000
-STACK_START = 0x7ffffffc # Stack grows downwards from just below 0x80000000
+GLOBAL_POINTER = 0x10008000 # Initial $gp, as in MARS
+HEAP_START = 0x10040000 # First address sbrk hands out, as in MARS
+STACK_START = 0x7fffeffc # Initial $sp, as in MARS; the stack grows downwards from here
 # Text segments, as in MARS: a PC inside one with no instruction there means the program ran off its end
 TEXT_LIMIT = 0x10000000
 KTEXT_START, KTEXT_LIMIT = 0x80000000, 0x90000000
@@ -188,7 +190,7 @@ class MipsSimulator:
 
         # Heap simulation for sbrk syscall
         # program_break marks the end of the allocated data/heap area
-        self.program_break = DATA_START # Initially set, updated after loading data
+        self.program_break = HEAP_START
 
         # For run loop control
         self.steps_executed = 0
@@ -388,9 +390,7 @@ class MipsSimulator:
             current_addr = self.data_base
             for i in range(len(self.data_segment)):
                 self.memory[current_addr + i] = self.data_segment[i]
-            # The heap starts at the first word boundary after the data, so sbrk returns aligned addresses
-            self.program_break = _word_align(self.data_base + len(self.data_segment))
-            logger.info(f"Loaded {len(self.data_segment)} bytes into data segment (0x{self.data_base:08x} - 0x{self.program_break:08x}).")
+            logger.info(f"Loaded {len(self.data_segment)} bytes into data segment (0x{self.data_base:08x} - 0x{current_addr + len(self.data_segment):08x}).")
         except ValueError as e:
             self.state = "error"
             self.error_message = f"Invalid data segment hex format during load: '{e}'"
@@ -405,7 +405,7 @@ class MipsSimulator:
                 return False
             self.pc = entry_point & MASK32
 
-        # Initialize stack pointer
+        self.registers[28] = GLOBAL_POINTER # $gp
         self.registers[29] = STACK_START # $sp
 
         self.state = "loaded" # Ready to run/step
@@ -1025,7 +1025,7 @@ class MipsSimulator:
         MAX_MEM_WORDS = 256 # Limit total words shown
         # Define desired view ranges, limit sizes
         data_view_start = self.data_base
-        data_view_end_desired = min(self.data_base + 256, self.program_break + 128)
+        data_view_end_desired = min(self.data_base + 256, _word_align(self.data_base + len(self.data_segment)) + 128)
         data_view_end = min(data_view_end_desired, data_view_start + (MAX_MEM_WORDS // 2) * 4)
         stack_view_top = STACK_START + 4
         sp_val = self.registers[29]

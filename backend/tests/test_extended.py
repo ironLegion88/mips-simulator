@@ -429,7 +429,7 @@ def test_exception_sets_cp0_registers_and_exl():
     assert state["cp0"]["status"] & 0x2
     state = sim.step_backward()
     assert state["state"] == "paused" and state["error"] is None
-    assert state["cp0"]["epc"] == 0 and state["cp0"]["status"] == 0 and state["cp0"]["count"] == 2
+    assert state["cp0"]["epc"] == 0 and state["cp0"]["status"] == 0x0000ff11 and state["cp0"]["count"] == 2
 
 
 def test_mul_special2_assemble_execute_disassemble():
@@ -537,10 +537,21 @@ def test_sbrk_returns_word_aligned_addresses():
     state = sim.run(step_limit=100)
     assert state["state"] == "finished", state["error"]
     regs = state["registers"]
-    assert regs[16] == DATA_START + 8            # the data ends at +5; the heap starts at the next word
-    assert regs[17] == DATA_START + 8 + 16
-    assert regs[18] == DATA_START + 8 + 16 + 4   # the 3-byte block was rounded up to 4
-    assert sim.program_break == DATA_START + 8 + 16 + 4 + 4
+    assert regs[16] == 0x10040000                # the heap starts here whatever the data's size
+    assert regs[17] == 0x10040000 + 16
+    assert regs[18] == 0x10040000 + 16 + 4       # the 3-byte block was rounded up to 4
+    assert sim.program_break == 0x10040000 + 16 + 4 + 4
+
+
+def test_registers_start_with_the_values_mars_gives_them():
+    # Probed with MARS 4.5: every other register, HI, LO and Cause start at 0
+    sim = build("nop")
+    regs = sim.registers
+    assert regs[28] == 0x10008000 and regs[29] == 0x7fffeffc
+    assert [r for i, r in enumerate(regs) if i not in (28, 29)] == [0] * 30
+    cp0 = sim.get_state()["cp0"]
+    assert cp0["status"] == 0x0000ff11
+    assert cp0["cause"] == cp0["epc"] == cp0["badvaddr"] == 0
 
 
 def test_div_remainder_has_sign_of_dividend():
@@ -925,7 +936,7 @@ def test_state_contract_after_execution():
     state = sim.step()
     lc = state["last_change"]
     assert lc["pc_from"] == TEXT_START + 4
-    assert lc["memory"] == [{"addr": 0x7FFFFFFC, "size": 4, "old": 0, "new": 7}]
+    assert lc["memory"] == [{"addr": 0x7FFFEFFC, "size": 4, "old": 0, "new": 7}]
     state = sim.step_backward()
     assert state["last_change"]["registers"] == [8] and state["last_change"]["old_registers"] == {"8": 0}
 
