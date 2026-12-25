@@ -14,6 +14,7 @@ and read the diff of the traces before committing it.
 """
 import argparse
 import json
+import logging
 import pathlib
 import sys
 
@@ -187,4 +188,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)       # the simulator logs each error a program is meant to end in
     sys.exit(main())

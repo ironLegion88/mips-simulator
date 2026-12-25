@@ -1,0 +1,5 @@
+{"image":{"data":"","data_base":"0x10010000","entry":"0x00400000","text":["0x3c011001","0x34280000","0xd5030000"],"text_base":"0x00400000"},"isa":"mips32","machine":{"byte_order":"little","delay_slots":false},"reset":{"brk":"0x10040000","cp0":[[12,"0x0000ff11"]],"gpr":[[28,"0x10008000"],[29,"0x7fffeffc"]]},"source":"conformance/mips32/programs/error_odd_double.asm","trace":"opcodile-retire","version":1}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400004","order":0,"pc":"0x00400000"}
+{"gpr":[[8,"0x10010000"]],"insn":"0x34280000","name":"ori","next_pc":"0x00400008","order":1,"pc":"0x00400004"}
+{"halt":"error","insn":"0xd5030000","name":"ldc1","next_pc":"0x00400008","order":2,"pc":"0x00400008"}
+{"end":{"message":"Double-precision access needs an even FP register, got $f3","records":3,"state":"error"}}

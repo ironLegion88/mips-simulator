@@ -126,8 +126,8 @@ def test_an_exception_with_no_handler_stops_the_machine(source, setup, code, bad
 
 def test_an_exception_with_a_handler_goes_on_there():
     # A program in the kernel text segment, with its handler at 0x80000180
-    source = ".text\nmain: lw $t0, 1($zero)\n" + "nop\n" * 95 + "mfc0 $k0, $14\naddiu $k0, $k0, 4\nmtc0 $k0, $14\neret"
-    sim = tracer.load(source, text_base=0x80000000)
+    source = "#! text_base: 0x80000000\n.text\nmain: lw $t0, 1($zero)\n" + "nop\n" * 95 + "mfc0 $k0, $14\naddiu $k0, $k0, 4\nmtc0 $k0, $14\neret"
+    sim = tracer.load(source)
     found = list(tracer.retire(sim, limit=6))
     assert effects(found[0]) == {"trap": 4, "cp0": _taken(4, epc=0x80000000, bad=1)}
     assert found[0].next_pc == found[1].pc == 0x80000180
@@ -135,8 +135,7 @@ def test_an_exception_with_a_handler_goes_on_there():
 
 
 def test_an_error_that_is_no_exception():
-    sim = tracer.load(".text\nmain: nop")
-    sim.instructions[0] = 0xD5030000                          # ldc1 $f3, 0($t0): no even register
+    sim = tracer.load(".text\nmain: nop  #= 0xd5030000")      # ldc1 $f3, 0($t0): no even register
     record, = tracer.retire(sim)
     assert effects(record) == {"halt": "error"} and record.next_pc == T
 
@@ -323,3 +322,5 @@ def test_a_trace_that_is_cut_short_says_so():
 def test_a_program_with_errors_is_refused():
     with pytest.raises(ValueError, match="line 2"):
         tracer.load(".text\nfrobnicate $t0")
+    with pytest.raises(ValueError, match="line 3: #= needs an instruction"):
+        tracer.load(".text\nnop\n#= 0x00000000")
