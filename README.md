@@ -136,7 +136,7 @@ The assembler, disassembler and simulator are written from scratch in Python. Ev
 
 ```text
 isa/mips32/               instructions.toml, the instruction table; generated table.json and golden.json
-tools/                    gen_isa.py generates the instruction tables from it; traces.py records and compares traces
+tools/                    gen_isa.py generates the instruction tables from it; traces.py records and compares traces; session_script.py prints the answer to every kind of request
 conformance/mips32/       programs for every documented machine choice, and reference traces of all test programs
 backend/
   isa/                    generated _table.py, bit-field helpers, semantics.py (one function per instruction)
@@ -173,6 +173,7 @@ npm ci
 npx tsc --noEmit                    # type-check
 npx tsc -p scripts/tsconfig.isa.json && node .isa-check/scripts/check-isa-golden.js   # decoder vs golden words
 npx tsc -p scripts/tsconfig.engine.json && node .engine-check/scripts/check-http-engine.js   # client vs live servers
+node scripts/copy-engine.mjs && node scripts/check-core.mjs   # the core in Pyodide vs the reference traces and CPython
 npm run lint
 npm run build                       # fails on type or lint errors too
 ```

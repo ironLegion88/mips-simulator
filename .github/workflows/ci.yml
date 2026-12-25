@@ -91,6 +91,9 @@ jobs:
           python -m pip install -r ../backend/requirements.txt
           npx tsc -p scripts/tsconfig.engine.json && node .engine-check/scripts/check-http-engine.js
 
+      - name: Check the simulator core under Pyodide
+        run: node scripts/copy-engine.mjs && node scripts/check-core.mjs
+
       - name: Lint
         run: npm run lint
 
