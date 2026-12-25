@@ -287,7 +287,7 @@ def _double_access_ok(sim, ft, mem_addr, is_store):
         return False
     if mem_addr % 8 != 0:
         raise AddressError(mem_addr, not is_store,
-                           f"{'store ' if is_store else ''}address not aligned on doubleword boundary 0x{mem_addr:08x}")
+                           f"address not aligned on doubleword boundary 0x{mem_addr:08x}")
     return True
 
 

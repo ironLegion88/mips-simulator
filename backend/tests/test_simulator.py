@@ -135,7 +135,7 @@ def test_memory_alignment_error(simulator):
     
     assert simulator.write_memory(0x10010040, 123, 4) == True # Aligned OK
     
-    with pytest.raises(AddressError, match="address not aligned on word boundary 0x10010041"):
+    with pytest.raises(AddressError, match="fetch address not aligned on word boundary 0x10010041"):
         simulator.read_memory(0x10010041, 4) # Unaligned Read Word
 
     simulator.reset()

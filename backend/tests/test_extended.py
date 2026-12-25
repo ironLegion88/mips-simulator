@@ -352,9 +352,9 @@ def test_unknown_syscall_raises_the_syscall_exception():
 
 @pytest.mark.parametrize("src, message, code, bad", [
     ("lw $t0, 0($zero)", "address out of range 0x00000000", 4, 0),
-    ("li $t1, 5\nsw $t1, 4($zero)", "store address out of range 0x00000004", 5, 4),
+    ("li $t1, 5\nsw $t1, 4($zero)", "address out of range 0x00000004", 5, 4),
     ("li $a0, 0\nli $v0, 4\nsyscall", "address out of range 0x00000000", 4, 0),
-    (".data\nw: .word 1, 2\n.text\nla $t0, w\nlw $t1, 1($t0)", "address not aligned on word boundary 0x10010001", 4, 0x10010001),
+    (".data\nw: .word 1, 2\n.text\nla $t0, w\nlw $t1, 1($t0)", "fetch address not aligned on word boundary 0x10010001", 4, 0x10010001),
     (".data\nw: .word 1, 2\n.text\nla $t0, w\nsh $t1, 3($t0)", "store address not aligned on halfword boundary 0x10010003", 5, 0x10010003),
 ])
 def test_address_errors_stop_with_the_mars_message(src, message, code, bad):
@@ -362,6 +362,50 @@ def test_address_errors_stop_with_the_mars_message(src, message, code, bad):
     assert state["state"] == "error" and state["error"].endswith(": " + message), state["error"]
     assert state["error"] == f"Runtime exception at 0x{state['pc']:08x}: {message}"
     assert cause_code(state) == code and state["cp0"]["badvaddr"] == bad
+
+
+# The edges of MARS 4.5's memory map, each probed with `sw` then `lw` in MARS
+@pytest.mark.parametrize("address", [
+    0x10000000, 0x103ffffc, 0x7fc00000, 0x7ffffffc, 0x90000000, 0x903ffffc, 0xffff0000, 0xfffffffc])
+def test_mapped_addresses_can_be_stored_to_and_loaded_from(address):
+    state = build(f"li $t0, {address:#x}\nli $t1, 7\nsw $t1, 0($t0)\nlw $t2, 0($t0)").run()
+    assert state["state"] == "finished" and state["registers"][10] == 7
+
+
+@pytest.mark.parametrize("address", [
+    0x003ffffc, 0x00800000, 0x0ffffff0, 0x10400000, 0x7fbffffc, 0x90400000, 0xa0000000, 0xfffe0000])
+@pytest.mark.parametrize("op, code", [("lw", 4), ("sw", 5)])
+def test_unmapped_addresses_are_out_of_range(address, op, code):
+    state = build(f"li $t0, {address:#x}\n{op} $t1, 0($t0)").run()
+    assert state["error"] == f"Runtime exception at 0x{state['pc']:08x}: address out of range 0x{address:08x}"
+    assert cause_code(state) == code and state["cp0"]["badvaddr"] == address
+
+
+@pytest.mark.parametrize("op, code, what", [
+    ("lb", 4, "read directly from"), ("lw", 4, "read directly from"), ("ldc1", 4, "read directly from"),
+    ("sb", 5, "write directly to"), ("sw", 5, "write directly to"), ("sdc1", 5, "write directly to")])
+@pytest.mark.parametrize("address", [0x00400000, 0x007ffff8, 0x80000000])
+def test_text_segments_can_be_neither_loaded_from_nor_stored_to(op, code, what, address):
+    reg = "$f2" if op.endswith("c1") else "$t1"
+    sim = build(f"li $t0, {address:#x}\n{op} {reg}, 0($t0)")
+    before = dict(sim.memory)
+    state = sim.run()
+    assert state["error"].endswith(f": Cannot {what} text segment! 0x{address:08x}")
+    assert cause_code(state) == code and state["cp0"]["badvaddr"] == address
+    assert {a: v for a, v in sim.memory.items() if v} == {a: v for a, v in before.items() if v}
+
+
+def test_no_device_answers_at_the_receiver_control_register():
+    state = build("li $t0, 0xffff0000\nlw $t1, 0($t0)").run()
+    assert state["state"] == "finished" and state["registers"][9] == 0
+
+
+@pytest.mark.parametrize("target, error", [
+    (0x007ffffc, None), (0x00800000, "invalid program counter value: 0x00800000"),
+    (0x803ffffc, None), (0x80400000, "invalid program counter value: 0x80400000")])
+def test_a_jump_past_a_text_segment_is_invalid_and_inside_it_runs_off_the_end(target, error):
+    state = build(f"li $t0, {target:#x}\njr $t0").run()
+    assert state["error"] == error and state["state"] == ("error" if error else "finished")
 
 
 def test_jump_outside_the_text_segment_is_an_invalid_program_counter():
