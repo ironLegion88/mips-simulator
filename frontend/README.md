@@ -31,6 +31,7 @@ npm run test:pages                            # its pages in Chrome: keyboard, a
 The appearance test compares each page with a picture in `tests/pages/reference`. Fonts are drawn a little differently on each system, so the pictures come from CI and the test runs only on Linux. When a change is meant to look different, CI fails and offers the new pictures: look at them, then commit them with the change.
 
 ```bash
+rm -r tests/pages/reference                   # the download does not replace files
 gh run download <run id> -n page-pictures -D tests/pages/reference
 ```
 
