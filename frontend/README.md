@@ -36,7 +36,7 @@ The appearance test compares each page with a picture in `tests/pages/reference`
 
 ```bash
 rm -r tests/pages/reference                   # the download does not replace files
-gh run download <run id> -n page-pictures -D tests/pages/reference
+gh run download <run id> -n page-pictures-1 -D tests/pages/reference   # or -2 or -3: the part that failed
 ```
 
 ## Layout

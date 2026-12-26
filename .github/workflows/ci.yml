@@ -109,19 +109,48 @@ jobs:
       - name: Check the built site in Chrome
         run: node --no-warnings scripts/check-site.mjs
 
+  pages:
+    name: Page tests (${{ matrix.part }} of 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
       - name: Test the pages in Chrome
         id: pages
-        run: npm run test:pages
+        run: npm run test:pages -- --shard=${{ matrix.part }}/3
 
       # What a failed test saw, and the difference from a reference picture; the next step empties the folder
       - uses: actions/upload-artifact@v7
         if: failure() && steps.pages.outcome == 'failure'
         with:
-          name: page-test-results
+          name: page-test-results-${{ matrix.part }}
           path: frontend/test-results
           if-no-files-found: ignore
 
-      # To accept a change of appearance, download these into frontend/tests/pages/reference and commit them
+      # To accept a change of appearance, download these into frontend/tests/pages/reference and commit them.
+      # Every part that fails takes all of them, so any one has the whole set
       - name: Take new reference pictures
         if: failure() && steps.pages.outcome == 'failure'
         run: npx playwright test look --update-snapshots=changed
@@ -129,6 +158,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure() && steps.pages.outcome == 'failure'
         with:
-          name: page-pictures
+          name: page-pictures-${{ matrix.part }}
           path: frontend/tests/pages/reference
           if-no-files-found: ignore
