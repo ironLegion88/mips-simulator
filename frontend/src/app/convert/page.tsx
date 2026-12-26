@@ -7,6 +7,7 @@ import { EngineError } from '@/lib/engine';
 import { decode } from '@/lib/mips';
 import { engine, isStuckOn, setStuckOn, useStudio } from '@/lib/store';
 import BitDecoder from '@/components/code/BitDecoder';
+import Segmented from '@/components/ui/Segmented';
 import type { AssembleResult } from '@/lib/types';
 
 type Fmt = 'hex' | 'bin' | 'dec';
@@ -16,17 +17,6 @@ function download(name: string, text: string) {
   const a = document.createElement('a');
   a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void; label: string }) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex p-0.5 rounded-lg bg-figure">
-      {options.map((o) => (
-        <button key={o.v} role="radio" aria-checked={value === o.v} onClick={() => onChange(o.v)}
-          className={`h-8 px-3 rounded-md text-[13px] ${value === o.v ? 'bg-sheet text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}>{o.label}</button>
-      ))}
-    </div>
-  );
 }
 
 export default function ConvertPage() {
@@ -104,7 +94,7 @@ export default function ConvertPage() {
             <h1 className="m-0 text-[24px] font-bold tracking-[-0.01em]">Convert</h1>
             <p className="m-0 text-[14px] text-ink-2">Assembly to machine code and back. Select any word to read its bits.</p>
           </div>
-          <Segmented label="Direction" value={dir} onChange={(v) => { setDir(v); setSel(0); }} options={[{ v: 'asm', label: 'Assemble' }, { v: 'dis', label: 'Disassemble' }]} />
+          <Segmented label="Direction" value={dir} onChange={(v) => { setDir(v); setSel(0); }} options={[{ value: 'asm', label: 'Assemble' }, { value: 'dis', label: 'Disassemble' }]} />
         </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-h-0">
@@ -133,7 +123,7 @@ export default function ConvertPage() {
           <section aria-label={dir === 'asm' ? 'Machine code output' : 'Disassembly'} className="flex flex-col gap-2 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="m-0 text-[15px] font-bold mr-auto">{dir === 'asm' ? 'Machine code' : 'Assembly'}</h2>
-              <Segmented label="Number format" value={format} onChange={setFormat} options={[{ v: 'hex', label: 'Hex' }, { v: 'bin', label: 'Binary' }, { v: 'dec', label: 'Decimal' }]} />
+              <Segmented label="Number format" value={format} onChange={setFormat} options={[{ value: 'hex', label: 'Hex' }, { value: 'bin', label: 'Binary' }, { value: 'dec', label: 'Decimal' }]} />
               {dir === 'asm' && result && !problems.length && (
                 <>
                   <button onClick={() => download(fileName.replace(/\.s$/, '') + '.hex', words.map((w) => hex(w).slice(2)).join('\n') + '\n')} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge bg-sheet text-[12.5px] hover:border-ink-3"><Download size={14} /> .hex</button>

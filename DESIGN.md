@@ -335,8 +335,8 @@ Quiet, squared, and bordered like a key on a calculator; only the primary action
 - **Focus:** a 2px control-blue outline at 2px offset, everywhere but on plate blue, where it is plate ink.
 
 ### Segmented Radiogroups
-- **Style:** a figure-grey track (8px radius, 2px inset) holding options at 28 or 32px. Unselected options are ink-2 text on the track; the selected option is a sheet tile with ink text at 600 weight.
-- **Semantics:** always `role="radiogroup"` with `role="radio"` options and `aria-checked`. Used for number format, precision, word/byte view and conversion direction.
+- **Style:** a figure-grey track (8px radius, 2px inset) holding options at 28 or 32px. Unselected options are ink-2 text on the track; the selected option is a sheet tile with a 1px control-edge ring and ink text at 600 weight.
+- **Semantics:** real radio buttons under their labels in a `role="radiogroup"` (`components/ui/Segmented.tsx`), so Tab reaches the choice once and the arrow keys change it. Used for number format, precision, word/byte view, cache and conversion direction. A tab list is only for views that fill the panel below it.
 
 ### Inputs / Fields
 - **Style:** sheet fill, 1px control-edge border, 8px radius, 36 or 40px tall; mono for addresses and values, sans for search. Selects match.
@@ -389,7 +389,7 @@ A textbook multi-cycle pipeline diagram: one row per instruction (mono label), o
 - **Do** print a changed value over its old value, struck through in ink-3, and wash the row with the control tint.
 - **Do** set every value, address and instruction in Atkinson Hyperlegible Mono with tabular figures and ligatures off.
 - **Do** ink active datapath wires in 220ms ease-out (cubic-bezier(0.16, 1, 0.3, 1)) and make every animation instant under prefers-reduced-motion; gate looping animation such as the status pulse behind motion-safe.
-- **Do** give every segmented choice `role="radiogroup"` on a figure-grey track with a sheet tile for the selection.
+- **Do** use `Segmented` for every segmented choice: radio buttons on a figure-grey track with a sheet tile for the selection.
 
 ### Don't:
 - **Don't** use yellow for hover, selection, search hits, the current pipeline cycle or emphasis.

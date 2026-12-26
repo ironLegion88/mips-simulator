@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { doubleFromBits, floatFromBits, hex, shortFloat } from '@/lib/format';
 import { useStudio } from '@/lib/store';
+import Segmented from '@/components/ui/Segmented';
 
 const EXC: Record<number, string> = {
   0: 'interrupt', 4: 'address error on load or fetch', 5: 'address error on store', 8: 'syscall', 9: 'breakpoint',
@@ -40,12 +41,7 @@ export function Fpu() {
       <div className="flex items-center gap-3 flex-wrap">
         <span className="text-[13px] text-ink-2">Condition flag <span className="mono font-semibold text-ink">FCC = {fpu.fcc ? 1 : 0}</span></span>
         <span className="flex-1" />
-        <div role="radiogroup" aria-label="Precision" className="inline-flex p-0.5 rounded-lg bg-figure">
-          {(['single', 'double'] as const).map((m) => (
-            <button key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
-              className={`h-7 px-2.5 rounded-md text-[12.5px] capitalize ${mode === m ? 'bg-sheet text-ink font-semibold' : 'text-ink-2'}`}>{m}</button>
-          ))}
-        </div>
+        <Segmented label="Precision" size="sm" value={mode} options={[{ value: 'single', label: 'Single' }, { value: 'double', label: 'Double' }]} onChange={setMode} />
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-4 border-y border-rule">
         {table(rows.slice(0, half))}
