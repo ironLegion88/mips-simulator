@@ -174,9 +174,8 @@ _SEMANTIC_CACHE = {}
 
 class MipsSimulator:
     """
-    Simulates the execution of MIPS R3000 instructions.
-    Manages registers, memory, and program counter.
-    Handles a common subset of instructions and syscalls.
+    Runs MIPS32 programs one instruction at a time, without branch delay slots, as MARS does by default.
+    Holds the machine's state (registers, memory, coprocessors, files, console) and can step back.
     """
     def __init__(self):
         """Initializes the simulator."""

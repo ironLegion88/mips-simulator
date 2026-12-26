@@ -12,7 +12,7 @@ import Segmented from '@/components/ui/Segmented';
 import type { CacheState, SimConfig } from '@/lib/types';
 
 const SEGMENTS = [
-  { id: 'mmio', name: 'Memory-mapped I/O', base: MMIO_BASE, note: 'keyboard and display registers' },
+  { id: 'mmio', name: 'Memory-mapped I/O', base: MMIO_BASE, note: 'for devices; none is attached' },
   { id: 'kernel', name: 'Kernel', base: KERNEL_BASE, note: 'exception handler at 0x80000180' },
   { id: 'stack', name: 'Stack', base: STACK_TOP, note: 'grows down from here' },
   { id: 'heap', name: 'Heap', base: HEAP_BASE, note: 'grows up as sbrk asks for memory' },
