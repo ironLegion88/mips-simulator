@@ -1,4 +1,4 @@
-import type { AssembleResult, ConfigPatch, SimState } from '../types';
+import type { AssembleResult, ConfigPatch, PipelineState, SimState } from '../types';
 import { EngineError, type DisassembleResult, type Engine, type EngineEvents, type EngineStatus, type MemoryWindow } from './types';
 
 /** What scripts/copy-engine.mjs wrote into public/engine: two directories, and how many bytes the worker reports as it downloads. */
@@ -59,6 +59,7 @@ export class BrowserEngine implements Engine {
   state() { return this.request<SimState>('state'); }
   input(line: string) { return this.request<SimState>('input', { input_data: line }); }
   async setBreakpoints(addresses: number[]) { await this.request('breakpoints', { breakpoints: addresses }); }
+  pipeline(cycle: number) { return this.request<PipelineState>('pipeline', { cycle }); }
   memory(addr: number, words: number) { return this.request<MemoryWindow>('memory', { addr: addr >>> 0, words }); }
   setConfig(c: ConfigPatch) { return this.request<SimState & { message?: string }>('config', c); }
 

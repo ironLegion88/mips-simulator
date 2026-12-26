@@ -20,7 +20,7 @@ import uuid
 
 from backend.isa import DEFAULT, module
 from backend.isa.base import MAX_STEPS, LoadError
-from backend.timing_model import ConfigError
+from backend.timing_model import ConfigError, CycleError
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +99,7 @@ class Session:
         "step": "during step", "step_back": "during step backward", "run": "starting simulation run",
         "pause": "during pause request", "input": "providing input", "reset": "during simulation reset",
         "state": "getting simulator state", "breakpoints": "setting breakpoints", "memory": "reading memory",
-        "config": "updating config", "get_config": "reading config",
+        "pipeline": "reading the pipeline", "config": "updating config", "get_config": "reading config",
     }
 
     def _state(self, state=None):
@@ -230,6 +230,21 @@ class Session:
         base, values = self.simulator.read_memory_window(addr, words)
         return 200, {"base": base, "words": values}
 
+    def _pipeline(self, data):
+        """What the pipeline holds in one `cycle` of its diagram, an integer or its text: the `pipeline` of a state,
+        with that cycle in place of the present one. A run is refused, as its diagram moves on all the time."""
+        text = str((data or {}).get("cycle", "")).strip()
+        try:
+            cycle = int(text)
+        except ValueError:
+            return 400, {"error": f"Invalid 'cycle': '{text}' (use a whole number)."}
+        if self.simulator.state == "running":
+            return 409, {"error": "Pause the running simulation before looking at a cycle of the pipeline."}
+        try:
+            return 200, self.simulator.read_pipeline(cycle)
+        except CycleError as e:
+            return 400, {"error": str(e)}
+
     def _config(self, data):
         """Applies any subset of the timing model's config and replays the executed instructions."""
         if not isinstance(data, dict):
@@ -251,7 +266,7 @@ class Session:
     _OPS = {
         "assemble": _assemble, "disassemble": _disassemble, "load": _load, "step": _step, "step_back": _step_back,
         "run": _run, "pause": _pause, "input": _input, "reset": _reset, "state": _get_state,
-        "breakpoints": _breakpoints, "memory": _memory, "config": _config, "get_config": _get_config,
+        "breakpoints": _breakpoints, "memory": _memory, "pipeline": _pipeline, "config": _config, "get_config": _get_config,
     }
 
     # --- Runs ---

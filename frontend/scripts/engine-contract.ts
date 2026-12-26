@@ -4,7 +4,7 @@
  */
 import assert from 'assert/strict';
 import { EngineError, type Engine, type EngineStatus } from '../src/lib/engine/types';
-import type { SimState } from '../src/lib/types';
+import type { PipelineState, SimState } from '../src/lib/types';
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -124,6 +124,34 @@ export const contract: { name: string; check: (make: () => Engine, quiet: number
       assert.equal(last.state, 'finished');
       assert.equal(last.steps, 4003);
       assert.deepEqual(client.states, [], 'a reply was also reported as an event');
+      engine.dispose();
+    },
+  },
+  {
+    name: 'every cycle of the pipeline diagram, unless the program runs',
+    check: async (make) => {
+      const client = new Client(make());
+      const { engine } = client;
+      await client.open(PROGRAMS.brief);
+      assert.equal((await refusal(engine.pipeline(1), 'refused')).status, 400); // nothing has been executed
+      const state = await engine.step(20), now = state.pipeline as PipelineState, [first] = now.trace;
+      const last = Math.max(...now.trace.map((row) => row.wb ?? row.if));
+      const cycles = Array.from({ length: last - first.if + 1 }, (_, i) => first.if + i);
+      const views = await Promise.all(cycles.map((cycle) => engine.pipeline(cycle)));
+      assert.deepEqual(views.map((view) => view.cycle), cycles);
+      assert.deepEqual(views[now.cycle - first.if], now);
+      assert.equal(views[0].stages.IF?.pc, first.pc);
+      assert.deepEqual(views[0].trace, now.trace);
+      for (const cycle of [first.if - 1, last + 1]) {
+        assert.match((await refusal(engine.pipeline(cycle), 'refused')).message, new RegExp(`shows cycles ${first.if} to ${last}`));
+      }
+      assert.deepEqual(await engine.state(), state); // looking changed nothing
+
+      await client.open(PROGRAMS.endless);
+      await engine.run();
+      assert.equal((await refusal(engine.pipeline(1), 'refused')).status, 409);
+      const paused = (await engine.pause()).pipeline as PipelineState;
+      assert.deepEqual(await engine.pipeline(paused.cycle), paused);
       engine.dispose();
     },
   },

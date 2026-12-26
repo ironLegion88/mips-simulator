@@ -244,6 +244,37 @@ def test_memory_takes_integers_and_text(session):
     assert len(ask(session, "memory", {"addr": 0})["words"]) == 64
 
 
+def test_the_pipeline_in_another_cycle(session):
+    load(session, INFINITE)
+    assert "empty" in ask(session, "pipeline", {"cycle": 1}, status=400)["error"]
+    state = ask(session, "step", {"count": 4})
+    now, trace = state["pipeline"]["cycle"], state["pipeline"]["trace"]
+    assert ask(session, "pipeline", {"cycle": now}) == ask(session, "pipeline", {"cycle": f" {now} "}) == state["pipeline"]
+    before = ask(session, "pipeline", {"cycle": 2})
+    assert (before["cycle"], before["trace"]) == (2, trace)
+    assert [s and s["pc"] for s in before["stages"].values()] == [0x00400004, 0x00400000, None, None, None]
+    assert ask(session, "pipeline", {"cycle": trace[-1]["wb"]})["stages"]["WB"]["pc"] == trace[-1]["pc"]
+    for cycle in (0, trace[-1]["wb"] + 1):
+        assert f"which shows cycles 1 to {trace[-1]['wb']}" in ask(session, "pipeline", {"cycle": cycle}, status=400)["error"]
+    for params in ({}, {"cycle": "two"}, {"cycle": 2.0}, {"cycle": True}, {"cycle": None}):
+        assert ask(session, "pipeline", params, status=400)["error"].startswith("Invalid 'cycle'")
+    assert ask(session, "state") == state
+
+
+def test_the_pipeline_can_be_looked_at_whenever_no_run_moves_it(session):
+    load(session, INFINITE)
+    run = start(session)
+    slices(session, run)
+    assert "Pause" in ask(session, "pipeline", {"cycle": 1}, status=409)["error"]
+    assert ask(session, "pause")["state"] == "paused"
+    assert drain(session, run)[-1]["state"] == "paused"
+    for source, state in ((READ, "input_wait"), (SHORT, "finished"), (".text\nmain: lw $t0, 1($zero)\n", "error")):
+        load(session, source)
+        stopped = ask(session, "step", {"count": 10})
+        assert stopped["state"] == state
+        assert ask(session, "pipeline", {"cycle": stopped["pipeline"]["cycle"]}) == stopped["pipeline"]
+
+
 def test_json_text_in_and_out(session):
     built = json.loads(session.request_json("assemble", json.dumps({"assembly": SHORT})))
     assert built["status"] == 200 and len(built["body"]["machine_code"]) == 3

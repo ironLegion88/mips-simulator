@@ -39,7 +39,7 @@ It's a web app built for people learning computer architecture on their own. The
 ### Look inside
 
 - **Datapath:** the single-cycle datapath, with the wires the current instruction uses drawn in black, asserted control lines in blue, and a table of control signals
-- **Pipeline:** a five-stage (IF ID EX MEM WB) diagram showing stalls, forwarding and flushed instructions, with forwarding on or off, four branch predictors (always not taken, always taken, 1-bit, 2-bit), branches resolved in ID, EX or MEM, and multiplications and divisions as slow as you like
+- **Pipeline:** a five-stage (IF ID EX MEM WB) diagram showing stalls, forwarding and flushed instructions, with a slider to look at any of its cycles, forwarding on or off, four branch predictors (always not taken, always taken, 1-bit, 2-bit), branches resolved in ID, EX or MEM, and multiplications and divisions as slow as you like
 - **Memory:** the address space by region (text, data, heap, stack, kernel, memory-mapped I/O), words decoded as instructions, and L1 instruction and data cache sets with hit/miss statistics, a miss penalty, and LRU, FIFO or random replacement
 - **Profile:** cycles, CPI, stalls, flushes, cycles lost to cache misses and slow instructions, branch prediction accuracy and cache hit rates for the run
 

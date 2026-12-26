@@ -170,6 +170,12 @@ def handle_simulate_memory():
     return answer("memory", request.args)
 
 
+@app.route('/api/simulate/pipeline', methods=['GET'])
+def handle_simulate_pipeline():
+    """?cycle= -> what the pipeline holds in that cycle of its diagram. Changes nothing."""
+    return answer("pipeline", request.args)
+
+
 @app.route('/api/simulate/config', methods=['GET', 'POST'])
 def handle_simulate_config():
     """GET: the timing model's config. POST: apply any subset of it and replay the executed instructions."""

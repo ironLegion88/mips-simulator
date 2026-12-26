@@ -1,4 +1,4 @@
-import type { AssembleResult, ConfigPatch, SimState } from '../types';
+import type { AssembleResult, ConfigPatch, PipelineState, SimState } from '../types';
 
 /**
  * What the UI asks of a simulator, wherever it runs. Every implementation keeps these rules, so its
@@ -34,6 +34,11 @@ export interface Engine {
   state(): Promise<SimState>;
   input(line: string): Promise<SimState>;
   setBreakpoints(addresses: number[]): Promise<void>;
+  /**
+   * The `pipeline` of the state in another cycle of its diagram: from the first row's `if` to the last `wb`. Any other
+   * cycle is refused, and so is every one during a run.
+   */
+  pipeline(cycle: number): Promise<PipelineState>;
   memory(addr: number, words: number): Promise<MemoryWindow>;
   setConfig(config: ConfigPatch): Promise<SimState & { message?: string }>;
 }

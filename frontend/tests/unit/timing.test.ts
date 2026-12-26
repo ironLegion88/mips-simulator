@@ -64,10 +64,18 @@ describe('the layout of the pipeline diagram', () => {
     expect(drawn(long, 1)[2]).toBe('EX 3+3 held 1000');
   });
 
-  it('keeps what moves during a long wait, and the current cycle', () => {
+  it('keeps what moves during a long wait', () => {
     const layout = pipelineLayout({ trace: rows({ at: [1, 2, 3, 4, 105] }, { at: [2, 3, 4, 105, 106] }, { at: [3, 4, 105, 106, 107] }, { at: [4, 105, 106, 107, 108] }), cycle: 4 });
-    expect(header(layout)).toBe('1 2 3 4 5 (98) 104 105 106 107 108');
+    expect(header(layout)).toBe('1 2 3 4 (99) 104 105 106 107 108');
     expect(layout.columns[layout.now]).toEqual({ cycle: 4, cut: 0 });
+  });
+
+  it('has the same columns whichever cycle one looks at', () => {
+    const trace = rows({ at: [1, 2, 3, 4, 16] }, { at: [2, 3, 4, 16, 17] }), at = (cycle: number) => pipelineLayout({ trace, cycle });
+    const shown = Array.from({ length: 17 }, (_, i) => at(i + 1));
+    for (const layout of shown) expect(layout.columns).toEqual(shown[0].columns);
+    expect(header(shown[0])).toBe('1 2 3 4 (10) 15 16 17');
+    expect(shown.map((l) => l.now)).toEqual([0, 1, 2, 3, ...new Array(10).fill(4), 5, 6, 7]);
   });
 
   it('stays narrow when every fetch and every load misses for 1000 cycles', () => {

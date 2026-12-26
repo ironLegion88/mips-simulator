@@ -244,7 +244,7 @@ Branch 0 a taken branch may replace PC + 4
 Jump 0 the jump target replaces PC + 4
 ALUOp X tells ALU control which operation family
 Five-stage pipeline
-The same program, timed as if the five stages overlap. Each step adds the instruction just executed; the column marks the cycle it was fetched.
+The same program, timed as if the five stages overlap. Each step adds the instruction just executed; the column marks the cycle it was fetched, or the one you choose below.
 Forwarding
 Branch predictor
 Always not taken
@@ -255,6 +255,7 @@ Branches resolved in
 ID EX MEM
 Cycles to multiply
 Cycles to divide
+The stages in cycle 9, now
 IF
 lwc1 $f2, 12($t0)
 ID
@@ -265,7 +266,6 @@ MEM
 add.s $f0, $f0, $f2
 WB
 bubble (stall)
-Load-use hazard: load-use: add.s needs $f2 from lwc1 at 0x00400014; stalls 1 cycle(s)
 cycle
 lui $at, 0x1001
 ori $t0, $at, 0x0000
@@ -285,6 +285,9 @@ ALU DM Reg IM
 held 1
 Reg ALU DM Reg
 Figure 2. The last 8 instructions through the five-stage pipeline, one column per clock cycle; the highlighted column is cycle 9. A shaded half of Reg means read (right) or write (left), a shaded DM means memory is used, and a stage that takes several cycles is as long as it lasts. It is red where the instruction waits for a value, a cache or a slow unit, and grey where the instruction ahead is in its way.
+Cycle shown: 9, now
+Back to now
+Load-use hazard: add.s needs $f2 from lwc1 at 0x00400014; stalls 1 cycle
 [Single-cycle datapath for add.s $f0, $f0, $f2. add.s runs in Coprocessor 1, the floating-point unit, beside this datapath; the integer datapath only fetches it and advances the PC.]
 [Control signals]
 [Pipeline occupancy at cycle 9]
@@ -302,7 +305,10 @@ Figure 2. The last 8 instructions through the five-stage pipeline, one column pe
 [lwc1 $f2, 8($t0)]
 [add.s $f0, $f0, $f2]
 [lwc1 $f2, 12($t0)]
-[Multi-cycle pipeline diagram ending at cycle 9]
+[Multi-cycle pipeline diagram, with cycle 9 highlighted]
+[Cycle of the pipeline diagram]
+[Previous cycle]
+[Next cycle]
 
 == Memory
 Memory

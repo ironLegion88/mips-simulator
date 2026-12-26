@@ -243,7 +243,7 @@ Branch 0 a taken branch may replace PC + 4
 Jump 0 the jump target replaces PC + 4
 ALUOp 00 tells ALU control which operation family
 Five-stage pipeline
-The same program, timed as if the five stages overlap. Each step adds the instruction just executed; the column marks the cycle it was fetched.
+The same program, timed as if the five stages overlap. Each step adds the instruction just executed; the column marks the cycle it was fetched, or the one you choose below.
 Forwarding
 Branch predictor
 Always not taken
@@ -254,6 +254,7 @@ Branches resolved in
 ID EX MEM
 Cycles to multiply
 Cycles to divide
+The stages in cycle 5, now
 IF
 lw $t2, 2($t0)
 ID
@@ -264,8 +265,6 @@ MEM
 ori $t0, $at, 0x0000
 WB
 lui $at, 0x1001
-Load-use hazard: load-use: mult needs $t1 from lw at 0x00400008; stalls 1 cycle(s)
-Forwarding: $t0 goes from the EX/MEM latch straight to ALU input A, so nothing waits for write-back.
 cycle
 lui $at, 0x1001
 ori $t0, $at, 0x0000
@@ -278,6 +277,10 @@ ALU DM Reg IM
 held 1
 Reg ALU DM Reg
 Figure 2. The last 5 instructions through the five-stage pipeline, one column per clock cycle; the highlighted column is cycle 5. A shaded half of Reg means read (right) or write (left), a shaded DM means memory is used, and a stage that takes several cycles is as long as it lasts. It is red where the instruction waits for a value, a cache or a slow unit, and grey where the instruction ahead is in its way.
+Cycle shown: 5, now
+Back to now
+Load-use hazard: mult needs $t1 from lw at 0x00400008; stalls 1 cycle
+Forwarding: $t0 goes from the EX/MEM latch straight to ALU input A, so nothing waits for write-back.
 [Dismiss]
 [Single-cycle datapath for lw $t2, 2($t0). lw computes the address $t0 + 2 in the ALU, reads data memory there, and writes the word into $t2.]
 [Control signals]
@@ -293,7 +296,10 @@ Figure 2. The last 5 instructions through the five-stage pipeline, one column pe
 [lw $t1, 0($t0)]
 [mult $t1, $t1]
 [lw $t2, 2($t0)]
-[Multi-cycle pipeline diagram ending at cycle 5]
+[Multi-cycle pipeline diagram, with cycle 5 highlighted]
+[Cycle of the pipeline diagram]
+[Previous cycle]
+[Next cycle]
 
 == Memory
 Runtime exception at 0x00400010: fetch address not aligned on word boundary 0x10010002

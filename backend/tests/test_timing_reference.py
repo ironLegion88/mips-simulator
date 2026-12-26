@@ -3,9 +3,11 @@ configurations, and that pipeline against cycles worked out by hand."""
 import random
 from collections import namedtuple
 
+import pytest
+
 from backend.isa import module
 from backend.tests.pipeline_reference import DATA, Ins, random_config, random_program, simulate
-from backend.timing_model import STAGES, InstrInfo, TimingModel, default_config
+from backend.timing_model import STAGES, CycleError, InstrInfo, TimingModel, default_config
 
 Record = namedtuple("Record", "pc insn taken mem")
 
@@ -13,17 +15,25 @@ Record = namedtuple("Record", "pc insn taken mem")
 class Model(TimingModel):
     """Runs a program of the reference: `insn` is an instruction's place in it, and its predictions are given."""
 
-    def __init__(self, program, config):
+    def __init__(self, program, config, count=None):
+        """Executes the first `count` instructions, or all of them, and keeps every fetch."""
         super().__init__(module("mips32"), config)
-        self.WINDOW = 10 ** 9       # keep every fetch
+        self.WINDOW = 10 ** 9
         self.program, self.decoder = program, self
-        for index, ins in enumerate(program):
-            self.now = ins
-            mem = None
-            if ins.mem:
-                addresses, is_write = ins.mem
-                mem = (addresses[0], addresses[-1] - addresses[0] + 4, is_write, 0)
-            self.record(Record(ins.pc, index, ins.taken, mem))
+        for index in range(len(program) if count is None else count):
+            self.execute(index)
+
+    def execute(self, index):
+        self.now = ins = self.program[index]
+        mem = None
+        if ins.mem:
+            addresses, is_write = ins.mem
+            mem = (addresses[0], addresses[-1] - addresses[0] + 4, is_write, 0)
+        return self.record(Record(ins.pc, index, ins.taken, mem))
+
+    @staticmethod
+    def register_name(reg):
+        return f"r{reg}"
 
     def _predict_and_update(self, pc, taken, undo):
         return self.now.predicted
@@ -74,6 +84,59 @@ def test_random_programs():
         to_come = done[-1]["penalty"]
         assert model.cycles + to_come == 4 + len(program) + model.stalls + model.flushes + sum(model.waits), seed
         assert model.cycles + to_come == 4 + sum(cycles for _, cycles, _ in model.hot.values()), seed
+
+
+def test_every_cycle_of_the_diagram():
+    for seed in range(60):
+        rng = random.Random(seed)
+        program, config = random_program(rng, rng.choice((5, 20, 60))), random_config(rng)
+        model = Model(program, model_config(config), count=0)
+        model.WINDOW = TimingModel.WINDOW
+        with pytest.raises(CycleError, match="empty"):
+            model.pipeline_view(1)
+        present, tokens, answers = {}, [], {}
+        looked = {*rng.sample(range(len(program)), 3), len(program) - 1}
+        for step in range(len(program)):
+            tokens.append(model.execute(step))
+            view = model.pipeline_view()
+            assert model.pipeline_view(view["cycle"]) == view
+            present[view["cycle"]] = view
+            if step not in looked:
+                continue
+
+            # What the diagram has columns for
+            entered = [row[stage] for row in view["trace"] for stage in ("if", "id", "ex", "mem", "wb")]
+            first, last = min(e for e in entered if e), max(e for e in entered if e)
+            assert model.shown_cycles() == (first, last), (seed, step)
+            for outside in (first - 1, last + 1):
+                with pytest.raises(CycleError, match=f"cycles {first} to {last}"):
+                    model.pipeline_view(outside)
+            answers[step] = {cycle: model.pipeline_view(cycle) for cycle in range(first, last + 1)}
+
+            everything = Model(program, model_config(config), count=step + 1)
+            everything.TRACE_LEN = model.TRACE_LEN
+            reference = simulate(program[:step + 1], config)
+            for cycle, answer in answers[step].items():
+                where = (seed, step, cycle)
+                assert answer["cycle"] == cycle and answer["trace"] == view["trace"], where
+                # No fetch that matters has been forgotten, and what came later changes nothing
+                assert answer == everything.pipeline_view(cycle), where
+                if cycle in present:
+                    assert answer == {**present[cycle], "trace": view["trace"]}, where
+                for stage, held in reference["occupancy"][cycle].items():
+                    slot = answer["stages"][stage]
+                    if held is None:
+                        assert slot is None or slot["bubble"], (*where, stage)
+                    else:
+                        kind, index = held
+                        pc = program[index].pc if kind == "instr" else reference["wrong"][index][0]
+                        assert slot["pc"] == pc and not slot["bubble"], (*where, stage)
+
+        for step in reversed(range(len(program))):
+            for cycle, answer in answers.get(step, {}).items():
+                assert model.pipeline_view(cycle) == answer, (seed, step, cycle)
+            model.undo(tokens[step])
+        assert model.shown_cycles() is None
 
 
 def alu(pc, dests=(), srcs=()):
