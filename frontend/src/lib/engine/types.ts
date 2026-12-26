@@ -1,4 +1,4 @@
-import type { AssembleResult, SimConfig, SimState } from '../types';
+import type { AssembleResult, ConfigPatch, SimState } from '../types';
 
 /**
  * What the UI asks of a simulator, wherever it runs. Every implementation keeps these rules, so its
@@ -35,7 +35,7 @@ export interface Engine {
   input(line: string): Promise<SimState>;
   setBreakpoints(addresses: number[]): Promise<void>;
   memory(addr: number, words: number): Promise<MemoryWindow>;
-  setConfig(config: Partial<SimConfig>): Promise<SimState & { message?: string }>;
+  setConfig(config: ConfigPatch): Promise<SimState & { message?: string }>;
 }
 
 export interface EngineEvents {

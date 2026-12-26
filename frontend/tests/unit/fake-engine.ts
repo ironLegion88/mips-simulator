@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import type { Engine, EngineEvents, EngineStatus } from '@/lib/engine/types';
-import type { AssembleResult, SimConfig, SimState } from '@/lib/types';
+import type { AssembleResult, ConfigPatch, SimConfig, SimState } from '@/lib/types';
 
 const TEXT = 0x00400000;
 
@@ -55,7 +55,7 @@ export class FakeEngine implements Engine {
   setBreakpoints = vi.fn<Engine['setBreakpoints']>(async () => {});
   memory = vi.fn(async (base: number, words: number) => ({ base, words: new Array<number>(words).fill(0) }));
   disassemble = vi.fn(async () => ({ assembly_code: '', errors: [] }));
-  setConfig = vi.fn(async (config: Partial<SimConfig>): Promise<SimState & { message?: string }> =>
+  setConfig = vi.fn(async (config: ConfigPatch): Promise<SimState & { message?: string }> =>
     this.current = { ...this.current, config: { ...this.current.config, ...config } as SimConfig });
 
   private moveTo(steps: number): SimState {

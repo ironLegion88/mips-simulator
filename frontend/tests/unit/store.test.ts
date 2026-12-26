@@ -429,6 +429,25 @@ describe('the configuration', () => {
     expect(app().sim).not.toHaveProperty('message');
   });
 
+  it('goes to the simulator as the part that changed, and is saved whole', async () => {
+    const { app, engine } = await openWith(THREE);
+    const l1d = { size: 4096, block: 16, assoc: 2, write_policy: 'write-back', replacement: 'lru', miss_penalty: 20 };
+    engine.setConfig.mockResolvedValueOnce(machine({ config: { l1d } as never }));
+    await app().setConfig({ l1d: { miss_penalty: 20 } });
+    expect(engine.setConfig).toHaveBeenLastCalledWith({ l1d: { miss_penalty: 20 } });
+    expect(JSON.parse(storage.get(CONFIG)!)).toEqual({ l1d });
+  });
+
+  it('stays as it was when the simulator refuses a value', async () => {
+    const { app, engine, EngineError } = await openWith(THREE);
+    engine.current = machine({ config: { ex_cycles: { multiply: 4, divide: 10 } } as never });
+    await app().setConfig({});
+    engine.setConfig.mockRejectedValueOnce(new EngineError('refused', 'between 1 and 100'));
+    await app().setConfig({ ex_cycles: { multiply: 0 } });
+    expect(app()).toMatchObject({ notice: { kind: 'error', text: 'between 1 and 100' }, sim: { config: { ex_cycles: { multiply: 4, divide: 10 } } } });
+    expect(JSON.parse(storage.get(CONFIG)!)).toEqual({ ex_cycles: { multiply: 4, divide: 10 } });
+  });
+
   it('says that it is being applied only when that takes long', async () => {
     const { app, engine } = await openWith(THREE);
     vi.useFakeTimers();
