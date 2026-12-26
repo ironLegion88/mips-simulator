@@ -111,24 +111,12 @@ function textOf(spec: InstrSpec, word: number): string {
 
 /* ---------------- Bit fields for the Convert page ---------------- */
 
-/*
- * The Convert page shows every format as one of four textbook layouts, so a coprocessor format is
- * labelled with the R or I layout's field names; `rt` says what the I layout's rt field is noted as.
- */
-type Layout = 'R' | 'I' | 'J' | 'FR';
-const LAYOUT: Record<string, { layout: Layout; rt?: 'condition' | 'fpr'; fromPc4?: boolean }> = {
-  R: { layout: 'R' }, COP0: { layout: 'R' }, FMOVE: { layout: 'R' }, FR: { layout: 'FR' }, J: { layout: 'J' },
-  I: { layout: 'I', fromPc4: true }, REGIMM: { layout: 'I', rt: 'condition' },
-  FMEM: { layout: 'I', rt: 'fpr' }, FBRANCH: { layout: 'I', rt: 'condition' },
-};
-
 const label = (field: string) => T.field_labels[field] ?? field;
-const R_OPCODE_NOTE: Record<number, string> = { 0: T.opcode_names[0], 0x1c: T.opcode_names[0x1c] };
 type Bits = Omit<Decoded, 'mnemonic' | 'format' | 'klass' | 'text' | 'fields'>;
 
 function rFields(b: Bits, mnemonic: string): Field[] {
   return [
-    { name: label('op'), bits: 6, value: b.op, kind: 'ctl', note: R_OPCODE_NOTE[b.op] ?? String(b.op) },
+    { name: label('op'), bits: 6, value: b.op, kind: 'ctl', note: T.opcode_names[b.op] ?? String(b.op) },
     { name: 'rs', bits: 5, value: b.rs, kind: 'reg', note: r(b.rs) },
     { name: 'rt', bits: 5, value: b.rt, kind: 'reg', note: r(b.rt) },
     { name: 'rd', bits: 5, value: b.rd, kind: 'reg', note: r(b.rd) },
@@ -166,8 +154,8 @@ function frFields(b: Bits, stem: string, suffix: string): Field[] {
   ];
 }
 
-/** The note under the I layout's immediate, from the type of the operand held there. */
-function immediateNote(spec: InstrSpec, b: Bits, fromPc4: boolean): string {
+/** What an instruction's immediate means, from the type of the operand held there. */
+function immediateNote(spec: InstrSpec, b: Bits, fromPc4 = false): string {
   const operand = spec.operands.find(([, , field]) => field === 'imm');
   if (!operand) return String(b.simm);
   const t = T.operand_types[operand[1]];
@@ -181,16 +169,47 @@ const splitFp = (name: string) => {
   return [name.slice(0, dot), name.slice(dot + 1)] as const;
 };
 
+const CP0_NAMES: Record<number, string> = { 8: 'BadVAddr', 9: 'Count', 11: 'Compare', 12: 'Status', 13: 'Cause', 14: 'EPC' };
+
+/** The bits hi to lo of a word as a field. */
+const cut = (b: Bits, name: string, hi: number, lo: number, kind: FieldKind, note: string): Field =>
+  ({ name, bits: hi - lo + 1, value: extract(b.word, [[hi, lo, 0]]), kind, note });
+
+/** Moves to and from Coprocessor 0, and eret, which has a bit (CO) that hands the choice to funct. */
+function cop0Fields(b: Bits, mnemonic: string): Field[] {
+  const opcode = cut(b, label('op'), 31, 26, 'ctl', T.opcode_names[b.op]);
+  if (mnemonic === 'eret') return [opcode, cut(b, 'CO', 25, 25, 'ctl', '1: funct picks the operation'), cut(b, '0', 24, 6, 'imm', 'unused'), cut(b, 'funct', 5, 0, 'ctl', mnemonic)];
+  return [
+    opcode, cut(b, 'rs', 25, 21, 'ctl', mnemonic), cut(b, 'rt', 20, 16, 'reg', r(b.rt)),
+    cut(b, 'rd', 15, 11, 'reg', CP0_NAMES[b.rd] ? `${CP0_NAMES[b.rd]} ($${b.rd})` : `$${b.rd}`),
+    cut(b, '0', 10, 3, 'imm', 'unused'), cut(b, 'sel', 2, 0, 'imm', String(b.word & 7)),
+  ];
+}
+
+/** Moves between general and floating-point registers. */
+const fmoveFields = (b: Bits, mnemonic: string): Field[] => [
+  cut(b, label('op'), 31, 26, 'ctl', T.opcode_names[b.op]), cut(b, 'fmt', 25, 21, 'ctl', mnemonic),
+  cut(b, 'rt', 20, 16, 'reg', r(b.rt)), cut(b, 'fs', 15, 11, 'reg', f(b.rd)), cut(b, '0', 10, 0, 'imm', 'unused'),
+];
+
+/** Branches on the floating-point condition flag. */
+const fbranchFields = (b: Bits, target: string): Field[] => [
+  cut(b, label('op'), 31, 26, 'ctl', T.opcode_names[b.op]), cut(b, 'fmt', 25, 21, 'ctl', 'BC, branch'),
+  cut(b, 'cc', 20, 18, 'imm', `flag ${b.rt >> 2}`), cut(b, 'nd', 17, 17, 'ctl', '0: not a "likely" branch'),
+  cut(b, 'tf', 16, 16, 'ctl', b.rt & 1 ? '1: if the flag is set' : '0: if the flag is clear'), cut(b, label('imm'), 15, 0, 'imm', target),
+];
+
 function fieldsOf(spec: InstrSpec, b: Bits): Field[] {
-  const how: (typeof LAYOUT)[string] = LAYOUT[spec.format ?? ''] ?? { layout: 'R' };
-  switch (how.layout) {
-    case 'R': return rFields(b, spec.name);
+  switch (spec.format) {
     case 'J': return jFields(b, spec.name);
+    case 'I': return iFields(b, spec.name, r(b.rt), immediateNote(spec, b, true));
+    case 'REGIMM': return iFields(b, spec.name, 'condition', immediateNote(spec, b));
     case 'FR': return frFields(b, ...splitFp(spec.name));
-    case 'I': {
-      const rtNote = how.rt === 'condition' ? 'condition' : how.rt === 'fpr' ? f(b.rt) : r(b.rt);
-      return iFields(b, spec.name, rtNote, immediateNote(spec, b, how.fromPc4 ?? false));
-    }
+    case 'FMEM': return iFields(b, spec.name, f(b.rt), immediateNote(spec, b)).map((x) => (x.name === 'rt' ? { ...x, name: 'ft' } : x));
+    case 'FMOVE': return fmoveFields(b, spec.name);
+    case 'FBRANCH': return fbranchFields(b, immediateNote(spec, b, true));
+    case 'COP0': return cop0Fields(b, spec.name);
+    default: return rFields(b, spec.name);
   }
 }
 
@@ -222,7 +241,7 @@ function unknown(b: Bits): Decoded {
     case 0x10: {
       // A COP0 word with funct 0x18 is eret, whatever its other bits hold.
       const mn = b.funct === 0x18 ? 'eret' : T.opcode_names[0x10].toLowerCase();
-      return { ...b, mnemonic: mn, format: 'R', klass: 'cop0', text: mn === 'eret' ? mn : `${mn} ${r(b.rt)}, $${b.rd}`, fields: rFields(b, mn) };
+      return { ...b, mnemonic: mn, format: 'R', klass: 'cop0', text: mn === 'eret' ? mn : `${mn} ${r(b.rt)}, $${b.rd}`, fields: cop0Fields(b, mn) };
     }
     case 0x11: {
       const stem = FP_STEM.get(b.funct) ?? '?';
@@ -264,6 +283,11 @@ export function decode(word: number): Decoded {
 }
 
 const ENCODED = new Map(T.instructions.filter((e) => e.base !== null).map((e) => [e.name, e]));
+
+/** What a reader calls the instruction's format. */
+export function formatName(d: Decoded): string {
+  return d.klass === 'cop0' ? 'Coprocessor 0 format' : d.format.startsWith('F') ? 'Coprocessor 1 format' : `${d.format}-format`;
+}
 
 /** What the instruction does, as a register-transfer line. */
 export function rtl(d: Decoded): string {

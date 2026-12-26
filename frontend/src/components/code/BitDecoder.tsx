@@ -2,7 +2,7 @@
 
 import { hex } from '@/lib/format';
 import Sideways from '@/components/ui/Sideways';
-import { rtl, type Decoded, type FieldKind } from '@/lib/mips';
+import { formatName, rtl, type Decoded, type FieldKind } from '@/lib/mips';
 
 const KIND: Record<FieldKind, { cell: string; line: string; label: string }> = {
   ctl: { cell: 'bg-control-tint text-control', line: 'border-control', label: 'selects the operation' },
@@ -20,7 +20,7 @@ export default function BitDecoder({ d, address }: { d: Decoded; address?: numbe
     <figure className="m-0 flex flex-col gap-3 min-w-0">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <span className="mono text-[22px] font-semibold">{d.text}</span>
-        <span className="text-[13px] text-ink-2">{d.format === 'R' ? 'R-format' : d.format === 'I' ? 'I-format' : d.format === 'J' ? 'J-format' : 'Coprocessor 1 format'}</span>
+        <span className="text-[13px] text-ink-2">{formatName(d)}</span>
         <span className="mono text-[13px] text-ink-2">{hex(d.word)}{address !== undefined ? ` at ${hex(address)}` : ''}</span>
       </div>
       <Sideways label="Bits of the word" rest="the word">

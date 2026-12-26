@@ -1,7 +1,7 @@
 'use client';
 
 import { hex } from '@/lib/format';
-import { rtl } from '@/lib/mips';
+import { formatName, rtl } from '@/lib/mips';
 import { useMachine } from '@/lib/useMachine';
 
 /** The instruction at the PC, set at display size: hierarchy by scale. */
@@ -38,7 +38,7 @@ export default function NextInstruction() {
         <p className="m-0 flex flex-wrap gap-x-3 text-[12.5px] text-ink-3">
           {pcLine && <span>line {pcLine}</span>}
           <span className="mono">{hex(pc)}</span>
-          <span>{decoded.format === 'R' ? 'R-format' : decoded.format === 'I' ? 'I-format' : decoded.format === 'J' ? 'J-format' : 'Coprocessor 1'}</span>
+          <span>{formatName(decoded)}</span>
           <span className="mono">{hex(decoded.word)}</span>
         </p>
       )}
