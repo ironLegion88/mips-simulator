@@ -18,7 +18,8 @@
 #
 # [[region]]       How the pages name addresses, highest first. Every address is in the region with
 #                  the nearest `first` at or below it, also where no segment is.
-#   id             the region's name in the code
+#   id             the region's name in the code. The Memory page shows "text" as instructions and
+#                  opens "stack" where the stack pointer is.
 #   label          the name shown next to an address
 #   first          the region's lowest address
 #   name, note     how the Memory page lists it. A region without a name is not listed.

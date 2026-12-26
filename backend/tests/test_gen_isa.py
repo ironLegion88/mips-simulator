@@ -1,7 +1,9 @@
 # backend/tests/test_gen_isa.py
 """tools/gen_isa.py: schema checks, and fields split across the word (as RISC-V encodes them)."""
-import json
 import copy
+import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -55,92 +57,23 @@ def test_split_field_pieces():
     assert gen_isa.parse_field("f", "17") == ((17, 17, 0),)
 
 
-def test_toml_source_builds(tmp_path):
+def test_the_example_in_the_specification_builds(tmp_path):
     pytest.importorskip("tomllib")
-    (tmp_path / "instructions.toml").write_text("""
-[isa]
-id = "rv32i"
-name = "RV32I"
-word_bits = 32
-byte_order = "little"
-classes = ["jump"]
-paths = ["jal"]
-
-[formats.J]
-fields = { imm = ["31>20", "30:21>10:1", "20>11", "19:12>19:12"], rd = "11:7", opcode = "6:0" }
-key = ["opcode"]
-
-[operand_types]
-x = { kind = "register", file = "x" }
-j21 = { kind = "pcrel", bits = 21, base = "pc", scale = 1 }
-
-[[instruction]]
-name = "jal"
-format = "J"
-fixed = { opcode = 0x6f }
-syntax = "rd, offset"
-operands = { rd = "x", offset = { type = "j21", field = "imm" } }
-writes = ["rd"]
-class = "jump"
-path = "jal"
-""")
-    (tmp_path / "registers.toml").write_text("""
-[[file]]
-id = "x"
-count = 4
-width = 32
-names = ["zero", "ra", "sp", "gp"]
-zero = 0
-
-[file.roles]
-0 = "always zero"
-1-3 = "general"
-
-[[file]]
-id = "csr"
-count = 4096
-width = 32
-names = { 773 = "mtvec" }
-""")
+    text = (Path(gen_isa.ROOT) / "docs" / "spec" / "isa-module-v1.md").read_text(encoding="utf-8")
+    files = dict(re.findall(r"^```toml\n# (\S+)\n(.*?)^```$", text, re.S | re.M))
+    assert set(files) == set(gen_isa.SOURCES)
+    environment = files.pop("environment.toml")
+    for name, source in files.items():
+        (tmp_path / name).write_text(source, encoding="utf-8")
     with pytest.raises(SchemaError, match="environment.toml: missing"):
         gen_isa.load(str(tmp_path))
-    environment = """
-syscall_number = "x.gp"
-
-[start]
-text = 0
-data = 0x1000
-heap = 0x2000
-
-[[segment]]
-id = "all"
-first = 0
-last = 0xffff
-access = ["load", "store", "fetch"]
-
-[[region]]
-id = "all"
-label = "all"
-first = 0
-
-[exceptions]
-vector = 0
-
-[[exceptions.cause]]
-code = 1
-name = "one"
-text = "the only one"
-
-[[syscall]]
-number = 1
-name = "exit"
-"""
-    (tmp_path / "environment.toml").write_text(environment)
-    table = build(gen_isa.load(str(tmp_path)))
-    assert encode(table, "jal", [1, 2048]) == 0x001000ef
-    assert table["registers"]["x"]["roles"] == {0: "always zero", 1: "general", 2: "general", 3: "general"}
-    assert table["registers"]["csr"]["names"] == {773: "mtvec"}
-    assert table["environment"]["syscalls"][0]["name"] == "exit"
+    (tmp_path / "environment.toml").write_text(environment, encoding="utf-8")
+    table, complete = build(gen_isa.load(str(tmp_path))), build(rv32i())
+    for name, values in (("add", [3, 1, 2]), ("lw", [5, 8, 2]), ("beq", [1, 2, 16])):
+        assert encode(table, name, values) == encode(complete, name, values)
+    assert table["registers"]["gpr"]["roles"] == {0: "always zero", **{n: "general" for n in range(1, 32)}}
+    assert table["registers"]["csr"]["names"] == {773: "mtvec", 833: "mepc", 834: "mcause"}
+    assert table["environment"]["syscalls"][0]["name"] == "PrintInt"
 
     (tmp_path / "environment.toml").write_text(environment + "\n[isa]\nid = 'other'\n")
     with pytest.raises(SchemaError, match=r"\['isa'\] is in another"):
@@ -290,6 +223,8 @@ def test_traps_are_those_of_the_exception_causes():
     (0, "zero", 32, "32 is not the number of a register"),
     (0, "pointers", {"stack": 40}, "40 is not the number of a register"),
     (0, "pointers", {"heap": 2}, "pointers must be some of"),
+    (0, "pointers", {"frame": 8}, "must name the stack pointer"),
+    (0, "id", "x", "every instruction set has one"),
     (0, "roles", {"0": "always zero"}, "none for registers [1, 2,"),
     (0, "roles", {"0-31": "general", "0": "always zero"}, "has a role already"),
     (0, "roles", {"0..31": "general"}, "neither a number nor a range"),

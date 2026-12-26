@@ -30,8 +30,8 @@ pipeline (IF ID EX MEM WB):
   is reported but does not add pipeline cycles, so CPI is pipeline-only.
 * All functional units have single-cycle EX (FP and mult/div included).
 
-Register identifiers used in hazards/forwarding: each register file's timing_base plus the register's
-number, so 0-31 GPRs, 32-63 FPRs ($f0-$f31), 64 = HI, 65 = LO, 66 = FP condition flag.
+Register identifiers used in hazards/forwarding: the timing_base of the register's file (isa/<id>/registers.toml)
+plus the register's number.
 
 record() returns an undo token that undo() uses to restore the model exactly
 (pipeline window, statistics, predictor tables and cache contents).

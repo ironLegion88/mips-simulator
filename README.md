@@ -149,7 +149,7 @@ The assembler, disassembler and simulator are written from scratch in Python. Ev
 
 ```text
 isa/mips32/               instructions.toml, the instruction table; registers.toml; environment.toml, the memory map, exceptions and syscalls; generated table.json and golden.json
-tools/                    gen_isa.py generates the tables that the code reads from them; traces.py records and compares traces; session_script.py prints the answer to every kind of request
+tools/                    gen_isa.py generates the tables that the code reads from them; check_platform.py finds what belongs to one instruction set in the code that all share; traces.py records and compares traces; session_script.py prints the answer to every kind of request
 conformance/mips32/       programs for every documented machine choice, and reference traces of all test programs
 backend/
   isa/                    base.py, what an instruction set must provide; bit-field helpers
@@ -170,14 +170,14 @@ backend/
   tests/                  pytest suite; mars_programs/ holds whole programs checked against MARS
 frontend/src/
   isa/                    what the pages need to know of an instruction set, and helpers that read it
-    mips32/               MIPS32: generated table, decoder, datapath figure, editor language, examples
+    mips32/               MIPS32: generated table, decoder, datapath figure, register panels, editor language, examples, texts of Learn
   app/                    routes: / (Code), datapath, memory, profile, convert, learn
   components/             editor, inspector, pipeline figure, app shell
-  lib/                    engine/ (the interface to the simulator; in a Web Worker or over HTTP), store, number formats, reference
+  lib/                    engine/ (the interface to the simulator; in a Web Worker or over HTTP), store, number formats
 frontend/tests/unit/      unit tests of lib/ and isa/ (Vitest)
 frontend/tests/pages/     tests of the built pages in Chrome (Playwright, axe), with reference pictures
 frontend/public/_headers  the headers of the built site, with its content security policy
-docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format
+docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format, spec/isa-module-v1.md what an instruction set provides
 ```
 
 ## Testing
@@ -187,6 +187,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs these checks on
 ```bash
 # Backend, from the repo root with the venv active
 python tools/gen_isa.py --check     # the generated tables match the TOML files
+python tools/check_platform.py      # the code that all instruction sets share names nothing of MIPS32
 python -m pytest backend/tests
 
 # Frontend, from frontend/
@@ -214,6 +215,8 @@ python tools/traces.py diff one.jsonl two.jsonl # where two traces part
 ```
 
 To add an instruction, add an entry to `isa/mips32/instructions.toml`, run `python tools/gen_isa.py`, and write its function in `backend/isa/mips32/semantics.py`; the assembler, disassembler, timing model, the browser's decoder and the Learn page's reference read it from the generated tables. `clz` and `clo` were added this way. CI fails if a generated file is out of date, and both decoders are checked against `isa/mips32/golden.json`, one word per instruction. A separate CI job assembles one line per instruction with GNU binutils for MIPS (`python tools/check_gnu_encodings.py`, which needs `binutils-mips-linux-gnu`) and checks that every word matches, apart from `clz` and `clo`, whose rt field GNU as fills with rd where MARS leaves it 0.
+
+An instruction set is a module, and MIPS32 is the only one so far. [`docs/spec/isa-module-v1.md`](docs/spec/isa-module-v1.md) says what one provides, with a small part of RV32I as the example.
 
 ## Roadmap
 

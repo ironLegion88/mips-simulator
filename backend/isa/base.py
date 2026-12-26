@@ -2,7 +2,7 @@
 
 session.py, tracer.py, trace.py and timing_model.py know an instruction set only through these interfaces.
 The tables come from the TOML files in isa/<id>/ through tools/gen_isa.py; the top of each file says what its
-keys mean.
+keys mean. docs/spec/isa-module-v1.md explains how the parts of an instruction set fit together.
 """
 from typing import Any, Iterable, Iterator, Optional, Protocol
 
@@ -88,7 +88,7 @@ class Machine(Protocol):
 
 
 class IsaModule(Protocol):
-    id: str                         # "mips32", also the name of its directories
+    id: str                         # also the name of its directories
     name: str                       # "MIPS32"
     table: InstructionTable
     registers: dict                 # REGISTERS of the generated tables

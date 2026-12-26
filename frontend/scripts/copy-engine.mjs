@@ -19,7 +19,8 @@ const engine = join(frontend, 'public', 'engine');
 const PYODIDE_SCRIPTS = ['pyodide.mjs', 'pyodide.asm.mjs'];
 const PYODIDE_DATA = ['pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json'];
 /** The core's directories, not searched any deeper: backend/ also holds the tests and perhaps a virtual environment. */
-const CORE_DIRS = ['backend', 'backend/isa', 'backend/isa/mips32'];
+const CORE_DIRS = ['backend', 'backend/isa', ...readdirSync(join(repo, 'backend', 'isa')).map((name) => `backend/isa/${name}`)
+  .filter((dir) => existsSync(join(repo, dir, '__init__.py')))];
 /** Flask's part of the backend. */
 const NOT_CORE = ['backend/app.py'];
 

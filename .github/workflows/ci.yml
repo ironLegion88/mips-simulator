@@ -32,6 +32,9 @@ jobs:
       - name: Check generated instruction tables
         run: python tools/gen_isa.py --check
 
+      - name: Check that shared code names nothing of one instruction set
+        run: python tools/check_platform.py
+
       - name: Run tests
         run: python -m pytest backend/tests -q
 

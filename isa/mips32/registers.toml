@@ -6,7 +6,7 @@
 # [[file]]
 #   id            the name used by operand types and by "file.register" in instructions.toml. The
 #                 general-purpose file is "gpr" in every instruction set: the timing model decides by
-#                 it whether a jump needs a register in ID.
+#                 it whether a jump needs a register in ID, and the pages show it.
 #   count, width  how many register numbers there are, and the bits in each register
 #   names         the names in assembly and on the pages: one for every number, or, in a file where
 #                 only some numbers exist, a table from number to name
@@ -16,7 +16,8 @@
 #                 without one is not tracked for hazards and forwarding.
 #   at_reset      values a register holds in a new machine, where that is not 0
 #   at_load       values set when a program is loaded, but not by a reset without one
-#   pointers      registers that the pages mark in memory: global, stack and frame
+#   pointers      registers that the pages mark in memory: global, stack and frame. "gpr" must have
+#                 the stack pointer.
 #   captions      longer names for the sentences about hazards
 #   roles         what a register is for, by number or by a range of numbers
 

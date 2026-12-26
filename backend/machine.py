@@ -24,6 +24,8 @@ class MachineBase:
         blocks                                  (address, old bytes) of each block that a syscall stored
         printed, dropped                        what it added to the console's text, and what the console dropped
         timing                                  the timing model's undo token
+    exec_trace holds the records that the timing model got, for replaying them with another configuration. Beyond
+    MAX_RETAINED_TRACE of them it is emptied and exec_trace_truncated is set.
     """
 
     # --- Configuration (timing model) ---
