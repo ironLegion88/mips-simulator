@@ -97,7 +97,7 @@ export interface Differences {
   rows: readonly { when: string; here: string; there: string; why: string }[];
 }
 
-/** Everything the pages know about one instruction set. */
+/** Everything the pages know about one instruction set. docs/spec/isa-module-v1.md explains how its parts fit together. */
 export interface IsaModule {
   /** As the simulator's state gives it. */
   id: string;
