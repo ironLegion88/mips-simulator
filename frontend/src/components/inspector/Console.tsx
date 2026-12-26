@@ -3,15 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CornerDownLeft } from 'lucide-react';
+import { wanted } from '@/lib/format';
 import { isLive, useStudio } from '@/lib/store';
-
-const KIND_HINT: Record<string, string> = {
-  int: 'an integer, like 5 or -12',
-  float: 'a decimal number, like 3.75',
-  double: 'a decimal number, like 3.75',
-  string: 'a line of text',
-  char: 'a single character',
-};
 
 export default function Console() {
   const sim = useStudio((s) => s.sim);
@@ -46,7 +39,7 @@ export default function Console() {
       <form onSubmit={(e) => { e.preventDefault(); send(); }} className="flex items-end gap-2">
         <label className="flex-1 flex flex-col gap-1">
           <span className={`text-[12.5px] ${waiting ? 'text-control font-semibold' : 'text-ink-3'}`}>
-            {waiting ? `The program is waiting for ${KIND_HINT[kind ?? ''] ?? 'input'}` : 'Input opens when the program calls a read syscall'}
+            {waiting ? `The program is waiting for ${wanted(kind, true)}` : 'Input opens when the program calls a read syscall'}
           </span>
           <input ref={inputRef} value={value} onChange={(e) => setValue(e.target.value)} disabled={!waiting}
             inputMode={kind === 'int' ? 'numeric' : kind === 'float' || kind === 'double' ? 'decimal' : 'text'}
