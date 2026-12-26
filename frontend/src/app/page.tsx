@@ -5,6 +5,7 @@ import Link from 'next/link';
 import NextInstruction from '@/components/code/NextInstruction';
 import DatapathFigure from '@/components/figure/DatapathFigure';
 import Inspector from '@/components/inspector/Inspector';
+import Page from '@/components/shell/Page';
 import { useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 
@@ -30,7 +31,7 @@ export default function CodePage() {
   return (
     // Phones read top to bottom: what happens next, the code, then the machine state.
     // From lg up the editor holds the left column and the other two stack on the right.
-    <div className="h-full overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,46fr)_minmax(0,54fr)] lg:grid-rows-[auto_minmax(0,1fr)] min-h-0">
+    <Page className="lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,46fr)_minmax(0,54fr)] lg:grid-rows-[auto_minmax(0,1fr)] min-h-0">
       <div className="px-5 pt-5 pb-3 flex flex-col gap-4 border-b border-rule min-w-0 lg:col-start-2 lg:row-start-1">
         <NextInstruction />
         <div className="relative flex flex-col gap-1">
@@ -46,6 +47,6 @@ export default function CodePage() {
         </p>
       </section>
       <div className="min-h-[360px] lg:min-h-0 min-w-0 flex flex-col lg:col-start-2 lg:row-start-2"><Inspector /></div>
-    </div>
+    </Page>
   );
 }

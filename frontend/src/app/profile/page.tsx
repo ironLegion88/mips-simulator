@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Page from '@/components/shell/Page';
 import { lineForAddress, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import { hex } from '@/lib/format';
@@ -28,10 +29,10 @@ export default function ProfilePage() {
 
   if (!st) {
     return (
-      <div className="h-full overflow-auto"><div className="max-w-[860px] mx-auto px-6 py-10 flex flex-col gap-3">
+      <Page><div className="max-w-[860px] mx-auto px-6 py-10 flex flex-col gap-3">
         <h1 className="m-0 text-[24px] font-bold">Run profile</h1>
         <p className="caption">{sim ? 'The connected simulator does not report run statistics yet. Update the backend, then run a program to see where its cycles go.' : 'Run a program from Code, then come back: this page shows where its cycles went, what kind of instructions it ran and how well the caches did.'}</p>
-      </div></div>
+      </div></Page>
     );
   }
 
@@ -45,7 +46,7 @@ export default function ProfilePage() {
   const pct = (n: number) => (st.cycles ? `${Math.round((n / st.cycles) * 1000) / 10}%` : '—');
 
   return (
-    <div className="h-full overflow-auto">
+    <Page>
       <div className="max-w-[1180px] mx-auto px-5 md:px-8 py-6 flex flex-col gap-10">
         <header className="flex flex-wrap items-end gap-x-8 gap-y-3">
           <div className="flex flex-col gap-1 mr-auto">
@@ -155,6 +156,6 @@ export default function ProfilePage() {
           )}
         </section>
       </div>
-    </div>
+    </Page>
   );
 }

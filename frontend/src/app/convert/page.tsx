@@ -7,6 +7,7 @@ import { EngineError } from '@/lib/engine';
 import { decode } from '@/lib/mips';
 import { engine, isStuckOn, setStuckOn, useStudio } from '@/lib/store';
 import BitDecoder from '@/components/code/BitDecoder';
+import Page from '@/components/shell/Page';
 import Segmented from '@/components/ui/Segmented';
 import type { AssembleResult } from '@/lib/types';
 
@@ -87,7 +88,7 @@ export default function ConvertPage() {
   const problems = result?.errors ?? [];
 
   return (
-    <div className="h-full overflow-auto">
+    <Page>
       <div className="max-w-[1320px] mx-auto px-5 md:px-8 py-6 flex flex-col gap-6">
         <header className="flex flex-wrap items-end gap-4">
           <div className="flex flex-col gap-1 mr-auto">
@@ -169,6 +170,6 @@ export default function ConvertPage() {
           </section>
         )}
       </div>
-    </div>
+    </Page>
   );
 }

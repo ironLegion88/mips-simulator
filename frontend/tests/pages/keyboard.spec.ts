@@ -19,9 +19,25 @@ test('the first Tab offers to skip the navigation', async ({ page }) => {
   await expect(skip).toBeFocused();
   await expect(skip).toBeInViewport();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('main')).toBeFocused();
+  const content = page.getByRole('main').locator('#content');
+  await expect(content).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('main').locator(':focus')).toHaveCount(1);
+  await expect(content.locator(':focus')).toHaveCount(1);
+});
+
+test('the keyboard scrolls a page after the skip link and after a click in its text', async ({ page }) => {
+  await open(page, '/learn');
+  const content = page.locator('#content'), top = () => content.evaluate((el) => el.scrollTop);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('PageDown');
+  await expect.poll(top).toBeGreaterThan(200);
+  await page.keyboard.press('Home');
+  await expect.poll(top).toBe(0);
+  await page.getByRole('link', { name: 'Learn' }).focus();
+  await page.getByText('Every example opens in Code').click();
+  await page.keyboard.press('PageDown');
+  await expect.poll(top).toBeGreaterThan(200);
 });
 
 test('the arrow keys change the inspector tab', async ({ page }) => {

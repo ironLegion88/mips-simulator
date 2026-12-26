@@ -7,6 +7,7 @@ import { decode } from '@/lib/mips';
 import { engine, lineForAddress, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import WordGrid from '@/components/inspector/WordGrid';
+import Page from '@/components/shell/Page';
 import Segmented from '@/components/ui/Segmented';
 import type { CacheState, SimConfig } from '@/lib/types';
 
@@ -223,7 +224,7 @@ export default function MemoryPage() {
   const isText = segmentOf(base) === '.text';
 
   return (
-    <div className="h-full overflow-auto">
+    <Page>
       <h1 className="sr-only">Memory</h1>
       <div className="max-w-[1600px] mx-auto px-5 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_340px] gap-x-8 gap-y-8">
         <AddressMap target={base} go={(a) => { setFollow(false); setTarget(a); }} />
@@ -257,6 +258,6 @@ export default function MemoryPage() {
 
         <div className="lg:col-span-2 xl:col-span-1 xl:border-l xl:border-rule xl:pl-8 max-w-[640px] xl:max-w-none"><CachePanel /></div>
       </div>
-    </div>
+    </Page>
   );
 }
