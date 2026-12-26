@@ -315,7 +315,7 @@ On a narrow screen the datapath figure keeps a minimum width (600px compact, 720
 
 The system is flat. Depth is conveyed by tone and rules only: paper is the ground, sheet is a leaf lying on it, figure grey is a filled unit, and a 1px rule separates everything else. There is no shadow vocabulary.
 
-Two gradients ship, and neither is decoration: the edge mask of a figure that scrolls sideways (a fade to show that it goes on) and the Profile bars' 135-degree ink hatching for lost cycles, a print device. The Monaco breakpoint-on-PC glyph uses a 2px solid yellow ring drawn with box-shadow; it is a ring, not elevation.
+Two gradients ship, and neither is decoration: the edge mask of a figure or table that scrolls sideways (a fade to show that it goes on) and the Profile bars' 135-degree ink hatching for lost cycles, a print device. The Monaco breakpoint-on-PC glyph uses a 2px solid yellow ring drawn with box-shadow; it is a ring, not elevation.
 
 ### Named Rules
 **The Printed Page Rule.** If it would not print, it does not ship: no drop shadows, no glows, no blurs, no decorative gradients. A selected thing gets a stronger border or a sheet fill, never a lift.
@@ -355,6 +355,7 @@ The default container for machine state.
 - **Headings:** 11.5 to 12px sans 600 in ink-3 or ink-2, sentence case.
 - **Cells:** mono 13px for values and addresses, sans 12px ink-3 for roles. Zero values dim to ink-3.
 - **States:** a row changed by the last step gets the control tint, a settle flash (from the settle token to the tint over 900ms, off under reduced motion) and a semibold value with the old value struck through beneath; the PC row gets highlighter yellow.
+- **Too wide for its column:** it scrolls sideways inside `components/ui/Sideways.tsx`, as the figures do: the keyboard can reach it, an edge fades where it goes on, and a line below says so.
 
 ### Captions: "Figure n." and "Table n."
 Every figure and every data table is numbered and captioned in the serif caption voice, the number set in bold sans ink: "**Figure 1.** slti on the single-cycle datapath..." The caption explains what the reader is looking at in a sentence or two, and tells how to read the drawing when it uses a convention. Empty states use the same caption voice.

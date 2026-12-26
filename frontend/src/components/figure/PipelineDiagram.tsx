@@ -2,7 +2,7 @@
 
 import { decode, stageUse } from '@/lib/mips';
 import type { PipelineState } from '@/lib/types';
-import Sideways from './Sideways';
+import Sideways from '@/components/ui/Sideways';
 
 const COL = 62, ROW = 40, LABEL = 236, TOP = 34, GW = 42, GH = 24;
 

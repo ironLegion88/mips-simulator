@@ -1,7 +1,7 @@
 'use client';
 
 import type { Activation, Control, Decoded } from '@/lib/mips';
-import Sideways from './Sideways';
+import Sideways from '@/components/ui/Sideways';
 
 const WIRES: Record<string, string> = {
   pc_im: 'M70 245 H110',
