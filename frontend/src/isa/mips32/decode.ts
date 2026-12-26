@@ -3,8 +3,7 @@
  * is, its operands, the text the code view shows, the bit fields on the Convert page and the
  * register-transfer line under the datapath figure.
  *
- * Imports stay relative so CI can compile this file on its own (scripts/tsconfig.isa.json) and
- * check it against isa/mips32/golden.json.
+ * tests/unit/decode.test.ts checks it against isa/mips32/golden.json.
  */
 import { hex, u32 } from '../../lib/format';
 import { MIPS32, type FieldPiece, type InstrSpec, type OperandTypeSpec } from './table.generated';

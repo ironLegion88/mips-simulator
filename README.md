@@ -169,6 +169,7 @@ frontend/src/
   app/                    routes: / (Code), datapath, memory, profile, convert, learn
   components/             editor, inspector, datapath and pipeline figures, app shell
   lib/                    engine/ (the interface to the simulator; in a Web Worker or over HTTP), store, decoding helpers, examples, reference
+frontend/tests/unit/      unit tests of lib/ and the decoder (Vitest)
 frontend/public/_headers  the headers of the built site, with its content security policy
 docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format
 ```
@@ -185,7 +186,7 @@ python -m pytest backend/tests
 # Frontend, from frontend/
 npm ci
 npx tsc --noEmit                    # type-check
-npx tsc -p scripts/tsconfig.isa.json && node .isa-check/scripts/check-isa-golden.js   # decoder vs golden words
+npm test                            # unit tests: store, decoder, datapath model, number formats
 npx tsc -p scripts/tsconfig.engine.json && node .engine-check/scripts/check-http-engine.js   # client vs live servers
 node scripts/copy-engine.mjs && node scripts/check-core.mjs   # the core in Pyodide vs the reference traces and CPython
 npx tsc -p scripts/tsconfig.engine-web.json && node scripts/check-browser-engine.mjs   # the browser engine, in Chrome
