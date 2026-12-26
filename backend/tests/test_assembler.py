@@ -566,6 +566,20 @@ def test_space_and_align_refuse_other_operands(assembler, line, message):
     assert errors_of(assembler, f".data\na: .byte 1\n{line}\nb: .byte 7") == [message]
 
 
+@pytest.mark.parametrize("lines", [".space 4128764\nb: .word 7", ".space 4128767\nb: .byte 7", ".word 0:1032191\nb: .word 7"])
+def test_static_data_may_fill_the_data_segment(assembler, lines):
+    result = assembler.assemble(f".data\na: {lines}")
+    assert not result["errors"] and len(result["data_segment"]) == 2 * (0x10400000 - 0x10010000)
+
+
+@pytest.mark.parametrize("lines, directive", [       # MARS 4.5 refuses the .word lines too
+    (".space 4128768\nb: .word 7", ".word"), (".space 4128764\n.asciiz \"abcd\"\nb: .byte 1", ".asciiz"),
+    (".space 20000000\nb: .byte 7", ".space"), (".byte 0:99999999999999999999\nb: .byte 7", ".byte"),
+])
+def test_static_data_past_the_data_segment_is_an_error(assembler, lines, directive):
+    assert errors_of(assembler, f".data\na: {lines}") == [f"This {directive} goes past the end of the data segment (0x103fffff)"]
+
+
 def test_data_continues_at_the_address_given(assembler):
     # MARS 4.5 stores the same words at the same addresses
     result = assembler.assemble(""".data 0x10010100

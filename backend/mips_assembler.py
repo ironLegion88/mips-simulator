@@ -5,7 +5,7 @@ import codecs # Import codecs module for unescaping
 # Use absolute imports relative to backend package
 from backend.mips_consts import (
     REGISTER_MAP, PSEUDO_INSTRUCTIONS, PSEUDO_HANDLERS, PSEUDO_SIZE_ESTIMATE, DIRECTIVES,
-    FP_REGISTER_MAP, HEAP_START, parse_int, split_operands, address_value,
+    DATA_SEGMENT_LIMIT, FP_REGISTER_MAP, HEAP_START, parse_int, split_operands, address_value,
 )
 from backend.isa import codec
 from backend.isa.mips32._table import FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
@@ -422,6 +422,9 @@ class MipsAssembler:
                      pass
                  # Add other directives (.float, .double) if needed
 
+                 if self.current_address + increment > DATA_SEGMENT_LIMIT:
+                     self._add_error(line_num, f"This {directive} goes past the end of the data segment (0x{DATA_SEGMENT_LIMIT - 1:08x})", original_text)
+                     continue # Not kept, so that the second pass does not build it
                  self.current_address += increment
                  logger.debug(f"Pass 1: Directive '{directive}' at 0x{parsed['address']:08x}, incremented address by {increment} to 0x{self.current_address:08x}")
 
