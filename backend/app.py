@@ -22,8 +22,16 @@ simulator = session.simulator
 ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 app = Flask(__name__)
+app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1"]    # a name that someone points at this machine is refused
 CORS(app, resources={r"/api/*": {"origins": ORIGINS}})
 socketio = SocketIO(app, cors_allowed_origins=ORIGINS)
+
+
+@app.before_request
+def refuse_other_websites():
+    """Any website can make a browser send a plain request here; CORS only keeps the reply from it."""
+    if request.headers.get("Origin", ORIGINS[0]) not in ORIGINS:
+        return jsonify({"error": f"This server takes requests from {' and '.join(ORIGINS)} only."}), 403
 
 
 def reply(answer):

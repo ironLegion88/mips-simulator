@@ -1185,6 +1185,25 @@ def test_cors_allows_both_frontend_origins(client):
     assert "Access-Control-Allow-Origin" not in resp.headers
 
 
+def test_other_websites_cannot_drive_the_machine(client):
+    program = client.post("/api/assemble", json={"assembly": ".text\nmain: li $t0, 1\n li $t0, 2\n"}).get_json()
+    client.post("/api/simulate/load", json=program)
+    # A browser sends these for any page without asking first, because they have no JSON body
+    for route in ("step", "run", "pause", "step_backward", "reset"):
+        assert client.post(f"/api/simulate/{route}", headers={"Origin": "http://example.com"}).status_code == 403
+    assert client.post("/api/simulate/step", headers={"Origin": "null"}).status_code == 403
+    state = client.get("/api/simulate/state").get_json()
+    assert (state["state"], state["steps"]) == ("loaded", 0)
+    # The app itself, and a client that is not a browser
+    assert client.post("/api/simulate/step", headers={"Origin": "http://localhost:3000"}).get_json()["steps"] == 1
+    assert client.post("/api/simulate/step").get_json()["steps"] == 2
+
+
+def test_only_this_machines_names_are_answered(client):
+    for host, status in (("localhost:5001", 200), ("127.0.0.1:5001", 200), ("example.com", 400), ("example.com:5001", 400)):
+        assert client.get("/api/simulate/state", headers={"Host": host}).status_code == status, host
+
+
 def test_the_socket_accepts_the_same_origins(client):
     def connect(origin):
         return client.get("/socket.io/?EIO=4&transport=polling", headers={"Origin": origin}).status_code
