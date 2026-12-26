@@ -1,9 +1,12 @@
 # backend/tests/test_disassembler.py
 """What the disassembler prints for each instruction, for words that match no instruction, and
 for the cases where the text depends on the PC or on a default operand."""
+from pathlib import Path
+
 import pytest
 
 from backend.isa.mips32 import _table as ISA
+from backend.mips_assembler import MipsAssembler
 from backend.mips_disassembler import MipsDisassembler
 
 # One word per real instruction, disassembled at PC 0x00400010
@@ -123,7 +126,7 @@ AT_PC = [
     ("01204009", 0x00400010, "jalr $t0, $t1"),
     ("00000000", 0x00000000, "nop"),
     ("08100004", 0xf0000010, "j 0xf0400010"),
-    ("1000fffe", 0x00000000, "beq $zero, $zero, 0x-0000004"),
+    ("1000fffe", 0x00000000, "beq $zero, $zero, 0xfffffffc"),
     ("45000000", 0x00400010, "bc1f 0x00400014"),
     ("45010001", 0x00400010, "bc1t 0x00400018"),
     ("01095141", 0x00400010, "Unknown R-type (funct=0x01)"),
@@ -148,7 +151,32 @@ def test_disassembly_at_pc(word, pc, text):
 def test_disassemble_lists_follow_the_pc():
     result = MipsDisassembler().disassemble(["0x1000ffff", "0x08100000", "zz", "c"])
     assert result["assembly_code"].splitlines() == [
-        "beq $zero, $zero, 0x00400000", "j 0x00400000", "Error line 3: Invalid hex input", "syscall"]
+        "L_00400000: beq $zero, $zero, L_00400000", "j L_00400000", "Error line 3: Invalid hex input", "syscall"]
+
+
+def test_branch_and_jump_targets_in_the_listing_have_labels():
+    # beq to the last word, j to the first, bne past the end, jal and bgez outside the program
+    text = MipsDisassembler().disassemble(["11090003", "08100000", "15000003", "0c140000", "0501fff0", "00000000"])["assembly_code"]
+    assert text.splitlines() == [
+        "L_00400000: beq $t0, $t1, L_00400010", "j L_00400000", "bne $t0, $zero, L_00400018", "jal 0x00500000",
+        "L_00400010: bgez $t0, 0x003fffd4", "nop", "L_00400018:"]
+
+
+PROGRAMS = sorted((Path(__file__).parent / "mars_programs").glob("*.asm"))
+
+
+@pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
+def test_disassembly_assembles_to_the_same_words(path):
+    built = MipsAssembler().assemble(path.read_text(encoding="utf-8"))
+    words = [w["hex"] for w in built["machine_code"]]
+    again = MipsAssembler().assemble(MipsDisassembler().disassemble(words)["assembly_code"])
+    assert words and not again["errors"] and [w["hex"] for w in again["machine_code"]] == words
+
+
+def test_every_instruction_assembles_again():
+    words = [f"0x{int(word, 16):08x}" for word, _ in EVERY_INSTRUCTION]
+    result = MipsAssembler().assemble(MipsDisassembler().disassemble(words)["assembly_code"])
+    assert not result["errors"] and [w["hex"] for w in result["machine_code"]] == words
 
 
 def test_every_bad_line_is_an_error_with_its_number():

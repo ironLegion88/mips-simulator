@@ -77,8 +77,9 @@ export default function ConvertPage() {
     setSel((s) => Math.min(s, Math.max(0, words.length - 1)));
     if (!words.length) return;
     engine.disassemble(words.map((w) => '0x' + w.toString(16).padStart(8, '0'))).then((r) => {
-      const lines = (r.assembly_code || '').split('\n').filter((l) => l.trim().length);
-      if (lines.length === words.length) setDisOut(words.map((w, i) => ({ word: w, text: lines[i].trim() })));
+      // A line for each word, and one more if a branch leads to the end
+      const lines = r.assembly_code.split('\n');
+      setDisOut(words.map((w, i) => ({ word: w, text: lines[i] })));
     }).catch(() => { /* client decoding already shown */ });
   }, [parsedHex, dir]);
 
