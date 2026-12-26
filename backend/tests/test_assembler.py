@@ -984,6 +984,7 @@ from backend.isa.mips32 import _table as ISA  # noqa: E402
 _SAMPLE_OPERANDS = {
     "gpr": ("$t1", 9), "fpr": ("$f3", 3), "fprd": ("$f6", 6), "cp0": ("$14", 14),
     "simm16": ("-2", 0xFFFE), "uimm16": ("0xbeef", 0xBEEF), "imm16": ("-3", 0xFFFD), "shamt5": ("7", 7),
+    "code20": ("70000", 70000),
 }
 
 

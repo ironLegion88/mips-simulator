@@ -34,8 +34,8 @@ class MipsDisassembler:
             return self._get_reg_name(value)
         if kind == "immediate":
             if spec["signed"] is False:
-                # Logical and lui immediates in hex; shift amounts in decimal
-                return f"0x{value:x}" if spec["bits"] >= 16 else str(value)
+                # Logical and lui immediates in hex; shift amounts and break's code in decimal
+                return f"0x{value:x}" if spec["bits"] == 16 else str(value)
             return str(codec.sign_extend(value, spec["bits"]))
         if kind == "pcrel":         # the target address: PC + 4 + offset * 4
             return f"0x{pc + 4 + codec.sign_extend(value, spec['bits']) * spec['scale']:08x}"

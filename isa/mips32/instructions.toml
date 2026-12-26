@@ -84,6 +84,12 @@ sources = ["rs", "rt"]
 fields = { op = "31:26", target = "25:0" }
 key = ["op"]
 
+# break: a code for whoever handles the exception, between the opcode and funct.
+[formats.CODE]
+fields = { op = "31:26", code = "25:6", funct = "5:0" }
+key = ["op", "funct"]
+family = "R"
+
 # Opcode 0x01: the rt field picks the branch.
 [formats.REGIMM]
 fields = { op = "31:26", rs = "25:21", rt = "20:16", imm = "15:0" }
@@ -137,6 +143,7 @@ uimm16 = { kind = "immediate", bits = 16, signed = false }
 # sltiu: a signed value, or a raw 16-bit pattern 0x8000-0xffff.
 imm16 = { kind = "immediate", bits = 16, signed = "either" }
 shamt5 = { kind = "immediate", bits = 5, signed = false }
+code20 = { kind = "immediate", bits = 20, signed = false }
 pcrel16 = { kind = "pcrel", bits = 16, base = "pc+4", scale = 4 }
 # The low 28 bits of the target; the top 4 come from the PC.
 abs26 = { kind = "pseudodirect", bits = 26, scale = 4 }
@@ -1521,9 +1528,11 @@ note = "Arguments go in $a0–$a3 or $f12; results come back in $v0 or $f0."
 
 [[instruction]]
 name = "break"
-format = "R"
+format = "CODE"
 fixed = { op = 0x00, funct = 0x0d }
-syntax = ""
+syntax = "code"
+operands = { code = "code20" }
+defaults = { code = 0 }
 reads = []
 writes = []
 class = "other"
