@@ -9,7 +9,7 @@ import time # For run loop timing/throttling
 from collections import defaultdict, deque # defaultdict for efficient sparse memory representation
 from backend.mips_coproc0 import MipsCoproc0
 from backend.mips_fpu import MipsFPU
-from backend.mips_consts import float_to_bits32, double_to_bits64
+from backend.mips_consts import HEAP_START, float_to_bits32, double_to_bits64
 from backend.isa import codec
 from backend.isa.mips32._table import DECODE
 from backend.isa.mips32.semantics import (  # noqa: F401 (AddressError and to_signed_32 are re-exported)
@@ -31,7 +31,6 @@ logger = logging.getLogger(__name__)
 TEXT_START = 0x00400000
 DATA_START = 0x10010000
 GLOBAL_POINTER = 0x10008000 # Initial $gp, as in MARS
-HEAP_START = 0x10040000 # First address sbrk hands out, as in MARS
 STACK_START = 0x7fffeffc # Initial $sp, as in MARS; the stack grows downwards from here
 # MARS's memory map: 4 MiB per segment, then the memory-mapped I/O page. Anything else is out of range.
 # A PC inside a text segment with no instruction there means the program ran off its end.
