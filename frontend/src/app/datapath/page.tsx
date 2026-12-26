@@ -1,11 +1,12 @@
 'use client';
 
 import NextInstruction from '@/components/code/NextInstruction';
+import CycleScrubber, { CycleLine, useCycle, type CycleView } from '@/components/figure/CycleScrubber';
 import PipelineDiagram from '@/components/figure/PipelineDiagram';
 import PipelineSettings from '@/components/figure/PipelineSettings';
 import Page from '@/components/shell/Page';
 import { registerName } from '@/isa/derive';
-import { useIsa, useStudio } from '@/lib/store';
+import { useIsa } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import type { PipelineState, PipeSlot, StageName } from '@/lib/types';
 
@@ -14,9 +15,8 @@ const HAZARDS: Record<NonNullable<PipelineState['hazard']['kind']>, string> = {
 };
 const BUBBLES: Record<NonNullable<PipeSlot['reason']>, string> = { stall: 'stall', flush: 'flush', miss: 'cache miss', busy: 'slow EX' };
 
-function Stages() {
+function Stages({ p }: Pick<CycleView, 'p'>) {
   const { decode } = useIsa();
-  const p = useStudio((s) => s.sim?.pipeline);
   if (!p) return null;
   const names: StageName[] = ['IF', 'ID', 'EX', 'MEM', 'WB'];
   return (
@@ -39,8 +39,7 @@ export default function DatapathPage() {
   const isa = useIsa();
   const DatapathFigure = isa.figure.Component;
   const { decoded, act, ended, changeTick } = useMachine();
-  const sim = useStudio((s) => s.sim);
-  const p = sim?.pipeline;
+  const view = useCycle(), { p } = view;
   const c = act?.control;
 
   return (
@@ -80,7 +79,7 @@ export default function DatapathPage() {
           <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
             <div className="flex flex-col gap-1 mr-auto">
               <h2 id="pl-h" className="m-0 text-[20px] font-bold tracking-[-0.01em]">Five-stage pipeline</h2>
-              <p className="m-0 text-[13.5px] text-ink-2 max-w-[70ch]">The same program, timed as if the five stages overlap. Each step adds the instruction just executed; the column marks the cycle it was fetched.</p>
+              <p className="m-0 text-[13.5px] text-ink-2 max-w-[70ch]">The same program, timed as if the five stages overlap. Each step adds the instruction just executed; the column marks the cycle it was fetched, or the one you choose below.</p>
             </div>
             <PipelineSettings />
           </div>
@@ -88,7 +87,9 @@ export default function DatapathPage() {
             <p className="caption">The five-stage view appears here once the simulator has started.</p>
           ) : (
             <>
-              <Stages />
+              <div className="flex flex-col gap-1.5"><CycleLine view={view} /><Stages p={p} /></div>
+              <PipelineDiagram p={p} figureNo={2} />
+              <CycleScrubber view={view} />
               {(p.hazard?.kind || p.forwarding.length > 0) && (
                 <div className="flex flex-col gap-1.5 text-[14px]">
                   {p.hazard?.kind && (
@@ -100,7 +101,6 @@ export default function DatapathPage() {
                   ))}
                 </div>
               )}
-              <PipelineDiagram p={p} figureNo={2} />
             </>
           )}
         </section>

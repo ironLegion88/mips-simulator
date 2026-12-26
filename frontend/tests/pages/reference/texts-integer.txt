@@ -247,7 +247,7 @@ Branch 0 a taken branch may replace PC + 4
 Jump 0 the jump target replaces PC + 4
 ALUOp 11 tells ALU control which operation family
 Five-stage pipeline
-The same program, timed as if the five stages overlap. Each step adds the instruction just executed; the column marks the cycle it was fetched.
+The same program, timed as if the five stages overlap. Each step adds the instruction just executed; the column marks the cycle it was fetched, or the one you choose below.
 Forwarding
 Branch predictor
 Always not taken
@@ -258,6 +258,7 @@ Branches resolved in
 ID EX MEM
 Cycles to multiply
 Cycles to divide
+The stages in cycle 32, now
 IF
 sw $a0, 0($sp)
 ID
@@ -290,6 +291,8 @@ flushed
 IM Reg ALU DM Reg IM Reg ALU DM Reg IM Reg ALU DM Reg
 Scroll sideways for the rest of the pipeline.
 Figure 2. The last 12 instructions through the five-stage pipeline, one column per clock cycle; the highlighted column is cycle 32. A shaded half of Reg means read (right) or write (left), a shaded DM means memory is used, and a stage that takes several cycles is as long as it lasts.
+Cycle shown: 32, now
+Back to now
 [Single-cycle datapath for slti $t0, $a0, 2. slti on the single-cycle datapath. The register file reads $a0, the ALU combines it with the sign-extended immediate, and the result is written back to $t0; data memory sits idle.]
 [Control signals]
 [Pipeline occupancy at cycle 32]
@@ -312,7 +315,10 @@ Figure 2. The last 12 instructions through the five-stage pipeline, one column p
 [sw $ra, 4($sp)]
 [sw $a0, 0($sp)]
 [Pipeline diagram, scrolls sideways]
-[Multi-cycle pipeline diagram ending at cycle 32]
+[Multi-cycle pipeline diagram, with cycle 32 highlighted]
+[Cycle of the pipeline diagram]
+[Previous cycle]
+[Next cycle]
 
 == Memory
 Memory

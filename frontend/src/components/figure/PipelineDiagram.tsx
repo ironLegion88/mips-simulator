@@ -61,14 +61,14 @@ export default function PipelineDiagram({ p, figureNo }: { p: PipelineState; fig
           </ol>
         </div>
         <Sideways label="Pipeline diagram" rest="the pipeline" part={[now * COL / W, (now + 1) * COL / W]} now={p.cycle}>
-          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="fig max-w-none" role="img" aria-label={`Multi-cycle pipeline diagram ending at cycle ${p.cycle}`}>
+          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="fig max-w-none" role="img" aria-label={`Multi-cycle pipeline diagram, with cycle ${p.cycle} highlighted`}>
             {columns.map(({ cycle, cut }, i) => {
               const x = i * COL, on = i === now;
               return (
                 <g key={cycle}>
                   {on && <rect x={x} y={TOP - 6} width={COL} height={H - TOP + 2} style={{ fill: 'var(--control-tint)' }} />}
                   {on && <line x1={x + COL} x2={x + COL} y1={TOP - 6} y2={H} style={{ stroke: 'var(--ink)', strokeWidth: 1.5 }} />}
-                  <text x={x + COL / 2} y={18} textAnchor="middle" className={on ? 'sig on' : 'sig'} style={on ? { fill: 'var(--ink)' } : undefined}>{cut ? '…' : cycle}</text>
+                  <text x={x + COL / 2} y={18} textAnchor="middle" className={on ? 'sig on' : 'sig'} style={on ? { fill: 'var(--ink)' } : undefined}>{!cut ? cycle : on ? `…${p.cycle}…` : '…'}</text>
                   <line x1={x} x2={x} y1={TOP - 6} y2={H} style={{ stroke: 'var(--rule)' }} />
                 </g>
               );

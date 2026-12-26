@@ -35,6 +35,7 @@ function isLate(stage: StageName, held: number, e: TraceEntry): boolean {
 /**
  * Where the pipeline diagram draws what. All rows share the columns, so what is above each other happens at the same time,
  * also beside a break. The last stage of a flushed instruction has one column, as the trace does not say when it was flushed.
+ * The columns do not depend on `cycle`, so that the diagram stays the same while one looks at its cycles; one that is cut out is in the break.
  */
 export function pipelineLayout({ trace, cycle }: Pick<PipelineState, 'trace' | 'cycle'>) {
   const spans = trace.map((e) => {
@@ -43,7 +44,7 @@ export function pipelineLayout({ trace, cycle }: Pick<PipelineState, 'trace' | '
   });
 
   // Between two of these cycles nothing moves
-  const moves = [...new Set([cycle, cycle + 1, ...spans.flat(2)])].sort((a, b) => a - b);
+  const moves = [...new Set(spans.flat(2))].sort((a, b) => a - b);
   const columns: Column[] = [], at = new Map<number, number>();
   moves.forEach((from, i) => {
     at.set(from, columns.length);
@@ -59,7 +60,7 @@ export function pipelineLayout({ trace, cycle }: Pick<PipelineState, 'trace' | '
     });
     return { entry, blocks };
   });
-  return { columns, rows, now: at.get(cycle)! };
+  return { columns, rows, now: columns.filter((c) => c.cycle <= cycle).length - 1 };
 }
 
 /** The cycles of a run in which no instruction finished, by what they were lost to. */
