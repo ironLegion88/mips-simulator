@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import Page from '@/components/shell/Page';
+import Sideways from '@/components/ui/Sideways';
 import { lineForAddress, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import { hex } from '@/lib/format';
@@ -28,10 +30,10 @@ export default function ProfilePage() {
 
   if (!st) {
     return (
-      <div className="h-full overflow-auto"><div className="max-w-[860px] mx-auto px-6 py-10 flex flex-col gap-3">
+      <Page><div className="max-w-[860px] mx-auto px-6 py-10 flex flex-col gap-3">
         <h1 className="m-0 text-[24px] font-bold">Run profile</h1>
         <p className="caption">{sim ? 'The connected simulator does not report run statistics yet. Update the backend, then run a program to see where its cycles go.' : 'Run a program from Code, then come back: this page shows where its cycles went, what kind of instructions it ran and how well the caches did.'}</p>
-      </div></div>
+      </div></Page>
     );
   }
 
@@ -39,13 +41,12 @@ export default function ProfilePage() {
   const lost = st.cycles - st.instructions;
   const mixEntries = Object.entries(st.mix).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   const mixMax = Math.max(1, ...mixEntries.map(([, n]) => n));
-  const hotMax = Math.max(1, ...st.hot.map((h) => h.cycles));
   const accuracy = st.branches ? Math.round(((st.branches - st.mispredicts) / st.branches) * 1000) / 10 : null;
   const cache = (k: 'l1d' | 'l1i') => { const c = sim?.cache?.[k]; return c ? { ...c.stats, rate: c.stats.accesses ? Math.round((c.stats.hits / c.stats.accesses) * 1000) / 10 : null } : null; };
   const pct = (n: number) => (st.cycles ? `${Math.round((n / st.cycles) * 1000) / 10}%` : '—');
 
   return (
-    <div className="h-full overflow-auto">
+    <Page>
       <div className="max-w-[1180px] mx-auto px-5 md:px-8 py-6 flex flex-col gap-10">
         <header className="flex flex-wrap items-end gap-x-8 gap-y-3">
           <div className="flex flex-col gap-1 mr-auto">
@@ -58,7 +59,7 @@ export default function ProfilePage() {
                 <input type="checkbox" checked={cfg.forwarding} onChange={(e) => void useStudio.getState().setConfig({ forwarding: e.target.checked })} className="w-4 h-4 accent-[var(--plate)]" /> Forwarding
               </label>
               <label className="inline-flex items-center gap-2 text-[13.5px]">Predictor
-                <select value={cfg.predictor} onChange={(e) => void useStudio.getState().setConfig({ predictor: e.target.value as SimConfig['predictor'] })} className="h-9 px-2.5 rounded-lg border border-rule-2 bg-sheet text-[13.5px]">
+                <select value={cfg.predictor} onChange={(e) => void useStudio.getState().setConfig({ predictor: e.target.value as SimConfig['predictor'] })} className="h-9 px-2.5 rounded-lg border border-edge bg-sheet text-[13.5px]">
                   <option value="not-taken">Always not taken</option><option value="taken">Always taken</option><option value="1bit">1-bit history</option><option value="2bit">2-bit saturating</option>
                 </select>
               </label>
@@ -68,7 +69,7 @@ export default function ProfilePage() {
 
         <section aria-labelledby="t1" className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-x-12 gap-y-8">
           <div className="flex flex-col gap-3">
-            <p id="t1" className="caption m-0"><b>Table 1.</b> Where the cycles went. One instruction finishes per cycle when nothing gets in the way; every other cycle is lost to a hazard.</p>
+            <p id="t1" className="caption m-0"><b>Table 1.</b> Where the cycles went. One instruction finishes per cycle when nothing gets in the way; every other cycle is lost to a stall, a flush or filling the pipeline.</p>
             <div className="flex h-5 gap-[2px]" role="img" aria-label={`${st.instructions} useful cycles and ${lost} lost cycles`}>
               <div className="rounded-l" style={{ flex: Math.max(st.instructions, 0.0001), background: 'var(--control)' }} />
               {lost > 0 && <div className="rounded-r" style={{ flex: lost, background: 'repeating-linear-gradient(135deg, var(--ink-3) 0 2px, var(--rule-2) 2px 5px)' }} />}
@@ -80,7 +81,7 @@ export default function ProfilePage() {
                 <tr className="border-b border-rule"><td className="py-2 pl-5">Stalls, waiting for a value</td><td className="py-2 text-right mono">{st.stalls}</td><td className="py-2 text-right mono">{pct(st.stalls)}</td></tr>
                 <tr className="border-b border-rule"><td className="py-2 pl-5">Flushes after jumps and mispredicted branches</td><td className="py-2 text-right mono">{st.flushes}</td><td className="py-2 text-right mono">{pct(st.flushes)}</td></tr>
                 <tr className="border-b border-rule"><td className="py-2 pl-5">Filling the pipeline</td><td className="py-2 text-right mono">{fill}</td><td className="py-2 text-right mono">{pct(fill)}</td></tr>
-                <tr><td className="py-2 font-semibold">Total · cycles per instruction</td><td className="py-2 text-right mono font-semibold">{st.cycles}</td><td className="py-2 text-right mono font-semibold">CPI {st.cpi?.toFixed(2) ?? '—'}</td></tr>
+                <tr><td className="py-2 font-semibold">Total · cycles per instruction</td><td className="py-2 text-right mono font-semibold">{st.cycles}</td><td className="py-2 pl-4 text-right mono font-semibold whitespace-nowrap">CPI {st.cpi?.toFixed(2) ?? '—'}</td></tr>
               </tbody>
             </table>
           </div>
@@ -130,31 +131,31 @@ export default function ProfilePage() {
         </section>
 
         <section aria-labelledby="t6" className="flex flex-col gap-3">
-          <p id="t6" className="caption m-0"><b>Table 6.</b> Hot spots: the lines that cost the most cycles. <Link href="/">Open Code</Link> to step through them.</p>
+          <p id="t6" className="caption m-0"><b>Table 6.</b> Hot spots: the lines that cost the most cycles, and how many of these went to stalls and flushes. <Link href="/">Open Code</Link> to step through them.</p>
           {st.hot.length === 0 ? <p className="text-[13px] text-ink-3">Nothing has run yet.</p> : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse border-y-2 border-ink text-[14px]">
-                <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 font-semibold">Line</th><th className="py-2 font-semibold">Source</th><th className="py-2 font-semibold text-right">Runs</th><th className="py-2 font-semibold text-right">Cycles</th><th className="py-2 font-semibold text-right">Stall</th><th className="py-2 pl-4 font-semibold w-[28%]">Share</th></tr></thead>
+            <Sideways label="Hot spots" rest="the table">
+              <table className="w-full sm:min-w-[640px] border-collapse border-y-2 border-ink text-[14px]">
+                <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 font-semibold">Line</th><th className="py-2 font-semibold">Source</th><th className="hidden sm:table-cell py-2 font-semibold text-right">Runs</th><th className="py-2 pl-3 font-semibold text-right">Cycles</th><th className="py-2 pl-3 font-semibold text-right">Lost</th><th className="hidden sm:table-cell py-2 pl-4 font-semibold w-[32%]">Share of all cycles</th></tr></thead>
                 <tbody>
                   {st.hot.map((h) => {
                     const line = lineForAddress(assembled, h.pc);
                     return (
                       <tr key={h.pc} className="border-b border-rule last:border-b-0">
-                        <td className="py-2 mono text-ink-2">{line ?? hex(h.pc)}</td>
+                        <td className="py-2 pr-3 mono text-ink-2">{line ?? hex(h.pc)}</td>
                         <td className="py-2 mono">{line ? sourceLines[line - 1]?.split('#')[0].trim() : ''}</td>
-                        <td className="py-2 mono text-right">{h.count}</td>
-                        <td className="py-2 mono text-right">{h.cycles}</td>
-                        <td className={`py-2 mono text-right ${h.stall ? 'text-correction' : 'text-ink-3'}`}>{h.stall}</td>
-                        <td className="py-2 pl-4"><Bar value={h.cycles} max={hotMax} /></td>
+                        <td className="hidden sm:table-cell py-2 mono text-right">{h.count}</td>
+                        <td className="py-2 pl-3 mono text-right">{h.cycles}</td>
+                        <td className={`py-2 pl-3 mono text-right ${h.stall ? 'text-correction' : 'text-ink-3'}`}>{h.stall}</td>
+                        <td className="hidden sm:table-cell py-2 pl-4"><span className="flex items-center gap-3"><Bar value={h.cycles} max={st.cycles} /><span className="mono w-14 shrink-0 text-right">{pct(h.cycles)}</span></span></td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
-            </div>
+            </Sideways>
           )}
         </section>
       </div>
-    </div>
+    </Page>
   );
 }

@@ -349,6 +349,45 @@ done: li $v0, 10
     }
 
 
+def test_errors_and_addresses_of_several_files_name_the_file(assembler):
+    a = {"filename": "a.s", "content": ".text\nmain:\n    bogus $t0\n    jal f\n"}
+    b = {"filename": "b.s", "content": ".text\nf:\n    bogus $t0\n    li $t0\n"}
+    result = assembler.assemble([a, b])
+    assert [(e["file"], e["line"], e["message"]) for e in result["errors"]] == [
+        ("a.s", 3, "Unknown instruction: 'bogus'"), ("b.s", 3, "Unknown instruction: 'bogus'"),
+        ("b.s", 4, "Invalid operands for pseudo-instruction 'li'")]
+
+    a["content"], b["content"] = ".text\nmain:\n    nop\n    jal f\n", ".text\nf:\n    la $t0, main\n    jr $ra\n"
+    result = assembler.assemble([a, b])
+    assert not result["errors"]
+    places = [(result["file_map"][address], line) for address, line in result["address_map"].items()]
+    assert places == [("a.s", 3), ("a.s", 4), ("b.s", 3), ("b.s", 3), ("b.s", 4)]
+
+    b["content"] = "f:\n    sll $t0, $t0, 40\n"        # found only when the word is encoded
+    assert [(e["file"], e["line"]) for e in assembler.assemble([a, b])["errors"]] == [("b.s", 2)]
+
+
+def test_every_file_starts_in_text(assembler):
+    a = {"filename": "a.s", "content": ".text\nmain:\n    jal f\n.data\nx: .word 1\n"}
+    b = {"filename": "b.s", "content": "f:  la $a0, y\n    jr $ra\n.data\ny: .word 2\n"}
+    result = assembler.assemble([a, b])
+    assert not result["errors"], result["errors"]
+    assert assembler.symbol_table == {"main": 0x00400000, "x": 0x10010000, "f": 0x00400004, "y": 0x10010004}
+    assert result["data_segment"] == "0100000002000000"
+
+    b["content"] = "y: .word 2\n"
+    assert [(e["file"], e["message"]) for e in assembler.assemble([a, b])["errors"]] == [
+        ("b.s", "Directive '.word' only allowed in .data segment")]
+
+
+def test_a_program_given_as_text_has_no_file_names(assembler):
+    assert "file_map" not in assembler.assemble("main: nop")
+    assert assembler.assemble("nop\nbogus $t0")["errors"] == [
+        {"line": 2, "message": "Unknown instruction: 'bogus'", "text": "bogus $t0"}]
+    assert assembler.assemble(".eqv A")["errors"] == [
+        {"line": 1, "message": ".eqv needs a name and a value, as in '.eqv SIZE 10'", "text": ".eqv A"}]
+
+
 def test_reentering_data_continues_its_address_counter(assembler):
     code = """.data
 a: .word 1
@@ -479,6 +518,106 @@ def test_entry_point_is_none_unless_main_is_a_global_instruction_label(assembler
     result = assembler.assemble(code)
     assert not result["errors"], result["errors"]
     assert result["entry_point"] is None
+
+
+# What MARS 4.5 prints for `li $a0, N` and `lw $a0, x` with `x: .word N`
+MARS_NUMBERS = [("010", 8), ("0010", 8), ("+010", 8), ("-010", -8), ("017777777777", 0x7FFFFFFF), ("08", 8), ("0778", 778),
+                ("00", 0), ("-0", 0), ("0X1f", 31), ("-0x10", -16), ("0x010", 16), ("+4", 4)]
+
+
+@pytest.mark.parametrize("text, value", MARS_NUMBERS)
+def test_numbers_are_read_as_mars_reads_them(assembler, text, value):
+    source = "li $a0, {0}\naddi $a0, $a0, 1\nlw $a0, x+4\n.data\nx: .word {0}, 5:3"
+    result, expected = assembler.assemble(source.format(text)), MipsAssembler().assemble(source.format(value))
+    assert not result["errors"] and result["machine_code"] == expected["machine_code"]
+    assert result["data_segment"] == expected["data_segment"] == (value & 0xFFFFFFFF).to_bytes(4, "little").hex() + 3 * "05000000"
+
+
+@pytest.mark.parametrize("text", ["0b11", "0o17", "1_000", "-08", "+09", "0x", "0x1_0", "--5", "5 5", "\u0665"])
+def test_what_mars_does_not_read_as_a_number_is_an_error(assembler, text):
+    for line in (f"li $a0, {text}", f"addi $a0, $a0, {text}", f".data\n.word {text}", f".data\n.byte {text}"):
+        assert errors_of(assembler, line), line
+
+
+def test_leading_zeros_in_offsets_and_counts(assembler):
+    given = ".data\na: .word 1:010\nb: .float 010, 08\n.text\nmain: lw $t0, 010($sp)\nlw $t0, a+010\nsll $t0, $t0, 010\nmfc0 $t0, 014"
+    plain = ".data\na: .word 1:8\nb: .float 10, 8\n.text\nmain: lw $t0, 8($sp)\nlw $t0, a+8\nsll $t0, $t0, 8\nmfc0 $t0, 12"
+    assert assembler.assemble(given) == MipsAssembler().assemble(plain)
+    assert errors_of(assembler, ".data\n.float 1_0") == ["Invalid value for .float: '1_0'"]
+
+
+@pytest.mark.parametrize("line, address", [      # where MARS 4.5 puts b
+    (".space 0x10", 0x10010011), (".space 010", 0x10010009), (".space 0", 0x10010001), (".space +4", 0x10010005),
+    (".space 'a'", 0x10010062), (".align 0x2", 0x10010004), (".align 0x0", 0x10010001), (".align 3", 0x10010008),
+])
+def test_space_and_align_take_any_number(assembler, line, address):
+    result = assembler.assemble(f".data\na: .byte 1\n{line}\nb: .byte 7")
+    assert not result["errors"] and assembler.symbol_table["b"] == address
+    assert bytes.fromhex(result["data_segment"]) == b"\1".ljust(address - 0x10010000, b"\0") + b"\7"
+
+
+@pytest.mark.parametrize("line, message", [
+    (".space -4", "Invalid size for .space: -4"), (".space n", "Invalid size for .space: n"),
+    (".space", ".space expects one argument (size in bytes)"),
+    (".space 4, 5", ".space expects one argument (size in bytes)"),
+    (".align -1", "Invalid alignment value for .align: -1 (must be 0-14)"),
+])
+def test_space_and_align_refuse_other_operands(assembler, line, message):
+    assert errors_of(assembler, f".data\na: .byte 1\n{line}\nb: .byte 7") == [message]
+
+
+@pytest.mark.parametrize("lines", [".space 4128764\nb: .word 7", ".space 4128767\nb: .byte 7", ".word 0:1032191\nb: .word 7", ".byte 1\n.data 0x103ffffc\nb: .word 7"])
+def test_static_data_may_fill_the_data_segment(assembler, lines):
+    result = assembler.assemble(f".data\na: {lines}")
+    assert not result["errors"] and len(result["data_segment"]) == 2 * (0x10400000 - 0x10010000)
+
+
+@pytest.mark.parametrize("lines, directive", [       # MARS 4.5 refuses the .word lines too
+    (".space 4128768\nb: .word 7", ".word"), (".space 4128764\n.asciiz \"abcd\"\nb: .byte 1", ".asciiz"),
+    (".space 20000000\nb: .byte 7", ".space"), (".byte 0:99999999999999999999\nb: .byte 7", ".byte"),
+])
+def test_static_data_past_the_data_segment_is_an_error(assembler, lines, directive):
+    assert errors_of(assembler, f".data\na: {lines}") == [f"This {directive} goes past the end of the data segment (0x103fffff)"]
+
+
+def test_data_continues_at_the_address_given(assembler):
+    # MARS 4.5 stores the same words at the same addresses
+    result = assembler.assemble(""".data 0x10010100
+v: .word 9
+.text
+main: la $a0, v
+.data 0x10010000
+u: .word 4
+.data 0x10010104
+z: .half 5
+.data
+w: .byte 6
+.data 0x10010101
+b: .byte 7
+""")
+    assert not result["errors"], result["errors"]
+    assert {n: a - 0x10010000 for n, a in assembler.symbol_table.items() if n != "main"} == {
+        "v": 0x100, "u": 0, "z": 0x104, "w": 0x106, "b": 0x101}
+    data = bytes.fromhex(result["data_segment"])
+    assert data == b"\4".ljust(0x100, b"\0") + bytes([9, 7, 0, 0, 5, 0, 6])
+
+
+def test_text_can_only_continue_where_it_is(assembler):
+    result = assembler.assemble(".text 0x00400000\nmain: nop\n.data\nx: .word 1\n.text 0x00400004\nnop")
+    assert not result["errors"] and len(result["machine_code"]) == 2
+    assert errors_of(assembler, ".text\nmain: nop\n.text 0x00400040\nnop") == [
+        ".text cannot continue at 0x00400040: instructions are kept in one piece, and the next one is at 0x00400004"]
+
+
+@pytest.mark.parametrize("line, message", [
+    (".data 0x10000000", ".data cannot continue at 0x10000000: static data lies between 0x10010000 and 0x103fffff"),
+    (".data 0x10400000", ".data cannot continue at 0x10400000: static data lies between 0x10010000 and 0x103fffff"),
+    (".data -4", ".data cannot continue at 0xfffffffc: static data lies between 0x10010000 and 0x103fffff"),
+    (".data here", ".data takes nothing or one address, not 'here'"),
+    (".data 0x10010000, 4", ".data takes nothing or one address, not '0x10010000, 4'"),
+])
+def test_addresses_that_data_cannot_have(assembler, line, message):
+    assert errors_of(assembler, f"{line}\nx: .word 1\n.text\nmain: nop") == [message]
 
 
 def test_character_literals_are_immediates_and_data(assembler):
@@ -740,7 +879,7 @@ def test_bad_data_values_are_errors(assembler, directive, message):
     assert errors and errors[0]["message"] == message
 
 
-# The words MARS 4.5 assembles each arithmetic, logic, set and rotate form to.
+# The words MARS 4.5 assembles each arithmetic, logic, set, rotate and count-leading-bits form to.
 MARS_ALU_ENCODINGS = [
     ("add $t1, $t2, 1", "21490001"),
     ("add $t1, $t2, -1", "2149ffff"),
@@ -888,6 +1027,12 @@ MARS_ALU_ENCODINGS = [
     ("ror $t1, $t2, 1", "000a0fc0 000a4842 01214825"),
     ("rol $t1, $t2, 31", "000a0842 000a4fc0 01214825"),
     ("ror $t1, $t2, 31", "000a0840 000a4fc2 01214825"),
+    ("clz $t0, $t1", "71204020"),
+    ("clo $s2, $a0", "70809021"),
+    ("clz $v0, $ra", "73e01020"),
+    ("clo $zero, $t9", "73200021"),
+    ("clz $ra, $zero", "7000f820"),
+    ("clo $k1, $s7", "72e0d821"),
 ]
 
 
@@ -902,3 +1047,134 @@ def test_alu_forms_assemble_to_the_same_words_as_mars(assembler, source, words):
 @pytest.mark.parametrize("source", ['nor $t1, $t2, 1', 'nor $t1, $t2, -1', 'nor $t1, $t2, 40000', 'nor $t1, $t2, -40000', 'nor $t1, $t2, 100000', 'slt $t1, $t2, 1', 'slt $t1, $t2, -1', 'slt $t1, $t2, 40000', 'slt $t1, $t2, -40000', 'slt $t1, $t2, 100000', 'sltu $t1, $t2, 1', 'sltu $t1, $t2, -1', 'sltu $t1, $t2, 40000', 'sltu $t1, $t2, -40000', 'sltu $t1, $t2, 100000', 'slti $t1, $t2, 40000', 'slti $t1, $t2, -40000', 'slti $t1, $t2, 100000', 'add $t1, 1', 'add $t1, 100000', 'nor $t1, 1', 'nor $t1, -1', 'nor $t1, 40000', 'nor $t1, 100000', 'slt $t1, 1', 'slt $t1, -1', 'slt $t1, 40000', 'slt $t1, 100000', 'mul $t1, 1', 'mul $t1, 100000', 'rol $t1, $t2, 32'])
 def test_alu_forms_mars_rejects_are_errors(assembler, source):
     assert assembler.assemble(source)["errors"]
+
+
+# --- Encoding from the instruction table ---------------------------------------------------------
+
+from backend.isa import codec  # noqa: E402
+from backend.isa.mips32 import _table as ISA  # noqa: E402
+
+# An operand of each type, and the field value it encodes to
+_SAMPLE_OPERANDS = {
+    "gpr": ("$t1", 9), "fpr": ("$f3", 3), "fprd": ("$f6", 6), "cp0": ("$14", 14),
+    "simm16": ("-2", 0xFFFE), "uimm16": ("0xbeef", 0xBEEF), "imm16": ("-3", 0xFFFD), "shamt5": ("7", 7),
+    "code20": ("70000", 70000),
+}
+
+
+def _sample_line(entry):
+    """A line using every operand of entry, the field values it should encode, and its source."""
+    ops, expected = [], {}
+    for name, type_name, field in entry["operands"]:
+        if type_name == "pcrel16":
+            ops.append("target")
+            expected[field] = 2                     # target is 3 words on: offset 2 from PC+4
+        elif type_name == "abs26":
+            ops.append("target")
+            expected[field] = (0x00400000 + 12) >> 2
+        else:
+            text, value = _SAMPLE_OPERANDS[type_name]
+            ops.append(text)
+            expected[field] = value
+    if "(" in entry["syntax"]:                      # rt, offset(rs)
+        line = f"{entry['name']} {ops[0]}, {ops[1]}({ops[2]})"
+    else:
+        line = f"{entry['name']} {', '.join(ops)}".strip()
+    return line, expected, f"{line}\nnop\nnop\ntarget: nop\n"
+
+
+@pytest.mark.parametrize("entry", [e for e in ISA.INSTRUCTIONS if e["kind"] == "real"], ids=lambda e: e["name"])
+def test_every_instruction_in_the_table_assembles(assembler, entry):
+    line, expected, source = _sample_line(entry)
+    result = assembler.assemble(source)
+    assert not result["errors"], result["errors"]
+    word = int(result["machine_code"][0]["hex"], 16)
+    assert codec.lookup(ISA.DECODE, word) == ISA.REAL[entry["name"]], line
+    fields = ISA.FORMATS[entry["format"]]["fields"]
+    assert {f: codec.extract(word, fields[f]) for f in expected} == expected, line
+    # Every bit outside the operand fields comes from the table
+    operand_bits = 0
+    for f in expected:
+        operand_bits |= codec.mask(fields[f])
+    assert word & ~operand_bits & 0xFFFFFFFF == entry["base"] & ~operand_bits & 0xFFFFFFFF, line
+
+
+def errors_of(assembler, source):
+    return [e["message"] for e in assembler.assemble(source)["errors"]]
+
+
+def test_jalr_reports_both_bad_operands(assembler):
+    assert errors_of(assembler, "jalr $foo, $bar") == ["Invalid register name: '$foo'", "Invalid register name: '$bar'"]
+    assert errors_of(assembler, "jalr $t0, $t1, $t2") == ["Incorrect operand count for 'jalr'. Expected 1 or 2, got 3."]
+
+
+def test_other_instructions_stop_at_the_first_bad_operand(assembler):
+    assert errors_of(assembler, "sllv $foo, $bar, $baz") == ["Invalid register name: '$foo'"]
+
+
+def test_misaligned_branch_targets_are_reported(assembler):
+    data = ".data\n.byte 1\nodd: .byte 2\n.text\n"
+    for branch in ("beq $t0, $t1, odd", "bltzal $t0, odd", "bc1t odd", "bc1f odd"):
+        assert errors_of(assembler, data + branch) == [
+            "Branch target address 0x10010001 for label 'odd' is not word-aligned relative to PC+4 (0x00400004)"], branch
+
+
+def test_branch_target_too_far(assembler):
+    data = ".data\nfar: .word 1\n.text\n"
+    assert errors_of(assembler, data + "bne $t0, $t1, far") == [
+        "Branch target 'far' (offset 66076671) too far for 16-bit signed relative offset."]
+
+
+def test_fp_condition_code_operand(assembler):
+    plain = assembler.assemble("c.eq.s $f0, $f2\nbc1t done\ndone: nop")["machine_code"]
+    with_cc = MipsAssembler().assemble("c.eq.s 0, $f0, $f2\nbc1t $fcc0, done\ndone: nop")["machine_code"]
+    assert [m["hex"] for m in with_cc] == [m["hex"] for m in plain]
+    assert errors_of(assembler, "c.lt.d 1, $f0, $f2") == ["Only FP condition code 0 is supported for 'c.lt.d'"]
+    assert errors_of(assembler, "bc1f $fcc1, x\nx: nop") == ["Only FP condition code 0 is supported for 'bc1f'"]
+
+
+def test_branch_target_must_be_a_label(assembler):
+    assert errors_of(assembler, "beq $t0, $t1, 8") == ["Undefined label: '8'"]
+
+
+@pytest.mark.parametrize("source, word", [
+    ("j 0x00400010", "0x08100004"),
+    ("j -4", "0x0bffffff"),            # the low 28 bits of the address, as for any target
+    ("jal 0x10010000", "0x0c004000"),
+])
+def test_jump_to_an_address(assembler, source, word):
+    result = assembler.assemble(source)
+    assert not result["errors"], result["errors"]
+    assert result["machine_code"][0]["hex"] == word
+
+
+def test_bad_jump_targets(assembler):
+    assert errors_of(assembler, "j 0x00400002") == ["Jump target address 0x00400002 is not word-aligned."]
+    assert errors_of(assembler, "j nowhere") == [
+        "Invalid jump target: 'nowhere' is not a defined label or a valid address."]
+
+
+@pytest.mark.parametrize("imm", ["-1", "0xffff", "65535"])
+def test_sltiu_takes_a_signed_value_or_the_raw_pattern(assembler, imm):
+    result = assembler.assemble(f"sltiu $t0, $t1, {imm}")
+    assert result["machine_code"][0]["hex"] == "0x2d28ffff"
+
+
+def test_sltiu_range(assembler):
+    assert errors_of(assembler, "sltiu $t0, $t1, 65536") == [
+        "Immediate '65536' out of range for 16-bit signed value (-32768 to 32767)"]
+    assert errors_of(assembler, "sltiu $t0, $t1, x") == ["Invalid immediate value: 'x'"]
+
+
+@pytest.mark.parametrize("source, message", [
+    ("mfc0 $t0, $32", "Invalid CP0 register: '$32'"),
+    ("add.d $f0, $f3, $f4", "Double-precision operand '$f3' must be an even-numbered FP register"),
+    ("cvt.d.s $f1, $f3", "Double-precision operand '$f1' must be an even-numbered FP register"),
+    ("ldc1 $f5, 0($t0)", "Double-precision operand '$f5' must be an even-numbered FP register"),
+    ("mtc1 $t0, $f32", "Invalid FP register name: '$f32' (expected $f0-$f31)"),
+    ("sll $t0, $t1, 32", "Immediate '32' out of range for 5-bit unsigned value (0 to 31)"),
+    ("eret $t0", "Incorrect operand count for 'eret'. Expected 0, got 1."),
+    ("syscall 1", "Incorrect operand count for 'syscall'. Expected 0, got 1."),
+])
+def test_operand_errors(assembler, source, message):
+    assert errors_of(assembler, source) == [message]

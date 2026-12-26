@@ -1,35 +1,47 @@
-# MIPS Studio frontend
+# Opcodile frontend
 
-The Next.js app for MIPS Studio. The [root README](../README.md) explains what the project does and how to run the backend it talks to.
+The Next.js app for Opcodile. The [root README](../README.md) explains what the project does and how its parts fit together.
 
 ## Run it
-
-Start the backend first (see the root README), then:
 
 ```bash
 npm install
 npm run dev -- --port 3000     # serves http://localhost:3000
 ```
 
-`npm run dev` and `npm run build` first copy the Monaco editor from `node_modules` into `public/monaco` (`scripts/copy-monaco.mjs`), so the editor loads from the app itself rather than a CDN. Fonts are self-hosted too, in `public/fonts`.
+`npm run dev` and `npm run build` first copy the Monaco editor from `node_modules` into `public/monaco` (`scripts/copy-monaco.mjs`), and Pyodide and the simulator's Python files into `public/engine` (`scripts/copy-engine.mjs`), so everything loads from the app itself rather than a CDN. They also copy the [third-party notices](../THIRD-PARTY-NOTICES.md), which Learn links to. After a change to the Python code in `backend/`, run `npm run engine` and reload the page. Fonts are self-hosted too, in `src/fonts`.
 
-The app calls the backend at `http://127.0.0.1:5001` unless `NEXT_PUBLIC_API_URL` is set. The backend accepts requests only from `localhost:3000` and `127.0.0.1:3000`.
+`npm run dev:http` uses the Flask backend instead of the simulator in the browser: start it first (see the root README). It is expected at `http://127.0.0.1:5001` unless `NEXT_PUBLIC_API_URL` is set, and accepts requests only from `localhost:3000` and `127.0.0.1:3000`.
+
+`npm run build` exports the app as plain files to `out/`, and `npm start` serves them at port 3000 with Cloudflare's local server (`wrangler.jsonc`, Node.js 22.19 or later), which applies the headers in `public/_headers` as the real one does. A change that loads something new, such as a script from another address, may need a change to the content security policy there; `npm run dev` does not apply it.
+
+A site that is not at the root of its address needs to know where it is: `BASE_PATH=/opcodile npm run build` makes one for `https://example.org/opcodile/`, whose files are those in `out/`.
 
 ## Check it
 
 ```bash
 npx tsc --noEmit
 npm run lint
+npm test                                      # unit tests, in tests/unit
 npm run build
+node --no-warnings scripts/check-site.mjs    # opens every page and runs every example of the built site in Chrome
+npm run test:pages                            # its pages in Chrome: keyboard, accessibility (axe), appearance; in tests/pages
 ```
 
-`npm run build` type-checks and lints as well, so it fails on anything the first two commands report. CI runs all three, after `npm ci`, on every pull request (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
+`npm run build` type-checks and lints as well, so it fails on anything the first two commands report. CI runs all of these, after `npm ci`, on every pull request (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
+
+The appearance test compares each page with a picture in `tests/pages/reference`. Fonts are drawn a little differently on each system, so the pictures come from CI and the test runs only on Linux. When a change is meant to look different, CI fails and offers the new pictures: look at them, then commit them with the change. What the failed tests saw is there too, as `page-test-results`.
+
+```bash
+rm -r tests/pages/reference                   # the download does not replace files
+gh run download <run id> -n page-pictures -D tests/pages/reference
+```
 
 ## Layout
 
 - `src/app/`: one route per view: `/` (Code), `/datapath`, `/memory`, `/profile`, `/convert` and `/learn`
 - `src/components/`: the shell and navigation, the code editor, the datapath and pipeline figures, and the inspector panels
-- `src/lib/api.ts`: every HTTP and Socket.IO call to the backend
+- `src/lib/engine/`: `types.ts` is the interface to the simulator and the rules it keeps; `browser.ts` implements it with a Web Worker (`worker.mjs`), `http.ts` with the backend's REST and Socket.IO API
 - `src/lib/store.ts`: the zustand store that holds the editor buffer, machine state and settings
 - `src/lib/types.ts`: TypeScript types for the state the backend returns
 - `src/lib/useMachine.ts`: the hook components use to read data derived from that state

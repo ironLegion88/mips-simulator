@@ -15,7 +15,7 @@ export default function Stack() {
   const bottom = Math.max(sp - 16, top - 4 * 48);
   const rows: number[] = [];
   for (let a = top - 4; a >= bottom; a -= 4) rows.push(a >>> 0);
-  const used = Math.max(0, top - sp);
+  const used = Math.max(0, STACK_TOP - sp); // a push moves $sp first, so nothing is in the word it starts at
 
   if (!live) {
     return <p className="caption py-6">The stack appears once the program is running. <b>$sp</b> starts at {hex(STACK_TOP)} and the stack grows toward lower addresses as procedures push frames.</p>;
@@ -41,13 +41,13 @@ export default function Stack() {
             const isRet = v !== undefined && v >= TEXT_BASE && v < textEnd && v % 4 === 0;
             const retLine = isRet ? lineForAddress(assembled, v) : null;
             return (
-              <tr key={a + ':' + (was !== undefined ? changeTick : 0)} className={`border-b border-rule last:border-b-0 ${!inUse ? 'opacity-55' : ''} ${was !== undefined ? 'bg-control-tint settle' : ''}`}>
+              <tr key={a + ':' + (was !== undefined ? changeTick : 0)} className={`border-b border-rule last:border-b-0 ${!inUse ? 'text-ink-3' : ''} ${was !== undefined ? 'bg-control-tint settle' : ''}`}>
                 <td className="py-1 pl-3 mono text-[12.5px] text-ink-3">{hex(a)}</td>
                 <td className={`py-1 mono text-[13px] ${was !== undefined ? 'font-semibold' : ''}`}>
                   {v === undefined ? <span className="text-ink-3">—</span> : hex(v)}
                   {was !== undefined && <span className="was ml-2 text-[11.5px]">{hex(was)}</span>}
                 </td>
-                <td className="py-1 text-[12.5px] text-ink-2">
+                <td className={`py-1 text-[12.5px] ${inUse ? 'text-ink-2' : ''}`}>
                   {retLine ? <>return address → line {retLine} <span className="mono text-ink-3">{sourceLines[retLine - 1]?.trim().split('#')[0]}</span></> : inUse && v !== undefined && v !== 0 ? <span className="mono">{v | 0}</span> : ''}
                 </td>
                 <td className="py-1 pr-3 text-right">

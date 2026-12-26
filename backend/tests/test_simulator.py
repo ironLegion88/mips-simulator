@@ -1,6 +1,6 @@
 # backend/tests/test_simulator.py
 import pytest
-from backend.mips_simulator import MipsSimulator, TEXT_START, DATA_START, STACK_START, MAX_STEPS
+from backend.mips_simulator import MipsSimulator, TEXT_START, DATA_START, HEAP_START, STACK_START, MAX_STEPS
 import struct # Needed for signed conversion helper
 import time # For testing pause potentially
 
@@ -43,7 +43,7 @@ def test_load_program_initial_state(simulator):
     assert state["pc"] == TEXT_START, "PC should start at text base"
     assert state["registers"][0] == 0, "$zero should always be 0"
     assert state["registers"][29] == STACK_START, "$sp should be initialized"
-    assert all(reg == 0 for i, reg in enumerate(state["registers"]) if i not in [0, 29]), "Other GPRs should be 0 initially"
+    assert all(reg == 0 for i, reg in enumerate(state["registers"]) if i not in [0, 28, 29]), "Other GPRs should be 0 initially"
     assert state["state"] == "loaded", "Simulator state should be 'loaded'"
     assert state["error"] is None, "There should be no initial error"
     assert simulator.read_memory(DATA_START, 4) == 10, "Data segment value mismatch"
@@ -56,7 +56,7 @@ def test_load_program_empty(simulator):
      assert state["state"] == "loaded", "State should be loaded even if empty"
      assert not simulator.instructions, "Instruction list should be empty"
      assert not simulator.data_segment, "Data segment should be empty"
-     assert simulator.program_break == DATA_START, "Program break should be at data start"
+     assert simulator.program_break == HEAP_START, "Program break should be at the heap start"
 
 # --- Test Memory Access ---
 
@@ -135,7 +135,7 @@ def test_memory_alignment_error(simulator):
     
     assert simulator.write_memory(0x10010040, 123, 4) == True # Aligned OK
     
-    with pytest.raises(AddressError, match="address not aligned on word boundary 0x10010041"):
+    with pytest.raises(AddressError, match="fetch address not aligned on word boundary 0x10010041"):
         simulator.read_memory(0x10010041, 4) # Unaligned Read Word
 
     simulator.reset()
@@ -473,12 +473,25 @@ def test_step_jr_unaligned(simulator):
     # jr $t0 -> 0x01000008
     sim = load_test_code(simulator, ["0x01000008"])
     sim.registers[8] = 0x00400001 # Unaligned address
-    state = sim.step()
+    state = sim.step() # the jump itself completes, as in MARS
+    assert state["state"] == "paused" and state["pc"] == 0x00400001
+    state = sim.step() # the fetch from the target fails
     assert state["state"] == "error"
-    assert state["error"] == "Runtime exception at 0x00400000: jump target not aligned on word boundary 0x00400001"
-    assert state["pc"] == TEXT_START # stays on the jr
+    assert state["error"] == "invalid program counter value: 0x00400001"
     assert sim.coproc0.read_reg(8) == 0x00400001 # BadVAddr
+    assert sim.coproc0.read_reg(14) == 0x00400001 # EPC
     assert sim.coproc0.read_reg(13) >> 2 & 0x1F == 4 # AdEL
+    state = sim.step_backward() # undoes the jump and the failed fetch
+    assert state["pc"] == TEXT_START and state["state"] in ("loaded", "paused")
+    assert sim.coproc0.read_reg(13) == 0
+
+def test_step_jalr_unaligned_links(simulator):
+    """JALR to an unaligned address still writes its link, as in MARS."""
+    sim = load_test_code(simulator, ["0x01004809"]) # jalr $t1, $t0
+    sim.registers[8] = 0x00400002
+    state = sim.run(step_limit=10)
+    assert state["error"] == "invalid program counter value: 0x00400002"
+    assert state["registers"][9] == TEXT_START + 4
 
 def test_step_jalr(simulator):
     """Tests the JALR (Jump And Link Register) instruction."""
@@ -754,7 +767,7 @@ def test_stack_push_pop(simulator):
     sim = load_test_code(simulator, code)
 
     # Set initial values
-    initial_sp = sim.registers[29] # Should be STACK_START (0x7ffffffc)
+    initial_sp = sim.registers[29] # Should be STACK_START
     sim.registers[31] = 0x1111AAAA # $ra = dummy return address
     sim.registers[16] = 0x2222BBBB # $s0 = dummy saved register value
 

@@ -5,7 +5,7 @@
 - **Version:** 2.0.0
 - **Last updated:** 2026-09-14
 - **Product scope:** Full-stack MIPS32 IDE, Cycle-Accurate Simulator, and Hardware Visualizer
-- **Supported frontend:** React/Next.js workspace with Monaco, React Flow, and Cosmos.gl
+- **Supported frontend:** React/Next.js workspace with Monaco and SVG figures
 - **Reasoning target:** MIPS32 Release 1 & 2, Coprocessor 0, Coprocessor 1, MMU, and Cache Hierarchy
 
 The terms **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** are normative. A requirement identified with a stable ID is testable unless it is explicitly marked as a future extension.
@@ -31,7 +31,7 @@ Two-Pass Macro Assembler & Disassembler
 
 The Simulator is an educational and architectural exploration application with a unified modular frontend encompassing four core modes:
 1. **IDE / Debugger Mode:** Monaco-based editor with breakpoints, live register matrices, and I/O.
-2. **Datapath Mode:** React Flow / SVG powered visualization of Single-Cycle and 5-Stage Pipelined datapaths.
+2. **Datapath Mode:** SVG figures of the Single-Cycle and 5-Stage Pipelined datapaths.
 3. **Memory / Cache Mode:** Hex editor, stack visualizer, and dynamic set-associative cache mappings.
 4. **Profiler Mode:** Metrics dashboard showing CPI, hazard stalls, prediction accuracy, and cache hit rates.
 

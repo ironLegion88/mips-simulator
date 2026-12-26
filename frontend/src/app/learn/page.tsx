@@ -2,8 +2,10 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Page from '@/components/shell/Page';
+import Sideways from '@/components/ui/Sideways';
 import { EXAMPLES, type Example } from '@/lib/examples';
-import { REFERENCE, SYSCALLS } from '@/lib/reference';
+import { MARS_DIFFERENCES, REFERENCE, SYSCALLS } from '@/lib/reference';
 import { useStudio } from '@/lib/store';
 
 const TOPICS: ('All' | Example['topic'])[] = ['All', 'Procedures & stack', 'Basics', 'Console I/O', 'Memory & cache', 'Pipeline', 'Floating point'];
@@ -14,7 +16,7 @@ const FAQ: { q: string; a: string }[] = [
   { q: 'How far back can I step?', a: 'Up to the last 1,000 instructions. Each step back undoes the registers, memory, pipeline timing and cache state of one instruction exactly. Older history is dropped so long loops stay fast.' },
   { q: 'My program stopped with an address error. Why?', a: 'lw and sw need an address that is a multiple of 4, and lh and sh a multiple of 2, and nothing below 0x00400000 can be read or written, so a null pointer fails. The processor raises an exception instead of guessing: Coprocessor 0 records the cause, BadVAddr holds the address that failed, and with no exception handler loaded the program stops there. Check the base register and the offset.' },
   { q: 'Why does the console say it is waiting?', a: 'A read syscall (read_int, read_float, read_string, read_char) is paused until you type a value and press Send. The prompt says which kind of value the program expects.' },
-  { q: 'Which syscalls can my program use?', a: 'The SPIM and MARS set, numbers 1 to 17, listed in the reference below. File syscalls 13 to 16 read and write a sandboxed virtual file system, never your real disk.' },
+  { q: 'Which syscalls can my program use?', a: 'The SPIM and MARS set, numbers 1 to 17, listed in the reference below. File syscalls 13 to 16 work on files in memory, never on your real disk; the files are gone when the program is loaded or reset.' },
   { q: 'Is the five-stage pipeline the same machine that runs my program?', a: 'The program runs instruction by instruction; the pipeline view replays the same instructions through a timing model of the classic five stages, with forwarding, stalls and branch prediction you can switch on and off. The results are identical; only the cycle count changes.' },
   { q: 'Why is memory shown backwards in the ASCII column?', a: 'It is not: MIPS here stores words little-endian, as MARS does, so the lowest-addressed byte is the least significant one. The ASCII column reads bytes in memory order, which is the order a string is stored in.' },
 ];
@@ -40,12 +42,12 @@ export default function LearnPage() {
   const open = (id: string) => { useStudio.getState().openExample(id); router.push('/'); };
 
   return (
-    <div className="h-full overflow-auto">
+    <Page>
       <div className="max-w-[1200px] mx-auto px-5 md:px-8 py-8 grid grid-cols-1 lg:grid-cols-[200px_minmax(0,1fr)] gap-x-12 gap-y-6">
-        <nav aria-label="On this page" className="hidden lg:block">
-          <ol className="sticky top-6 m-0 p-0 list-none flex flex-col gap-2 text-[14px]">
-            {[['examples', 'Examples'], ['guides', 'Guides'], ['reference', 'Instruction reference'], ['syscalls', 'Syscalls'], ['faq', 'Questions']].map(([id, l]) => (
-              <li key={id}><a href={`#${id}`} className="text-ink-2 no-underline hover:text-ink hover:underline">{l}</a></li>
+        <nav aria-label="On this page">
+          <ol className="lg:sticky lg:top-6 m-0 p-0 list-none flex flex-wrap lg:flex-col gap-x-5 gap-y-2 text-[14px]">
+            {[['examples', 'Examples'], ['guides', 'Guides'], ['reference', 'Instruction reference'], ['syscalls', 'Syscalls'], ['mars', 'Differences from MARS'], ['faq', 'Questions']].map(([id, l]) => (
+              <li key={id}><a href={`#${id}`} className="text-control underline lg:text-ink-2 lg:no-underline lg:hover:text-ink lg:hover:underline">{l}</a></li>
             ))}
           </ol>
         </nav>
@@ -62,7 +64,7 @@ export default function LearnPage() {
               <div role="group" aria-label="Filter examples by topic" className="flex flex-wrap gap-1.5">
                 {TOPICS.map((t) => (
                   <button key={t} aria-pressed={topic === t} onClick={() => setTopic(t)}
-                    className={`h-8 px-3 rounded-full border text-[13px] ${topic === t ? 'bg-ink text-paper border-ink' : 'border-rule-2 text-ink-2 hover:border-ink-3 hover:text-ink'}`}>{t}</button>
+                    className={`h-8 px-3 rounded-full border text-[13px] ${topic === t ? 'bg-ink text-paper border-ink' : 'border-edge text-ink-2 hover:border-ink-3 hover:text-ink'}`}>{t}</button>
                 ))}
               </div>
             </div>
@@ -101,7 +103,7 @@ export default function LearnPage() {
               <p className="m-0">Reading works the same way: services 5, 6, 7, 8 and 12 read an integer, float, double, string or character. The program pauses, the Console tab opens and says what kind of value it expects; type it and press Send. Integers come back in <code>$v0</code>, floats and doubles in <code>$f0</code>, strings land in the buffer at <code>$a0</code>.</p>
             </Guide>
             <Guide id="figure" title="Reading the datapath figure">
-              <p className="m-0">The figure is the single-cycle datapath from the textbook, redrawn for the instruction at the PC. Black wires and outlined units carry that instruction; grey ones sit idle. Blue lines are control signals, drawn solid when asserted.</p>
+              <p className="m-0">The figure is the single-cycle datapath from the textbook, redrawn for the instruction at the PC. Heavy wires and outlined units carry that instruction; thin grey ones sit idle. Blue lines are control signals, drawn solid when asserted.</p>
               <p className="m-0">Follow a load: the PC addresses instruction memory, the register file reads the base register, the sign-extended offset joins it in the ALU, the sum addresses data memory, and the word read comes back along the bottom into the register file. A store takes the same road to memory and stops there; a branch sends the ALU’s comparison to the adder that picks the next PC.</p>
             </Guide>
           </section>
@@ -110,10 +112,10 @@ export default function LearnPage() {
             <div className="flex flex-wrap items-end gap-3">
               <h2 id="rf-h" className="m-0 text-[24px] font-bold tracking-[-0.01em] mr-auto">Instruction reference</h2>
               <label className="flex flex-col gap-1 text-[12.5px] text-ink-2">Search
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="mnemonic or what it does" className="h-10 w-64 px-3 rounded-lg border border-rule-2 bg-sheet text-[14px] text-ink" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="mnemonic or what it does" className="h-10 w-64 px-3 rounded-lg border border-edge bg-sheet text-[14px] text-ink" />
               </label>
             </div>
-            <div className="overflow-x-auto">
+            <Sideways label="Instruction reference" rest="the table">
               <table className="w-full min-w-[640px] border-collapse border-y-2 border-ink text-[14px]">
                 <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 font-semibold">Syntax</th><th className="py-2 font-semibold">Does</th><th className="py-2 font-semibold">Format</th></tr></thead>
                 <tbody>
@@ -127,26 +129,43 @@ export default function LearnPage() {
                   {refs.length === 0 && <tr><td colSpan={3} className="py-4 text-ink-3">No instruction matches “{q}”.</td></tr>}
                 </tbody>
               </table>
-            </div>
+            </Sideways>
           </section>
 
           <section id="syscalls" aria-labelledby="sc-h" className="scroll-mt-6 flex flex-col gap-4">
             <h2 id="sc-h" className="m-0 text-[24px] font-bold tracking-[-0.01em]">Syscalls</h2>
-            <div className="overflow-x-auto">
+            <Sideways label="Syscalls" rest="the table">
               <table className="w-full min-w-[560px] border-collapse border-y-2 border-ink text-[14px]">
-                <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 font-semibold">$v0</th><th className="py-2 font-semibold">Service</th><th className="py-2 font-semibold">Arguments</th><th className="py-2 font-semibold">Result</th></tr></thead>
+                <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 pr-4 font-semibold">$v0</th><th className="py-2 pr-4 font-semibold">Service</th><th className="py-2 pr-4 font-semibold">Arguments</th><th className="py-2 font-semibold">Result</th></tr></thead>
                 <tbody>
                   {SYSCALLS.map((s) => (
                     <tr key={s.code} className="border-b border-rule last:border-b-0">
-                      <td className="py-2 mono">{s.code}</td><td className="py-2 mono font-semibold">{s.name}</td><td className="py-2 text-ink-2">{s.args || '—'}</td><td className="py-2 text-ink-2">{s.result || '—'}</td>
+                      <td className="py-2 pr-4 mono">{s.code}</td><td className="py-2 pr-4 mono font-semibold">{s.name}</td><td className="py-2 pr-4 text-ink-2">{s.args || '—'}</td><td className="py-2 text-ink-2">{s.result || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </Sideways>
           </section>
 
-          <section id="faq" aria-labelledby="fq-h" className="scroll-mt-6 flex flex-col gap-2 max-w-[70ch] pb-10">
+          <section id="mars" aria-labelledby="ms-h" className="scroll-mt-6 flex flex-col gap-4">
+            <h2 id="ms-h" className="m-0 text-[24px] font-bold tracking-[-0.01em]">Differences from MARS</h2>
+            <p className="m-0 serif text-[16.5px] leading-[1.65] max-w-[70ch]">Opcodile aims to run a program the way MARS 4.5 does, down to the addresses and the error messages. In three places it does something else on purpose. If the two disagree about your program, look here first.</p>
+            <Sideways label="Differences from MARS" rest="the table">
+              <table className="w-full min-w-[720px] border-collapse border-y-2 border-ink text-[14px]">
+                <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 pr-4 font-semibold w-[19%]">When</th><th className="py-2 pr-4 font-semibold w-[27%]">Opcodile</th><th className="py-2 pr-4 font-semibold w-[24%]">MARS 4.5</th><th className="py-2 font-semibold">Why</th></tr></thead>
+                <tbody>
+                  {MARS_DIFFERENCES.map((d) => (
+                    <tr key={d.when} className="border-b border-rule last:border-b-0 align-top">
+                      <td className="py-2 pr-4 font-semibold">{d.when}</td><td className="py-2 pr-4">{d.here}</td><td className="py-2 pr-4 text-ink-2">{d.mars}</td><td className="py-2 text-ink-2">{d.why}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Sideways>
+          </section>
+
+          <section id="faq" aria-labelledby="fq-h" className="scroll-mt-6 flex flex-col gap-2 max-w-[70ch]">
             <h2 id="fq-h" className="m-0 mb-2 text-[24px] font-bold tracking-[-0.01em]">Questions</h2>
             {FAQ.map((f, i) => (
               <details key={i} open={i === 0} className="group border-b border-rule py-3">
@@ -158,8 +177,12 @@ export default function LearnPage() {
               </details>
             ))}
           </section>
+
+          <footer className="border-t border-rule pt-4 pb-10 text-[13.5px] text-ink-2 max-w-[70ch] [&_a]:text-control [&_a]:underline">
+            Opcodile is <a href="https://github.com/ironLegion88/opcodile">open source</a> under the MIT licence. The guides, examples and reference text are under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>: use and change them freely, with credit. The app includes <a href={`${process.env.NEXT_PUBLIC_BASE_PATH}/THIRD-PARTY-NOTICES.txt`}>software and fonts by others</a>, each under its own licence.
+          </footer>
         </div>
       </div>
-    </div>
+    </Page>
   );
 }

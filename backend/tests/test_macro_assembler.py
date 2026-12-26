@@ -81,6 +81,46 @@ def test_macro_assembler():
     assert len(res_multi['data_segment']) == 8 # 42 in a word, padded due to base addresses? wait, base is 0x10010000, 42 is one word, length=4 (wait, hex string is 8 chars).
 
 
+def test_comments_after_macro_lines_are_not_part_of_them():
+    pre = MipsPreprocessor()
+    lines = pre.preprocess([{"filename": "main.s", "content": '''
+    %macro inc(r)       # adds one to r
+        addi r, r, 1
+    %end_macro          # inc
+    %macro done()
+        syscall
+    %end_macro
+    inc($t0)  # bump (once)
+    main: inc($t1)# bump
+    inc $t2  # without parentheses
+    done     # no arguments
+    print("#", $t3)
+    '''}])
+    assert not pre.errors
+    assert [l["text"].strip() for l in lines if l["text"].strip()] == [
+        "addi $t0, $t0, 1", "main:", "addi $t1, $t1, 1", "addi $t2, $t2, 1", "syscall", 'print("#", $t3)']
+
+
+@pytest.mark.parametrize("content, line, message", [
+    ("nop\n%macro inc(r)\n addi r, r, 1\n%end_macro\ninc($t0, 5)", 5, "Macro 'inc' expects 1 arguments, got 2"),
+    ("nop\n%macro inc(r)\n addi r, r, 1\n", 2, "Unclosed macro definition for 'inc'"),
+    ("%macro again()\n again()\n%end_macro\nnop\nagain()", 5, "Maximum macro recursion depth exceeded."),
+    ("%macro twice()\n nop\n twice()\n twice()\n%end_macro\ntwice()", 6, "Maximum macro recursion depth exceeded."),
+    ("%macro big()\n" + "nop\n" * 1000 + "%end_macro\nnop\n" + "big()\n" * 60, 1054, "The macros of this program expand to more than 50000 lines"),
+    ("%macro grow(a)\n grow(a a)\n%end_macro\ngrow($t0)", 4, "The arguments of macro 'grow' grow to more than 100000 characters"),
+])
+def test_macro_errors_have_their_line_and_file(content, line, message):
+    errors = MipsAssembler().assemble([{"filename": "a.s", "content": "nop"}, {"filename": "b.s", "content": content}])["errors"]
+    assert (errors[0]["file"], errors[0]["line"], errors[0]["message"]) == ("b.s", line, message)
+
+
+def test_a_hash_in_a_quoted_macro_argument_is_not_a_comment():
+    pre = MipsPreprocessor()
+    lines = pre.preprocess([{"filename": "main.s", "content":
+                             "%macro put(c)\n li $a0, c\n%end_macro\nput('#')  # a hash"}])
+    assert [l["text"].strip() for l in lines if l["text"].strip()] == ["li $a0, '#'"]
+
+
 # --------------------------------------------------------------------------- .eqv
 
 def eqv_texts(content, filename="main.s"):
@@ -116,10 +156,35 @@ def test_eqv_names_do_not_carry_into_the_next_file():
     assert [l["text"] for l in lines if l["text"]] == ["li $t0, 3", "li $t1, N"]
 
 
+@pytest.mark.parametrize("call, text", [
+    (r'text("a\\b")', rb"a\b"), (r'text("a\0b")', b"a\0b"), (r'text("say \"hi\"")', b'say "hi"'),
+    ('text("a, b (c)")', b"a, b (c)"), ("text ',', 1", None), ('text("")', b""),
+])
+def test_macro_arguments_are_put_in_as_written(call, text):
+    result = MipsAssembler().assemble("%macro text(s)\n.asciiz s\n%end_macro\n.data\n" + call)
+    if text is None:
+        assert result["errors"][0]["message"] == "Macro 'text' expects 1 arguments, got 2"
+    else:
+        assert not result["errors"] and bytes.fromhex(result["data_segment"]) == text + b"\0"
+
+
+def test_macro_arguments_may_have_the_names_of_parameters():
+    lines = MipsPreprocessor().preprocess([{"content": "%macro two(x, y)\nadd $t0, x, y\n%end_macro\ntwo(y, x)"}])
+    assert [line["text"] for line in lines] == ["add $t0, y, x"]
+
+
 @pytest.mark.parametrize("content, line, message", [
     (".eqv X 1\n.eqv X 2", 2, '"X" is already defined'),
     (".eqv Y (Y)", 1, "Cannot substitute Y for itself in .eqv directive"),
     ("nop\n.eqv Z", 2, ".eqv needs a name and a value"),
+    (".eqv add 5", 1, "'add' is an instruction, so it cannot be a name in .eqv"),
+    (".eqv LI 5", 1, "'LI' is an instruction, so it cannot be a name in .eqv"),
+    (".eqv c.eq.s, 5", 1, "'c.eq.s' is an instruction, so it cannot be a name in .eqv"),
+    (".eqv a.b 5", 1, "'a.b' cannot be a name in .eqv: use letters, digits and _"),
+    (".eqv $r 5", 1, "'$r' cannot be a name in .eqv: use letters, digits and _"),
+    (".eqv 5 6", 1, "'5' cannot be a name in .eqv: use letters, digits and _"),
+    (".eqv A0 1\n" + "".join(f".eqv A{i} A{i - 1}+A{i - 1}\n" for i in range(1, 31)) + "li $t0, A30", 32,
+     "The .eqv names on this line stand for more than 100000 characters"),
     (".eqv P Q\n.eqv Q P\nli $t0, P", 3, "The .eqv names on this line refer to each other without end"),
 ])
 def test_eqv_errors_point_at_their_line(content, line, message):

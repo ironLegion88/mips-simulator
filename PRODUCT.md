@@ -16,7 +16,7 @@ Instructors and curators appear in `docs/requirements_specifications.md` as pers
 
 ## Product Purpose
 
-A web-based MIPS32 workbench that makes processor behaviour visible. A learner can:
+Opcodile is a web-based MIPS32 workbench that makes processor behaviour visible. A learner can:
 
 - assemble source to machine code and disassemble words back to assembly;
 - run programs step by step, forward and backward, and replay them through a five-stage pipeline timing model;
@@ -45,8 +45,8 @@ It runs in the browser with nothing to install. Unlike ISA-level simulators such
 Fixed constraints:
 
 - **MARS/SPIM compatible:** syscalls 1–17, assembler directives and pseudo-instruction expansion follow MARS/SPIM conventions.
-- **Server-side simulator:** the Python/Flask backend assembles and simulates. The Next.js frontend is a client that uses REST for static operations and WebSockets (Flask-SocketIO) for live execution streams.
-- **Free-tier hosting:** it must run on free student hosting. The proposal names Netlify (frontend) and Heroku (backend); the specific host is still open.
+- **One simulator, in Python:** it assembles and simulates inside the page, in a Web Worker, so the app needs no server and a program never leaves the browser. The same code runs behind Flask (REST and WebSockets) for development. The frontend reaches either through one interface and never simulates by itself.
+- **Free-tier hosting:** it must run on a free plan. The app is a static site, so any static host will do; Cloudflare is the one chosen, and nothing in the app depends on it.
 
 Capabilities today (`README.md` lists them in full):
 
@@ -61,15 +61,10 @@ Planned in `docs/requirements_specifications.md` and not built yet:
 
 - A clock-stepped, cycle-accurate pipeline with latch contents.
 - Multi-file projects with `.globl` / `.extern` resolution (multi-file assembly exists only as concatenation through the API).
-- Interrupt-driven memory-mapped I/O at `0xFFFF0000` with keyboard and display devices, and a virtual file system that keeps written data.
+- Interrupt-driven memory-mapped I/O at `0xFFFF0000` with keyboard and display devices.
 - Data watchpoints, a time limit on runs, and request size limits.
 
 Terminology: GPR, FPU (Coprocessor 1), CP0, PC, HI/LO, IF/ID/EX/MEM/WB, latch, stall, flush, forwarding, pseudo-instruction, syscall.
-
-Open:
-
-- The product name. "MIPS Studio" is the working name in `docs/prelim_ui_ux_spec.md` and the current header, but it is not a fixed commitment.
-- The deployment host within the free-tier constraint.
 
 ## Evidence on Hand
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { api, ApiError, connectSocket, socketConnected } from './api';
+import { createEngine, EngineError, type EngineStatus } from './engine';
 import { EXAMPLES } from './examples';
 import { TEXT_BASE } from './format';
 import type { AsmProblem, AssembleResult, SimConfig, SimState } from './types';
@@ -24,9 +24,11 @@ interface Store {
   changeTick: number;
 
   breakpoints: number[];
-  connected: boolean | null;
+  engineStatus: EngineStatus;
   busy: boolean;
-  /** `offline` marks the "can't reach the simulator" notice, which only a reply from the backend clears. */
+  /** A change of configuration is taking long: the whole run so far is timed again. */
+  applying: boolean;
+  /** `offline` marks the "can't reach the simulator" notice, which goes when the simulator is ready again. */
   notice: { kind: 'error' | 'info'; text: string; offline?: boolean } | null;
   consoleUnread: boolean;
 
@@ -34,7 +36,8 @@ interface Store {
   inspector: InspectorTab;
 
   init: () => void;
-  setSource: (text: string) => void;
+  /** `breakpoints` are the lines they are on now, if the edit may have moved them. */
+  setSource: (text: string, breakpoints?: number[]) => void;
   openExample: (id: string) => void;
   newFile: () => void;
   assemble: () => Promise<AssembleResult | null>;
@@ -47,6 +50,7 @@ interface Store {
   provideInput: (value: string) => Promise<void>;
   toggleBreakpoint: (line: number) => void;
   setConfig: (c: Partial<SimConfig>) => Promise<void>;
+  restartEngine: () => void;
   setTheme: (t: Theme) => void;
   setInspector: (t: InspectorTab) => void;
   dismissNotice: () => void;
@@ -55,19 +59,28 @@ interface Store {
 
 const SOURCE_KEY = 'mips-studio.source.v1';
 const THEME_KEY = 'mips-studio.theme';
+const CONFIG_KEY = 'mips-studio.config.v1';
 const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 
+/** The simulator behind the store. Pages use it directly for what leaves the machine alone: assembling other text, reading memory. */
+export const engine = createEngine();
+
 let assembleTimer: ReturnType<typeof setTimeout> | null = null;
-/** When the last state pushed over the socket arrived; a run streams one about every 50 ms. */
-let lastPush = 0;
-/** How long a run may go without a socket update before the store asks the server directly. */
-const PUSH_SILENCE_MS = 1500;
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-/** Set when the socket goes down, so its next connect re-syncs with a backend that may have restarted. */
-let socketLost = false;
-/** A request that never reached the backend, as opposed to one the backend answered with an error. */
-const unreachable = (e: unknown) => e instanceof ApiError && e.status === undefined;
+/** The assembly in progress, shared by everyone who asks for one meanwhile. */
+let assembling: Promise<AssembleResult | null> | null = null;
+/** The last text with an answer from the assembler, whether or not it had errors. */
+let answeredFor: string | null = null;
+/** A text that was being assembled when the engine was stopped: a new engine is not given it until the user asks. */
+let stuckOn: string | null = null;
+export const isStuckOn = (source: string) => source === stuckOn;
+export const setStuckOn = (source: string) => { stuckOn = source; };
+/** A deep link that the engine stopped in the middle of. */
+let lostLink: URLSearchParams | null = null;
+const unreachable = (e: unknown) => e instanceof EngineError && e.kind === 'unreachable';
+
+/** Whether the machine holds the program in the editor. After an edit it does not, until the program is loaded again. */
+export const isLive = (s: Pick<Store, 'sim' | 'loadedFor' | 'source'>): boolean => !!s.sim && s.sim.state !== 'idle' && s.loadedFor === s.source;
 
 export const lineForAddress = (r: AssembleResult | null, addr: number): number | null => {
   if (!r) return null;
@@ -86,16 +99,16 @@ export const wordAt = (r: AssembleResult | null, addr: number): number | null =>
 };
 
 export const useStudio = create<Store>((set, get) => {
-  const fail = (e: unknown) => set({
-    busy: false,
-    notice: { kind: 'error', text: e instanceof ApiError || e instanceof Error ? e.message : String(e), offline: unreachable(e) || undefined },
-    ...(unreachable(e) ? { connected: false } : {}),
-  });
-  const clearOffline = () => { if (get().notice?.offline) set({ notice: null }); };
+  const report = (e: unknown) => {
+    if (e instanceof EngineError && e.kind === 'stopped') return; // the engine's status says so already
+    set({ notice: { kind: 'error', text: e instanceof Error ? e.message : String(e), offline: unreachable(e) || undefined } });
+  };
+  const fail = (e: unknown) => { set({ busy: false }); report(e); };
 
   const accept = (s: SimState) => {
     const before = get().sim;
-    const outputGrew = (s.output?.length ?? 0) > (before?.output?.length ?? 0);
+    const printed = (state: SimState | null) => state ? state.output.length + (state.output_dropped ?? 0) : 0;
+    const outputGrew = printed(s) > printed(before);
     // A paused state can carry a message too (the run's step limit); show each new one once.
     const fresh = s.error && s.error !== before?.error ? s.error : null;
     set({
@@ -114,50 +127,49 @@ export const useStudio = create<Store>((set, get) => {
     const { assembled, breakpoints } = get();
     if (!assembled) return;
     const addrs = breakpoints.flatMap((l) => addressesForLine(assembled, l).slice(0, 1));
-    try { await api.breakpoints(addrs); } catch { /* reported by the next call */ }
+    try { await engine.setBreakpoints(addrs); } catch { /* reported by the next call */ }
   };
 
-  /** Keeps a run from looking stuck: if socket updates stop (no socket, or it dropped), poll the state until the run ends. */
-  const watchRun = async () => {
-    let delay = 400;
-    let reported = false;
-    while (get().sim?.state === 'running') {
-      await sleep(delay);
-      if (get().sim?.state !== 'running') return;
-      if (socketConnected() && Date.now() - lastPush < PUSH_SILENCE_MS) continue;
-      try {
-        accept(await api.state());
-        if (reported) clearOffline();
-        reported = false;
-      } catch (e) {
-        if (!reported) fail(e); // say so once, then keep trying quietly
-        reported = true;
-      }
-      delay = Math.min(Math.round(delay * 1.5), 2000);
+  const restoreConfig = async () => {
+    const saved = safeGet(CONFIG_KEY);
+    if (!saved) return;
+    try { await engine.setConfig(JSON.parse(saved)); } catch (e) {
+      if (e instanceof EngineError && e.kind !== 'refused') throw e;
+      safeSet(CONFIG_KEY, ''); // not a configuration this simulator knows
     }
   };
 
-  /** After the socket reconnects: a restarted backend holds no program or breakpoints, so take its state as it is. */
-  const resync = async () => {
+  /** Whenever the engine becomes ready: takes its state as it is, since one that restarted holds no program or breakpoints. */
+  const sync = async (fresh: boolean) => {
     try {
-      const s = await api.state();
-      set({ sim: s, prev: null, changeTick: get().changeTick + 1, connected: true, loadedFor: s.state === 'idle' ? null : get().loadedFor });
-      clearOffline();
-      await get().assemble();
+      if (fresh) await restoreConfig();
+      const s = await engine.state();
+      set({ sim: s, prev: null, changeTick: get().changeTick + 1, loadedFor: s.state === 'idle' ? null : get().loadedFor });
+      const { source, exampleId } = get();
+      if (lostLink && EXAMPLES.some((x) => x.id === lostLink?.get('example') && x.id === exampleId && x.source === source)) { await get().openLink(lostLink); return; }
+      if (isStuckOn(source)) {
+        set({ notice: { kind: 'info', text: 'The simulator was assembling this program when it was stopped, so it has not tried again. Edit the program, or press Run to try once more.' } });
+      } else if (source !== answeredFor) await get().assemble();
       await syncBreakpoints();
-    } catch { /* still unreachable; the next connect tries again */ }
+    } catch { /* interrupted again; the next "ready" does this over */ }
   };
 
-  /** Loads an assembled program. A rejected load comes back as a state with `state: 'error'`, not a thrown error. */
-  const loadProgram = async (r: AssembleResult, source: string): Promise<boolean> => {
-    const s = await api.load(r);
-    if (s.state === 'error') {
-      set({ loadedFor: null, prev: null, sim: s, changeTick: get().changeTick + 1, notice: { kind: 'error', text: s.error ?? 'The simulator could not load the program.' } });
-      return false;
-    }
+  /** After a change of the program: a run of the old one has nothing left to show. */
+  const endOldRun = () => {
+    if (get().sim?.state === 'running' && !isLive(get())) void get().pause();
+  };
+
+  /** The engine stopped or starts anew: the machine and its program are gone. */
+  const forgetMachine = () => {
+    if (get().sim) set({ sim: null, prev: null, loadedFor: null });
+  };
+
+  /** Loads an assembled program, or throws and leaves the machine as it was. */
+  const loadProgram = async (r: AssembleResult, source: string): Promise<void> => {
+    lostLink = null;
+    const s = await engine.load(r);
     set({ loadedFor: source, prev: null, sim: s, changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
     await syncBreakpoints();
-    return true;
   };
 
   return {
@@ -166,7 +178,7 @@ export const useStudio = create<Store>((set, get) => {
     exampleId: EXAMPLES[0].id,
     assembled: null, assembledFor: null, problems: [], loadedFor: null,
     sim: null, prev: null, changeTick: 0,
-    breakpoints: [], connected: null, busy: false, notice: null, consoleUnread: false,
+    breakpoints: [], engineStatus: { phase: 'starting' }, busy: false, applying: false, notice: null, consoleUnread: false,
     theme: 'light', inspector: 'registers',
 
     init: () => {
@@ -179,23 +191,31 @@ export const useStudio = create<Store>((set, get) => {
       }
       const theme = (document.documentElement.dataset.theme as Theme) || 'light';
       set({ theme });
-      connectSocket((s) => { lastPush = Date.now(); accept(s); }, (c) => {
-        set({ connected: c });
-        if (!c) socketLost = true;
-        else if (socketLost) { socketLost = false; void resync(); }
+      engine.start({
+        onState: accept,
+        onStatus: (status) => {
+          set({ engineStatus: status });
+          if (status.phase === 'ready') {
+            if (get().notice?.offline) set({ notice: null });
+            void sync(status.fresh);
+          }
+          else if (status.phase === 'starting' || status.phase === 'failed') forgetMachine();
+          else if (status.phase === 'offline') set({ notice: { kind: 'error', text: status.message, offline: true } });
+        },
       });
       const link = new URLSearchParams(window.location.search);
       if (link.get('example')) { void get().openLink(link); return; }
-      api.state().then((s) => set({ sim: s, connected: true })).catch(() => set({ connected: false }));
       void get().assemble();
     },
 
-    setSource: (text) => {
-      set({ source: text });
-      const { fileName, exampleId, breakpoints } = get();
+    setSource: (text, lines) => {
+      const { fileName, exampleId, breakpoints: before } = get();
+      const breakpoints = lines && lines.join() !== before.join() ? lines : before;
+      set({ source: text, breakpoints });
       safeSet(SOURCE_KEY, JSON.stringify({ fileName, source: text, exampleId, breakpoints }));
       if (assembleTimer) clearTimeout(assembleTimer);
       assembleTimer = setTimeout(() => { void get().assemble(); }, 450);
+      endOldRun();
     },
 
     openExample: (id) => {
@@ -211,38 +231,48 @@ export const useStudio = create<Store>((set, get) => {
       set({ fileName: 'untitled.s', source: src, exampleId: null, breakpoints: [], loadedFor: null });
       safeSet(SOURCE_KEY, JSON.stringify({ fileName: 'untitled.s', source: src, exampleId: null, breakpoints: [] }));
       void get().assemble();
+      endOldRun();
     },
 
-    assemble: async () => {
-      const source = get().source;
+    assemble: () => assembling ??= (async () => {
+      let source = '';
       try {
-        const r = await api.assemble(source);
-        if (get().source !== source) return null; // a newer edit is on its way
-        set({ assembled: r.errors.length ? get().assembled : r, assembledFor: r.errors.length ? get().assembledFor : source, problems: r.errors, connected: true });
-        clearOffline();
-        return r.errors.length ? null : r;
+        for (;;) {
+          source = get().source;
+          const r = await engine.assemble(source);
+          answeredFor = source;
+          stuckOn = null;
+          if (get().source !== source) continue; // edited meanwhile: only the newest text counts
+          set({ assembled: r.errors.length ? get().assembled : r, assembledFor: r.errors.length ? get().assembledFor : source, problems: r.errors });
+          return r.errors.length ? null : r;
+        }
       } catch (e) {
-        set({ connected: false });
-        if (unreachable(e)) set({ notice: { kind: 'error', text: (e as ApiError).message, offline: true } });
+        // Problems of an older text say nothing about this one
+        if (!unreachable(e)) set({ problems: [] });
+        if (e instanceof EngineError && e.begun) stuckOn = source;
+        report(e);
         return null;
+      } finally {
+        assembling = null;
       }
-    },
+    })(),
 
     ensureLoaded: async () => {
-      const { source, loadedFor, sim } = get();
-      if (loadedFor === source && sim && sim.state !== 'idle') return true;
-      let r = get().assembledFor === source ? get().assembled : null;
-      if (!r) r = await get().assemble();
+      const { loadedFor, sim } = get();
+      if (loadedFor === get().source && sim && sim.state !== 'idle') return true;
+      const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
       if (!r) {
-        if (get().notice?.offline) return false; // assemble() already said the simulator can't be reached
-        set({ notice: { kind: 'error', text: get().problems.length ? `Fix ${get().problems.length === 1 ? 'the error' : `the ${get().problems.length} errors`} in the editor before running.` : 'The program could not be assembled.' } });
+        // Without problems to point at, assemble() has already said what went wrong
+        const n = get().problems.length;
+        if (n && !get().notice?.offline) set({ notice: { kind: 'error', text: `Fix ${n === 1 ? 'the error' : `the ${n} errors`} in the editor before running.` } });
         return false;
       }
-      try { return await loadProgram(r, source); } catch (e) { fail(e); return false; }
+      try { await loadProgram(r, get().source); return true; } catch (e) { fail(e); return false; }
     },
 
+    // The shortcuts come here too, when the buttons are disabled
     step: async () => {
-      if (get().busy) return;
+      if (get().busy || get().sim?.state === 'running') return;
       set({ busy: true });
       try {
         if (!(await get().ensureLoaded())) { set({ busy: false }); return; }
@@ -250,15 +280,19 @@ export const useStudio = create<Store>((set, get) => {
         if (st === 'finished' || st === 'error') { set({ busy: false, notice: { kind: 'info', text: 'The program has ended. Reset to run it again, or step back to look around.' } }); return; }
         if (st === 'input_wait') { set({ busy: false, inspector: 'console' }); return; }
         if (get().notice?.kind === 'info') set({ notice: null });
-        accept(await api.step());
+        accept(await engine.step());
       } catch (e) { fail(e); }
       set({ busy: false });
     },
 
     stepBack: async () => {
-      if (get().busy) return;
+      if (get().busy || !isLive(get()) || get().sim?.state === 'running') return;
       set({ busy: true });
-      try { accept(await api.stepBack()); } catch (e) { fail(e); }
+      try {
+        const s = await engine.stepBack();
+        if (!get().notice?.offline) set({ notice: null }); // it was about where the program had come to
+        accept(s);
+      } catch (e) { fail(e); }
       set({ busy: false });
     },
 
@@ -275,17 +309,16 @@ export const useStudio = create<Store>((set, get) => {
         if (get().sim?.state === 'input_wait') { set({ busy: false, inspector: 'console' }); return; }
         const s = get().sim;
         if (s) set({ sim: { ...s, state: 'running', error: null }, notice: get().notice?.kind === 'info' ? null : get().notice });
-        try { await api.run(); } catch (e) {
+        try { await engine.run(); } catch (e) {
           if (s && get().sim?.state === 'running') set({ sim: s }); // the run never started
           throw e;
         }
-        void watchRun();
       } catch (e) { fail(e); }
       set({ busy: false });
     },
 
     pause: async () => {
-      try { accept(await api.pause()); } catch (e) { fail(e); }
+      try { accept(await engine.pause()); } catch (e) { fail(e); }
     },
 
     reset: async () => {
@@ -294,13 +327,13 @@ export const useStudio = create<Store>((set, get) => {
         if (r) {
           await loadProgram(r, get().source);
         } else {
-          accept(await api.reset());
+          accept(await engine.reset());
         }
       } catch (e) { fail(e); }
     },
 
     provideInput: async (value) => {
-      try { accept(await api.input(value)); } catch (e) { fail(e); }
+      try { accept(await engine.input(value)); } catch (e) { fail(e); }
     },
 
     toggleBreakpoint: (line) => {
@@ -313,13 +346,18 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     setConfig: async (c) => {
+      const slow = setTimeout(() => set({ applying: true }), 300);
       try {
-        const r = await api.setConfig(c);
-        const s = await api.state();
+        const { message, ...s } = await engine.setConfig(c);
         accept(s);
-        if (r.message) set({ notice: { kind: 'info', text: r.message } });
-      } catch (e) { fail(e); }
+        if (s.config) safeSet(CONFIG_KEY, JSON.stringify(s.config));
+        if (message) set({ notice: { kind: 'info', text: message } });
+      } catch (e) { report(e); }
+      clearTimeout(slow);
+      set({ applying: false });
     },
+
+    restartEngine: () => engine.restart(),
 
     setTheme: (t) => {
       document.documentElement.dataset.theme = t;
@@ -335,31 +373,38 @@ export const useStudio = create<Store>((set, get) => {
       const ex = EXAMPLES.find((e) => e.id === p.get('example'));
       if (!ex) return;
       set({ fileName: ex.file, source: ex.source, exampleId: ex.id, breakpoints: ex.breakpoints ?? [], loadedFor: null });
-      const r = await get().assemble();
-      if (!r) return;
+      set({ busy: true }); // the run controls wait until the program is in place
       try {
-        if (!(await loadProgram(r, ex.source))) return;
+        const r = await get().assemble();
+        if (!r) { lostLink = p; return; }
+        if (get().source !== ex.source) return;
+        await loadProgram(r, ex.source);
         const s = get().sim as SimState;
         const inputs = (p.get('input') ?? '').split(',').filter((v) => v.length);
-        const steps = Math.min(5000, Math.max(0, Number(p.get('step') ?? 0) || 0));
+        const target = Math.min(5000, Math.max(0, Math.floor(Number(p.get('step') ?? 0)) || 0));
         let cur = s;
-        for (let i = 0; i < steps; i++) {
+        while ((cur.steps ?? 0) < target && cur.state !== 'finished' && cur.state !== 'error') {
+          const before = cur;
           if (cur.state === 'input_wait') {
             const v = inputs.shift();
             if (v === undefined) break;
-            const prevState = cur;
-            cur = await api.input(v);
-            set({ prev: prevState, sim: cur });
+            cur = await engine.input(v);
+          } else {
+            cur = await engine.step(target - (cur.steps ?? 0));
+            if (cur.steps === before.steps) break;
           }
-          if (cur.state === 'finished' || cur.state === 'error') break;
-          const before = cur;
-          cur = await api.step();
+          if (!isLive(get()) || get().source !== ex.source) return; // edited, or another program was opened
           set({ prev: before, sim: cur, changeTick: get().changeTick + 1 });
         }
         const tab = p.get('tab') as InspectorTab | null;
         if (tab && ['registers', 'stack', 'memory', 'console', 'fpu', 'cp0'].includes(tab)) set({ inspector: tab });
         if (cur.state === 'input_wait') set({ inspector: 'console' });
-      } catch (e) { fail(e); }
+      } catch (e) {
+        if (e instanceof EngineError && e.kind !== 'refused') lostLink = p;
+        report(e);
+      } finally {
+        set({ busy: false });
+      }
     },
   };
 });

@@ -1,33 +1,16 @@
-import struct
-import logging
-
-logger = logging.getLogger(__name__)
-
 class MipsMMU:
     """
-    Memory Management Unit for MIPS32.
-    Handles virtual to physical memory mapping, basic alignment checks,
-    and Memory-Mapped I/O (MMIO) routing.
+    The path every load and store takes to memory. Addresses are not translated; MipsSimulator checks
+    them against the memory map. A device mapped at 0xffff0000 would be routed from here; none is
+    attached, so its registers behave as plain memory, as in MARS with no device tool connected.
     """
     def __init__(self, simulator):
         self.simulator = simulator
-        
+
     def read_memory(self, address, num_bytes):
-        # Handle MMIO Receiver Control
-        if address == 0xFFFF0000:
-            return 1 # Ready bit is 1
-        if address == 0xFFFF0004:
-            # Fall through to raw memory read where the character is stored
-            pass
-            
         return self.simulator._read_memory_raw(address, num_bytes)
-        
+
     def read_memory_unsigned(self, address, num_bytes):
-        if address == 0xFFFF0000:
-            return 1
-        if address == 0xFFFF0004:
-            pass
-            
         return self.simulator._read_memory_unsigned_raw(address, num_bytes)
 
     def write_memory(self, address, value, num_bytes):

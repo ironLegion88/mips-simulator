@@ -2,21 +2,23 @@
 import copy
 import logging
 import math
-from decimal import Decimal, ROUND_HALF_EVEN
+import re
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN
 import struct # For packing/unpacking bytes to/from byte representations
 import time # For run loop timing/throttling
 from collections import defaultdict, deque # defaultdict for efficient sparse memory representation
 from backend.mips_coproc0 import MipsCoproc0
 from backend.mips_fpu import MipsFPU
-from backend.mips_consts import COP1_REV, ERET_WORD, float_to_bits32, double_to_bits64
-from backend.timing_model import TimingModel, default_config, merge_config, ConfigError  # noqa: F401 (re-exported)
-
-class AddressError(Exception):
-    """A load or store the memory system rejects (MIPS address error: exception 4 on load, 5 on store)."""
-    def __init__(self, address, is_read, message):
-        self.address = address & 0xFFFFFFFF
-        self.is_read = is_read
-        super().__init__(message)
+from backend.mips_consts import DATA_SEGMENT_LIMIT, HEAP_START, float_to_bits32, double_to_bits64
+from backend.isa import codec
+from backend.isa.mips32._table import DECODE
+from backend.isa.mips32.semantics import (  # noqa: F401 (AddressError and to_signed_32 are re-exported)
+    DISPATCH, AddressError, EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_BREAK, EXC_RI, EXC_OV,
+    _float_to_word, _signed_bits, to_signed_32, unimplemented,
+)
+from backend.vfs import STDERR, STDIN, STDOUT, VirtualFileSystem
+from backend.trace import RetireRecord
+from backend.timing_model import CACHE_LIMIT, TimingModel, default_config, merge_config, ConfigError  # noqa: F401 (re-exported)
 
 class HardwareException(Exception):
     """Raised internally once an exception has been recorded in CP0; execute() stops at it."""
@@ -28,38 +30,76 @@ logger = logging.getLogger(__name__)
 # Define common memory region start addresses (MIPS convention)
 TEXT_START = 0x00400000
 DATA_START = 0x10010000
-STACK_START = 0x7ffffffc # Stack grows downwards from just below 0x80000000
-# Text segments, as in MARS: a PC inside one with no instruction there means the program ran off its end
-TEXT_LIMIT = 0x10000000
-KTEXT_START, KTEXT_LIMIT = 0x80000000, 0x90000000
+GLOBAL_POINTER = 0x10008000 # Initial $gp, as in MARS
+STACK_START = 0x7fffeffc # Initial $sp, as in MARS; the stack grows downwards from here
+# MARS's memory map: 4 MiB per segment, then the memory-mapped I/O page. Anything else is out of range.
+# A PC inside a text segment with no instruction there means the program ran off its end.
+SEGMENT_SIZE = 4 << 20
+TEXT_LIMIT = TEXT_START + SEGMENT_SIZE
+DATA_SEGMENT_START = DATA_SEGMENT_LIMIT - SEGMENT_SIZE
+STACK_TOP = 0x7ffffffc                      # the highest stack address that can be accessed
+STACK_LIMIT = STACK_TOP - SEGMENT_SIZE      # the stack segment lies above this address
+KTEXT_START, KTEXT_LIMIT = 0x80000000, 0x80000000 + SEGMENT_SIZE
+KDATA_START, KDATA_LIMIT = 0x90000000, 0x90000000 + SEGMENT_SIZE
+MMIO_START, MMIO_LIMIT = 0xffff0000, 0xffffffff
 EXCEPTION_VECTOR = 0x80000180
 # Cause.ExcCode values (the numbers MARS uses)
-EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_BREAK, EXC_RI, EXC_OV = 4, 5, 8, 9, 10, 12
 MAX_STEPS = 1000000 # Safety limit for run loop to prevent accidental infinite loops
 MASK32 = 0xFFFFFFFF
 # Executed-instruction records retained (since load) so a config change can be replayed.
 MAX_RETAINED_TRACE = 200000
 HISTORY_DEPTH = 1000
+CONSOLE_LIMIT = 100_000     # characters of output kept, because every state carries them
+# Memory writes of the last step that get_state lists, for the "what changed" highlight
+SHOWN_WRITES = 64
 
 # Syscall code -> kind of input the pending read syscall wants
-INPUT_SYSCALLS = {5: "int", 6: "float", 7: "double", 8: "string", 12: "char"}
+INPUT_SYSCALLS = {5: "int", 6: "float", 7: "double", 8: "string", 12: "char", 14: "string"}
 # What each read syscall accepts, for the message shown when input is rejected
 INPUT_EXPECTED = {5: "an integer", 6: "a number", 7: "a number", 12: "a character"}
+
+
+class LoadError(ValueError):
+    """A program that cannot be loaded, because of what the message says."""
 
 
 class RejectedInput(ValueError):
     """Input a read syscall cannot accept; the message is shown to the learner as is."""
 
 
+# The numbers MARS accepts, which are the ones Java's Integer.parseInt and Double.parseDouble do.
+# Python's int() and float() also take digit separators (1_000) and lower-case nan and inf.
+# parseInt takes the digits of any script (up to U+FFFF), parseDouble only 0 to 9.
+_INT_INPUT = re.compile(r"[+-]?\d+")
+_FLOAT_INPUT = re.compile(r"([+-]?(?:NaN|Infinity|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?))|"
+                          r"([+-]?0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+)[pP][+-]?\d+)", re.ASCII)
+# What Java's trim() drops around a number. Python's strip() would also drop other spaces, such as U+00A0.
+_TRIMMED = "".join(map(chr, range(0x21)))
+
+
+def _parse_int_input(text):
+    if not _INT_INPUT.fullmatch(text) or max(text) > "\uffff":
+        raise ValueError(f"not an integer: {text!r}")
+    return int(text)
+
+
+def _parse_float_input(text):
+    match = _FLOAT_INPUT.fullmatch(text)
+    if match is None and text[-1:] in ("f", "F", "d", "D"):     # a Java suffix, as in 1.5f
+        match = _FLOAT_INPUT.fullmatch(text[:-1])
+        if match and match.group().endswith(("NaN", "Infinity")):
+            match = None
+    if match is None:
+        raise ValueError(f"not a number: {text!r}")
+    try:
+        return float(match[1]) if match[1] else float.fromhex(match[2])
+    except OverflowError:       # only fromhex raises it; a decimal that is too big reads as infinity
+        return -math.inf if match[2].startswith("-") else math.inf
+
+
 def _word_align(address):
     """Rounds an address up to the next multiple of 4."""
     return (address + 3) & ~3
-
-
-def _signed_bits(value, bits):
-    """Low `bits` of value interpreted as a signed integer (for packing into memory)."""
-    value &= (1 << bits) - 1
-    return value - (1 << bits) if value >> (bits - 1) else value
 
 
 def bits_to_float32(bits):
@@ -113,13 +153,17 @@ def format_float32(bits):
     special = _format_special(value)
     if special:
         return special
-    text = repr(value)
-    for precision in range(1, 10):
-        candidate = '%.*g' % (precision, value)
-        if bits_to_float32(float_to_bits32(float(candidate))) == value:
-            text = candidate
-            break
-    return _java_text(value, text, lambda t: bits_to_float32(float_to_bits32(float(t))) == value)
+
+    def round_trips(text):
+        return bits_to_float32(float_to_bits32(float(text))) == value
+
+    # The nearest decimal of each length is tried first, then its neighbours on both sides: next to a
+    # power of two the nearest one can fail where the one on the other side round-trips
+    exact = Decimal(value)
+    candidates = (str(exact.quantize(Decimal(1).scaleb(exact.adjusted() - precision + 1), rounding=rounding))
+                  for precision in range(1, 10)     # nine digits always do
+                  for rounding in (ROUND_HALF_EVEN, ROUND_FLOOR, ROUND_CEILING))
+    return _java_text(value, next(filter(round_trips, candidates)), round_trips)
 
 
 def format_double(bits64):
@@ -128,21 +172,14 @@ def format_double(bits64):
     return _format_special(value) or _java_text(value, repr(value), lambda t: float(t) == value)
 
 
-def _float_to_word(value):
-    """cvt.w.*: round to nearest (ties to even); NaN/inf/out of range -> 0x7FFFFFFF."""
-    if math.isnan(value) or math.isinf(value):
-        return 0x7FFFFFFF
-    result = int(round(value))
-    if not (-(1 << 31) <= result < (1 << 31)):
-        return 0x7FFFFFFF
-    return result & MASK32
+# Semantic function of each instruction word seen lately; emptied when it has CACHE_LIMIT words
+_SEMANTIC_CACHE = {}
 
 
 class MipsSimulator:
     """
-    Simulates the execution of MIPS R3000 instructions.
-    Manages registers, memory, and program counter.
-    Handles a common subset of instructions and syscalls.
+    Runs MIPS32 programs one instruction at a time, without branch delay slots, as MARS does by default.
+    Holds the machine's state (registers, memory, coprocessors, files, console) and can step back.
     """
     def __init__(self):
         """Initializes the simulator."""
@@ -152,7 +189,6 @@ class MipsSimulator:
 
     def reset(self):
         """Resets the simulator to its initial state before loading a program."""
-        from backend.vfs import VirtualFileSystem
         from backend.mips_mmu import MipsMMU
         self.history = deque(maxlen=HISTORY_DEPTH)
         self.current_delta = None
@@ -195,14 +231,15 @@ class MipsSimulator:
         self.termination_reason = None # Stores reason for 'finished' state
 
         # For handling simulated I/O (syscalls)
-        self.persistent_output = "" # Accumulates output across steps
+        self.persistent_output = "" # What the console shows
+        self.output_dropped = 0     # Characters printed before that and no longer kept
         self.output_buffer = ""     # Per-step output (used by get_state)
         self.input_needed = False   # Flag set when a read syscall is encountered
         self.input_buffer = ""      # Buffer to hold input provided by external source (e.g., frontend)
 
         # Heap simulation for sbrk syscall
         # program_break marks the end of the allocated data/heap area
-        self.program_break = DATA_START # Initially set, updated after loading data
+        self.program_break = HEAP_START
 
         # For run loop control
         self.steps_executed = 0
@@ -213,8 +250,10 @@ class MipsSimulator:
         self.config_pending = False
         self.exec_trace = []
         self.exec_trace_truncated = False
-        self._last_mem = None
-        self._last_taken = False
+        self._clear_effects()
+        # The RetireRecord of the last step: None if nothing retired. While a read syscall waits for
+        # input it is incomplete; provide_input fills it in.
+        self.retired = None
 
         logger.info("Simulator reset complete.")
 
@@ -237,16 +276,18 @@ class MipsSimulator:
     # --- Memory Access Methods ---
 
     def _check_address(self, address, num_bytes, is_read=True):
-        """Raises AddressError for an access MARS rejects: below the text segment (a null pointer, say)
-        or not aligned to its size. Messages follow MARS."""
+        """Raises AddressError for an access MARS rejects: not aligned to its size, to a text segment,
+        or outside every segment (a null pointer, say). Messages follow MARS."""
         addr = address & MASK32
-        store = "" if is_read else "store "
-        if addr < TEXT_START:
-            raise AddressError(addr, is_read, f"{store}address out of range 0x{addr:08x}")
         if num_bytes in (2, 4) and addr % num_bytes:
             unit = "word" if num_bytes == 4 else "halfword"
-            raise AddressError(addr, is_read, f"{store}address not aligned on {unit} boundary 0x{addr:08x}")
-        return True
+            raise AddressError(addr, is_read, f"{'fetch' if is_read else 'store'} address not aligned on {unit} boundary 0x{addr:08x}")
+        if (DATA_SEGMENT_START <= addr < DATA_SEGMENT_LIMIT or STACK_LIMIT < addr <= STACK_TOP
+                or MMIO_START <= addr < MMIO_LIMIT or KDATA_START <= addr < KDATA_LIMIT):
+            return True
+        if TEXT_START <= addr < TEXT_LIMIT or KTEXT_START <= addr < KTEXT_LIMIT:
+            raise AddressError(addr, is_read, f"Cannot {'read directly from' if is_read else 'write directly to'} text segment! 0x{addr:08x}")
+        raise AddressError(addr, is_read, f"address out of range 0x{addr:08x}")
 
     def read_memory(self, address, num_bytes):
         return self.mmu.read_memory(address, num_bytes)
@@ -363,69 +404,46 @@ class MipsSimulator:
     # --- Program Loading ---
 
     def load_program(self, machine_code_hex, data_segment_hex, base_text=TEXT_START, base_data=DATA_START, entry_point=None):
-        """Loads assembled code (list of hex strings) and data (hex string) into the simulator.
-        entry_point: the address to start at (the assembler's entry_point, i.e. a global main);
-        None starts at the first instruction."""
+        """Replaces the machine with a new one that holds assembled code (a list of hex words) and data
+        (a hex string). entry_point: the address to start at (the assembler's entry_point, i.e. a global
+        main); None starts at the first instruction. Returns True.
+
+        Raises LoadError if any of it is wrong; the machine is then as it was."""
+        words = []
+        for i, text in enumerate(machine_code_hex):
+            if not text:
+                continue
+            try:
+                word = int(text, 16)
+            except ValueError:
+                word = -1
+            if not 0 <= word <= MASK32:
+                raise LoadError(f"Word {i + 1} of the machine code is not a 32-bit hex number: '{text}'")
+            words.append(word)
+        try:
+            data = bytes.fromhex(data_segment_hex or '')
+        except ValueError:
+            raise LoadError("The data segment is not a string of hex bytes") from None
+        start = base_text if entry_point is None else entry_point & MASK32
+        if entry_point is not None and ((start - base_text) % 4 or not 0 <= start - base_text < 4 * len(words)):
+            raise LoadError(f"Entry point 0x{start:08x} is not the address of a loaded instruction")
+
         self.reset() # Ensure clean state
         self.text_base = base_text
         self.data_base = base_data
-        self.pc = self.text_base # Set initial PC
-        self.instruction_map = {}
-        self.text_segment = bytearray()
-
-        logger.info(f"Loading program. Text base: 0x{base_text:08x}, Data base: 0x{base_data:08x}")
-
-        # Load instructions into instruction list and memory
-        current_addr = self.text_base
-        try:
-            for i, hex_code in enumerate(machine_code_hex):
-                if not hex_code: continue
-                hex_code_clean = hex_code if hex_code.startswith('0x') else '0x' + hex_code
-                int_code = int(hex_code_clean, 16)
-                self.instructions.append(int_code)
-                self.instruction_map[current_addr] = len(self.instructions) - 1
-                instr_bytes = int_code.to_bytes(4, byteorder='little', signed=False) # Store as unsigned bytes
-                for j in range(4):
-                    self.memory[current_addr + j] = instr_bytes[j]
-                self.text_segment.extend(instr_bytes)
-                current_addr += 4
-            logger.info(f"Loaded {len(self.instructions)} instructions into text segment (0x{self.text_base:08x} - 0x{current_addr:08x}).")
-        except ValueError as e:
-            self.state = "error"
-            self.error_message = f"Invalid machine code hex format during load: '{e}'"
-            logger.error(self.error_message)
-            return False
-
-        # Load data segment into memory
-        try:
-            self.data_segment = bytearray.fromhex(data_segment_hex if data_segment_hex else '')
-            current_addr = self.data_base
-            for i in range(len(self.data_segment)):
-                self.memory[current_addr + i] = self.data_segment[i]
-            # The heap starts at the first word boundary after the data, so sbrk returns aligned addresses
-            self.program_break = _word_align(self.data_base + len(self.data_segment))
-            logger.info(f"Loaded {len(self.data_segment)} bytes into data segment (0x{self.data_base:08x} - 0x{self.program_break:08x}).")
-        except ValueError as e:
-            self.state = "error"
-            self.error_message = f"Invalid data segment hex format during load: '{e}'"
-            logger.error(self.error_message)
-            return False
-
-        if entry_point is not None:
-            if (entry_point & MASK32) not in self.instruction_map:
-                self.state = "error"
-                self.error_message = f"Entry point 0x{entry_point & MASK32:08x} is not the address of a loaded instruction"
-                logger.error(self.error_message)
-                return False
-            self.pc = entry_point & MASK32
-
-        # Initialize stack pointer
+        self.pc = start
+        self.instructions = words
+        self.instruction_map = {base_text + 4 * i: i for i in range(len(words))}
+        self.text_segment = bytearray(b"".join(word.to_bytes(4, "little") for word in words))
+        self.data_segment = bytearray(data)
+        self.memory.update(enumerate(self.text_segment, base_text))
+        # Memory that was never written reads as zero, so a large .space costs nothing
+        self.memory.update((base_data + i, byte) for i, byte in enumerate(self.data_segment) if byte)
+        self.registers[28] = GLOBAL_POINTER # $gp
         self.registers[29] = STACK_START # $sp
-
         self.state = "loaded" # Ready to run/step
-        self.steps_executed = 0 # Reset step count
-        self.pause_requested = False # Clear pause flag
-        return True # Loading successful
+        logger.info(f"Loaded {len(words)} instructions at 0x{base_text:08x} and {len(data)} bytes of data at 0x{base_data:08x}.")
+        return True
 
     # --- Configuration (timing model) ---
 
@@ -446,7 +464,7 @@ class MipsSimulator:
         start = max(0, n - len(timing_deltas))
         tokens = []
         for i, rec in enumerate(self.exec_trace):
-            tok = model.record(*rec, want_undo=i >= start)
+            tok = model.record(rec, want_undo=i >= start)
             if i >= start:
                 tokens.append(tok)
         for delta, tok in zip(timing_deltas[len(timing_deltas) - len(tokens):], tokens):
@@ -458,13 +476,17 @@ class MipsSimulator:
 
     # --- Simulation Control ---
 
-    def step(self):
+    def step(self, count=1):
         """
-        Executes a single MIPS instruction located at the current PC.
+        Executes the MIPS instruction located at the current PC, or up to count instructions:
+        fewer if the program needs input, ends or fails first. Breakpoints do not stop it.
         Updates simulator state (PC, registers, memory, status).
         Returns the updated state dictionary.
         """
         self._step_internal()
+        while count > 1 and self.state == "paused":
+            self._step_internal()
+            count -= 1
         return self.get_state()
 
     def _step_internal(self):
@@ -482,7 +504,8 @@ class MipsSimulator:
             "state": self.state,
             "hi": self.hi,
             "lo": self.lo,
-            "persistent_output": self.persistent_output,
+            "printed": "",      # what the instruction added to the console
+            "dropped": "",      # and what the console dropped for it
             "exit_code": self.exit_code,
             "termination_reason": self.termination_reason,
             "error_message": self.error_message,
@@ -495,16 +518,20 @@ class MipsSimulator:
             "memory_modified": {},
             "fpu_modified": {},
             "mem_writes": [],
+            "blocks": [],       # (address, old bytes) for each block a syscall stored
             "hi_w": False,
             "lo_w": False,
         }
-        self._last_mem = None
-        self._last_taken = False
+        self._clear_effects()
+        self.retired = None
         instruction = None
 
         try:
             instruction = self.fetch()
             if instruction is None:
+                if self._last_trap is not None:         # the fetch failed, which is a record of its own
+                    self.retired = RetireRecord(pc_before & MASK32, None, self.pc & MASK32)
+                    self._complete_record(self.retired, self.current_delta)
                 self.current_delta = None
                 return False
 
@@ -518,15 +545,59 @@ class MipsSimulator:
         if delta is None:
             return False
         if instruction is not None:
-            record = (pc_before, instruction, self._last_taken, self._last_mem)
-            delta["timing"] = self.timing.record(*record)
+            record = self.retired = delta["record"] = RetireRecord(
+                pc_before & MASK32, instruction, self.pc, self._last_taken, mem=self._last_mem)
+            if self.state != "input_wait":
+                self._complete_record(record, delta)
+            delta["timing"] = self.timing.record(record)
             if not self.exec_trace_truncated:
+                if delta["blocks"]:
+                    # Replaying needs no syscall data, and a loop reading a file would fill the memory with it
+                    record = RetireRecord(record.pc, instruction, record.next_pc)
                 self.exec_trace.append(record)
                 if len(self.exec_trace) > MAX_RETAINED_TRACE:
                     self.exec_trace_truncated = True
                     self.exec_trace = []
         self.history.append(delta)
         return True
+
+    def _clear_effects(self):
+        """Forgets the last instruction's effects that the undo delta does not keep."""
+        self._last_mem = None       # (address, size, is_write, data)
+        self._last_taken = False
+        self._last_trap = None      # exception code
+        self._last_fcc = None
+        self._last_env = {}         # what a syscall reports of itself: in, rejected, brk
+        self.coproc0.written.clear()
+
+    def _complete_record(self, record, delta):
+        """Fills in what the instruction did, from its undo delta and the state it left."""
+        record.next_pc = self.pc & MASK32
+        written = delta["registers_modified"]
+        if written:
+            registers = self.registers
+            record.gpr = tuple([(n, registers[n]) for n in (sorted(written) if len(written) > 1 else written)])
+        written = delta["fpu_modified"]
+        if written:
+            registers = self.fpu.registers
+            record.fpr = tuple([(n, registers[n]) for n in sorted(written)])
+        if delta["hi_w"]:
+            record.hi = self.hi
+        if delta["lo_w"]:
+            record.lo = self.lo
+        record.fcc = self._last_fcc
+        if self.coproc0.written:
+            record.cp0 = tuple([(n, self.coproc0.registers[n]) for n in sorted(self.coproc0.written)])
+        record.trap = self._last_trap
+        env = self._last_env
+        if delta["printed"]:    # Only the console adds text while an input line is taken in
+            env["echo" if "in" in env else "out"] = delta["printed"]
+        if delta["blocks"]:
+            env["mem"] = tuple((start, bytes(self.memory[start + i] for i in range(len(old))))
+                               for start, old in delta["blocks"])
+        record.env = env or None
+        if self.state in ("finished", "error"):
+            record.halt = self.state
 
     def step_backward(self):
         """
@@ -542,7 +613,10 @@ class MipsSimulator:
         self.state = delta["state"]
         self.hi = delta["hi"]
         self.lo = delta["lo"]
-        self.persistent_output = delta["persistent_output"]
+        if delta["printed"]:
+            shown = delta["dropped"] + self.persistent_output
+            self.persistent_output = shown[:len(shown) - len(delta["printed"])]
+            self.output_dropped -= len(delta["dropped"])
         self.exit_code = delta["exit_code"]
         self.termination_reason = delta["termination_reason"]
         self.error_message = delta.get("error_message")
@@ -556,17 +630,23 @@ class MipsSimulator:
         for addr, old_val in delta["memory_modified"].items():
             self.memory[addr] = old_val
 
+        for start, old in reversed(delta["blocks"]):
+            self.memory.update(zip(range(start, start + len(old)), old))
+
         for reg_index, old_val in delta.get("fpu_modified", {}).items():
             self.fpu.registers[reg_index] = old_val
         if "fcc" in delta:
             self.fpu.fcc = delta["fcc"]
         if "cp0" in delta:
             self.coproc0.registers = dict(delta["cp0"])
+        if "files" in delta:
+            self.vfs.restore(delta["files"])
 
         if delta.get("timing") is not None:
             self.timing.undo(delta["timing"])
             if not self.exec_trace_truncated and self.exec_trace:
                 self.exec_trace.pop()
+        self.retired = None
 
         # Ensure simulator is in a ready state
         if self.state in ["running", "input_wait"]:
@@ -589,6 +669,7 @@ class MipsSimulator:
         else:
             # Outside the text segments or unaligned: MARS stops with this message, recording an
             # address error on fetch without running a handler.
+            self._last_trap = EXC_ADEL
             self.coproc0.trigger_exception(EXC_ADEL, pc, pc)
             self._runtime_error(f"invalid program counter value: 0x{pc:08x}")
         return None
@@ -608,15 +689,8 @@ class MipsSimulator:
         }
 
     def execute(self, decoded):
-        opcode = decoded['opcode']
-        rs = decoded['rs']
-        rt = decoded['rt']
-        rd = decoded['rd']
-        shamt = decoded['shamt']
-        funct = decoded['funct']
-        imm = decoded['imm']
-        imm_signed = decoded['imm_signed']
-        addr = decoded['addr']
+        """Runs one decoded instruction through its semantic function (backend/isa/mips32/semantics.py),
+        then moves the PC on: to the target the function returns, or to PC + 4."""
         instruction = decoded['instruction']
 
         pc_next = self.pc + 4
@@ -627,196 +701,19 @@ class MipsSimulator:
         self.coproc0.tick() # CP0 Count advances once per executed instruction
 
         prev_pc = self.pc
-        logger.debug(f"Step {self.steps_executed}: PC=0x{self.pc:08x}, Instr=0x{instruction:08x}, Opcode=0x{opcode:02x}")
-
-        reg_rs_val = self.registers[rs]
-        reg_rt_val = self.registers[rt]
-        # No branch delay slots are simulated, so linking instructions return to PC+4 (as in MARS)
-        link_addr = (self.pc + 4) & MASK32
 
         try:
-            # --- R-Type Instructions (opcode == 0) ---
-            if opcode == 0:
-                if funct == 0x20: # add
-                    result = reg_rs_val + reg_rt_val
-                    if (reg_rs_val ^ result) & (reg_rt_val ^ result) & 0x80000000: self._raise_exception(EXC_OV, "arithmetic overflow")
-                    else: self._set_register(rd, to_signed_32(result))
-                elif funct == 0x21: self._set_register(rd, (reg_rs_val + reg_rt_val))
-                elif funct == 0x22: # sub
-                    result = reg_rs_val - reg_rt_val
-                    if (reg_rs_val ^ reg_rt_val) & (reg_rs_val ^ result) & 0x80000000: self._raise_exception(EXC_OV, "arithmetic overflow")
-                    else: self._set_register(rd, to_signed_32(result))
-                elif funct == 0x23: self._set_register(rd, (reg_rs_val - reg_rt_val))
-                elif funct == 0x24: self._set_register(rd, reg_rs_val & reg_rt_val)
-                elif funct == 0x25: self._set_register(rd, reg_rs_val | reg_rt_val)
-                elif funct == 0x26: self._set_register(rd, reg_rs_val ^ reg_rt_val)
-                elif funct == 0x27: self._set_register(rd, ~(reg_rs_val | reg_rt_val))
-                elif funct == 0x2a: self._set_register(rd, 1 if to_signed_32(reg_rs_val) < to_signed_32(reg_rt_val) else 0)
-                elif funct == 0x2b: self._set_register(rd, 1 if (reg_rs_val & 0xFFFFFFFF) < (reg_rt_val & 0xFFFFFFFF) else 0)
-                elif funct == 0x00:
-                     if instruction != 0: self._set_register(rd, reg_rt_val << shamt)
-                elif funct == 0x02: self._set_register(rd, (reg_rt_val & 0xFFFFFFFF) >> shamt)
-                elif funct == 0x03: self._set_register(rd, to_signed_32(reg_rt_val) >> shamt)
-                elif funct == 0x04: self._set_register(rd, reg_rt_val << (reg_rs_val & 0x1F))
-                elif funct == 0x06: self._set_register(rd, (reg_rt_val & 0xFFFFFFFF) >> (reg_rs_val & 0x1F))
-                elif funct == 0x07: self._set_register(rd, to_signed_32(reg_rt_val) >> (reg_rs_val & 0x1F))
-                elif funct == 0x08: # jr
-                     target_addr = reg_rs_val
-                     if target_addr % 4 != 0:
-                          self._raise_exception(EXC_ADEL, f"jump target not aligned on word boundary 0x{target_addr & MASK32:08x}", bad_vaddr=target_addr)
-                     else: pc_next = target_addr; branch_taken = True
-                elif funct == 0x09: # jalr
-                     target_addr = reg_rs_val
-                     if target_addr % 4 != 0:
-                          self._raise_exception(EXC_ADEL, f"jump target not aligned on word boundary 0x{target_addr & MASK32:08x}", bad_vaddr=target_addr)
-                     else:
-                          dest_reg = rd if rd != 0 else 31
-                          self._set_register(dest_reg, link_addr)
-                          pc_next = target_addr; branch_taken = True
-                elif funct == 0x10: self._set_register(rd, self.hi)
-                elif funct == 0x11: self._set_hi(reg_rs_val)
-                elif funct == 0x12: self._set_register(rd, self.lo)
-                elif funct == 0x13: self._set_lo(reg_rs_val)
-                elif funct == 0x18: # mult
-                     result = to_signed_32(reg_rs_val) * to_signed_32(reg_rt_val)
-                     self._set_lo(result & 0xFFFFFFFF); self._set_hi((result >> 32) & 0xFFFFFFFF)
-                elif funct == 0x19: # multu
-                     result = (reg_rs_val & 0xFFFFFFFF) * (reg_rt_val & 0xFFFFFFFF)
-                     self._set_lo(result & 0xFFFFFFFF); self._set_hi((result >> 32) & 0xFFFFFFFF)
-                elif funct == 0x1a: # div
-                     rs_signed = to_signed_32(reg_rs_val); rt_signed = to_signed_32(reg_rt_val)
-                     if rt_signed == 0: pass # no exception, as in MIPS and MARS: HI and LO keep their values
-                     else:
-                          # Truncate toward zero; remainder takes the sign of the dividend (MIPS semantics)
-                          quotient = abs(rs_signed) // abs(rt_signed)
-                          if (rs_signed < 0) != (rt_signed < 0): quotient = -quotient
-                          remainder = rs_signed - quotient * rt_signed
-                          self._set_lo(quotient & 0xFFFFFFFF); self._set_hi(remainder & 0xFFFFFFFF)
-                elif funct == 0x1b: # divu
-                     rs_unsigned = reg_rs_val & 0xFFFFFFFF; rt_unsigned = reg_rt_val & 0xFFFFFFFF
-                     if rt_unsigned == 0: pass # no exception; HI and LO keep their values
-                     else:
-                          self._set_lo((rs_unsigned // rt_unsigned) & 0xFFFFFFFF)
-                          self._set_hi((rs_unsigned % rt_unsigned) & 0xFFFFFFFF)
-                elif funct == 0x0c: pc_next = self._execute_syscall()
-                elif funct == 0x0d: # break
-                     code = (instruction >> 6) & 0xFFFFF
-                     self._raise_exception(EXC_BREAK, f"break instruction executed; code = {code}." if code else "break instruction executed; no code given.")
-                else: self._unimplemented_instruction(instruction, "R-Type", funct=funct)
-
-            # --- SPECIAL2: mul rd, rs, rt. rd and LO get the low 32 bits of the signed product, HI the
-            # high 32 bits, as in MARS and SPIM (MIPS32 leaves HI and LO unpredictable) ---
-            elif opcode == 0x1C:
-                if funct == 0x02:
-                    product = to_signed_32(reg_rs_val) * to_signed_32(reg_rt_val)
-                    self._set_register(rd, product & MASK32)
-                    self._set_hi((product >> 32) & MASK32)
-                    self._set_lo(product & MASK32)
-                else: self._unimplemented_instruction(instruction, "SPECIAL2", funct=funct)
-
-            # --- J-Type ---
-            elif opcode in [0x2, 0x3]:
-                target_addr = (addr << 2) | (self.pc & 0xF0000000)
-                if opcode == 0x3: self._set_register(31, link_addr)
-                pc_next = target_addr; branch_taken = True
-
-            # --- Branch Instructions ---
-            elif opcode == 0x4:
-                 if reg_rs_val == reg_rt_val: pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-            elif opcode == 0x5:
-                 if reg_rs_val != reg_rt_val: pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-            elif opcode == 0x6:
-                 if to_signed_32(reg_rs_val) <= 0: pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-            elif opcode == 0x7:
-                 if to_signed_32(reg_rs_val) > 0: pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-            elif opcode == 0x1:
-                 if rt == 0x0:
-                     if to_signed_32(reg_rs_val) < 0: pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-                 elif rt == 0x1:
-                     if to_signed_32(reg_rs_val) >= 0: pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-                 elif rt == 0x10:
-                     if to_signed_32(reg_rs_val) < 0:
-                         self._set_register(31, link_addr); pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-                 elif rt == 0x11:
-                     if to_signed_32(reg_rs_val) >= 0:
-                         self._set_register(31, link_addr); pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-                 else: self._unimplemented_instruction(instruction, "REGIMM", rt=rt)
-
-            # --- Other I-Type Instructions ---
-            elif opcode == 0x8:
-                 result = reg_rs_val + imm_signed
-                 if (reg_rs_val ^ result) & (imm_signed ^ result) & 0x80000000: self._raise_exception(EXC_OV, "arithmetic overflow")
-                 else: self._set_register(rt, to_signed_32(result))
-            elif opcode == 0x9: self._set_register(rt, reg_rs_val + imm_signed)
-            elif opcode == 0xa: self._set_register(rt, 1 if to_signed_32(reg_rs_val) < imm_signed else 0)
-            elif opcode == 0xb: self._set_register(rt, 1 if (reg_rs_val & 0xFFFFFFFF) < (imm_signed & 0xFFFFFFFF) else 0)
-            elif opcode == 0xc: self._set_register(rt, reg_rs_val & imm)
-            elif opcode == 0xd: self._set_register(rt, reg_rs_val | imm)
-            elif opcode == 0xe: self._set_register(rt, reg_rs_val ^ imm)
-            elif opcode == 0xf: self._set_register(rt, imm << 16)
-            elif opcode in (0x20, 0x21, 0x23, 0x24, 0x25): # lb, lh, lw, lbu, lhu
-                 size = {0x20: 1, 0x21: 2, 0x23: 4, 0x24: 1, 0x25: 2}[opcode]
-                 mem_addr = (reg_rs_val + imm_signed) & MASK32
-                 if opcode in (0x24, 0x25): value = self.read_memory_unsigned(mem_addr, size)
-                 else: value = self.read_memory(mem_addr, size)
-                 self._last_mem = (mem_addr, size, False)
-                 if self.state != 'error': self._set_register(rt, value)
-            elif opcode in (0x28, 0x29, 0x2b): # sb, sh, sw (store the low bits of rt)
-                 size = {0x28: 1, 0x29: 2, 0x2b: 4}[opcode]
-                 mem_addr = (reg_rs_val + imm_signed) & MASK32
-                 self.write_memory(mem_addr, _signed_bits(reg_rt_val, size * 8), size)
-                 self._last_mem = (mem_addr, size, True)
-
-            # --- FPU loads/stores ---
-            elif opcode in (0x31, 0x35, 0x39, 0x3D):
-                 mem_addr = (reg_rs_val + imm_signed) & MASK32
-                 is_double = opcode in (0x35, 0x3D)
-                 is_store = opcode in (0x39, 0x3D)
-                 if is_double and rt % 2 != 0:
-                     self._runtime_error(f"Double-precision access needs an even FP register, got $f{rt}")
-                 elif is_double and mem_addr % 8 != 0:
-                     raise AddressError(mem_addr, not is_store, f"{'store ' if is_store else ''}address not aligned on doubleword boundary 0x{mem_addr:08x}")
-                 elif opcode == 0x31: # lwc1
-                     value = self.read_memory_unsigned(mem_addr, 4)
-                     self._last_mem = (mem_addr, 4, False)
-                     if self.state != 'error': self._set_fpr(rt, value)
-                 elif opcode == 0x35: # ldc1
-                     low = self.read_memory_unsigned(mem_addr, 4)
-                     high = self.read_memory_unsigned(mem_addr + 4, 4)
-                     self._last_mem = (mem_addr, 8, False)
-                     if self.state != 'error': self._set_fpr(rt, low); self._set_fpr(rt + 1, high)
-                 elif opcode == 0x39: # swc1
-                     self.write_memory(mem_addr, to_signed_32(self.fpu.registers[rt]), 4)
-                     self._last_mem = (mem_addr, 4, True)
-                 else: # sdc1
-                     self.write_memory(mem_addr, to_signed_32(self.fpu.registers[rt]), 4)
-                     self.write_memory(mem_addr + 4, to_signed_32(self.fpu.registers[rt + 1]), 4)
-                     self._last_mem = (mem_addr, 8, True)
-
-            # --- Coprocessor 1 (FPU) ---
-            elif opcode == 0x11:
-                 if rs == 0x00: # mfc1 rt, fs
-                     self._set_register(rt, self.fpu.registers[rd])
-                 elif rs == 0x04: # mtc1 rt, fs
-                     self._set_fpr(rd, reg_rt_val)
-                 elif rs == 0x08: # bc1f / bc1t
-                     if self.fpu.fcc == bool(rt & 1):
-                         pc_next = self.pc + 4 + (imm_signed * 4); branch_taken = True
-                 elif rs in (0x10, 0x11, 0x14):
-                     self._execute_cop1_fmt(rs, rt, rd, shamt, funct, instruction)
-                 else: self._unimplemented_instruction(instruction, "COP1", rs=rs)
-
-            # --- Coprocessor 0 ---
-            elif opcode == 0x10:
-                 if instruction == ERET_WORD:
-                     pc_next = self.coproc0.eret(); branch_taken = True
-                 elif rs == 0x00: # mfc0 rt, rd
-                     self._set_register(rt, self.coproc0.read_reg(rd))
-                 elif rs == 0x04: # mtc0 rt, rd
-                     self.coproc0.write_reg(rd, reg_rt_val)
-                 else: self._unimplemented_instruction(instruction, "COP0", rs=rs)
-            else:
-                 self._unimplemented_instruction(instruction, "I/J-Type", opcode=opcode)
+            semantic = _SEMANTIC_CACHE.get(instruction)
+            if semantic is None:
+                index = codec.lookup(DECODE, instruction)
+                semantic = DISPATCH[index] if index is not None else unimplemented
+                if len(_SEMANTIC_CACHE) >= CACHE_LIMIT:
+                    _SEMANTIC_CACHE.clear()
+                _SEMANTIC_CACHE[instruction] = semantic
+            target = semantic(self, decoded)
+            if target is not None:
+                pc_next = target
+                branch_taken = True
 
             self._last_taken = branch_taken
             self.registers[0] = 0
@@ -824,9 +721,6 @@ class MipsSimulator:
                 self.pc = pc_next & MASK32
                 if self.state != "running":
                      self.state = "paused"
-
-            if branch_taken: logger.debug(f"Branch/Jump taken. New PC=0x{self.pc:08x}")
-            elif self.state == "paused" or self.state == "running": logger.debug(f"Instruction executed. New PC=0x{self.pc:08x}")
 
         except HardwareException:
              pass # recorded in CP0 by _raise_exception
@@ -858,70 +752,9 @@ class MipsSimulator:
         self._set_fpr(reg, bits & MASK32)
         self._set_fpr(reg + 1, bits >> 32)
 
-    def _execute_cop1_fmt(self, fmt, ft, fs, fd, funct, instruction):
-        """COP1 arithmetic / move / convert / compare with fmt S (0x10), D (0x11) or W (0x14)."""
-        name = COP1_REV.get((fmt, funct))
-        if name is None:
-            self._unimplemented_instruction(instruction, "COP1", fmt=fmt, funct=funct)
-            return
-        is_d = fmt == 0x11
-        if is_d:
-            odd = [r for r in ((fd, fs, ft) if funct <= 0x03 or funct >= 0x30 else (fd, fs)) if r % 2]
-            if funct in (0x20, 0x24):  # cvt.s.d / cvt.w.d: only the source is a double
-                odd = [fs] if fs % 2 else []
-            if odd:
-                self._runtime_error(f"'{name}' needs even-numbered FP registers (got $f{odd[0]})")
-                return
-        if funct == 0x21 and fd % 2:  # cvt.d.*: destination is a double
-            self._runtime_error(f"'{name}' needs an even-numbered destination register (got $f{fd})")
-            return
-
-        def read(reg):
-            return self._fpr_double(reg) if is_d else self._fpr_single(reg)
-
-        def write(reg, value):
-            if is_d: self._set_fpr_double(reg, value)
-            else: self._set_fpr(reg, float_to_bits32(value))
-
-        regs = self.fpu.registers
-        if funct <= 0x03: # add, sub, mul, div
-            a, b = read(fs), read(ft)
-            if funct == 0x00: result = a + b
-            elif funct == 0x01: result = a - b
-            elif funct == 0x02: result = a * b
-            else: result = self.fpu._do_div(a, b)
-            write(fd, result)
-        elif funct in (0x05, 0x06, 0x07): # abs, mov, neg: operate on the bit pattern
-            hi_reg = fs + 1 if is_d else fs
-            sign_src = regs[hi_reg]
-            if funct == 0x05: sign_val = sign_src & 0x7FFFFFFF
-            elif funct == 0x07: sign_val = sign_src ^ 0x80000000
-            else: sign_val = sign_src
-            if is_d:
-                low = regs[fs]
-                self._set_fpr(fd, low)
-                self._set_fpr(fd + 1, sign_val)
-            else:
-                self._set_fpr(fd, sign_val)
-        elif funct == 0x20: # cvt.s.d / cvt.s.w
-            value = self._fpr_double(fs) if is_d else float(to_signed_32(regs[fs]))
-            self._set_fpr(fd, float_to_bits32(value))
-        elif funct == 0x21: # cvt.d.s / cvt.d.w
-            value = self._fpr_single(fs) if fmt == 0x10 else float(to_signed_32(regs[fs]))
-            self._set_fpr_double(fd, value)
-        elif funct == 0x24: # cvt.w.s / cvt.w.d
-            self._set_fpr(fd, _float_to_word(read(fs)))
-        elif funct >= 0x30: # c.cond.fmt
-            a, b = read(fs), read(ft)
-            cond = funct & 0xF
-            unordered = math.isnan(a) or math.isnan(b)
-            if unordered:
-                result = bool(cond & 0x1)
-            else:
-                result = bool((cond & 0x2 and a == b) or (cond & 0x4 and a < b))
-            self.fpu.fcc = result
-        else:
-            self._unimplemented_instruction(instruction, "COP1", fmt=fmt, funct=funct)
+    def _set_fcc(self, value):
+        """Writes the FP condition flag (the undo delta always holds the old one)."""
+        self.fpu.fcc = self._last_fcc = value
 
     # --- Register helpers ---
 
@@ -932,7 +765,6 @@ class MipsSimulator:
              if self.current_delta is not None and reg_index not in self.current_delta["registers_modified"]:
                  self.current_delta["registers_modified"][reg_index] = self.registers[reg_index]
              self.registers[reg_index] = unsigned_value
-             logger.debug(f"Set Register ${reg_index} = 0x{unsigned_value:08x} ({to_signed_32(unsigned_value)})")
         elif reg_index == 0: pass # Ignore writes to $zero
         else: logger.error(f"Attempted to write to invalid register index {reg_index}")
 
@@ -956,6 +788,7 @@ class MipsSimulator:
         vector, execution continues there; otherwise the program stops with MARS's message and the
         PC stays on the faulting instruction. Always raises HardwareException to end execute()."""
         epc = self.pc & MASK32
+        self._last_trap = exc_code
         self.coproc0.trigger_exception(exc_code, epc, bad_vaddr)
         if EXCEPTION_VECTOR in self.instruction_map:
             logger.info(f"Exception {exc_code} at 0x{epc:08x}: {message}; continuing at the handler")
@@ -971,35 +804,64 @@ class MipsSimulator:
         self.error_message = message
         logger.error(f"Runtime Error at PC 0x{self.pc:08x}: {message}")
 
+    def _files(self):
+        """The file system, about to change: keeps a copy in the undo delta first."""
+        if self.current_delta is not None:
+            self.current_delta.setdefault("files", self.vfs.snapshot())
+        return self.vfs
+
+    def _store_bytes(self, address, data):
+        """Stores a syscall's data byte by byte, with one undo entry for the whole block. Raises
+        AddressError at the first bad address, after storing the bytes before it."""
+        stored = 0
+        try:
+            for stored in range(len(data)):
+                self._check_address(address + stored, 1, is_read=False)
+            stored = len(data)
+        finally:
+            old = bytes(self.memory.get(address + i, 0) for i in range(stored))
+            self.memory.update(zip(range(address, address + stored), data))
+            if self.current_delta is not None and stored:
+                self.current_delta["blocks"].append((address, old))
+                self.current_delta["mem_writes"] += [
+                    {"addr": address + i, "size": 1, "old": old[i], "new": data[i]}
+                    for i in range(min(stored, SHOWN_WRITES))]
+
+    def _read_c_string(self, address, into):
+        """Appends the bytes from address up to a NUL to the bytearray `into`. Raises AddressError when
+        the string runs out of its segment; `into` then holds the bytes before that."""
+        while True:
+            self._check_address(address, 1)
+            byte = self.memory.get(address, 0)
+            if byte == 0:
+                return
+            into.append(byte)
+            address += 1
+
     def _execute_syscall(self):
-        """Handles MIPS syscalls based on $v0. Appends to persistent_output. Returns next PC."""
+        """Handles MIPS syscalls based on $v0. Returns next PC."""
         syscall_code = self.registers[2] # Get syscall code from $v0
         pc_next = self.pc + 4 # Default: PC advances after syscall
 
         logger.debug(f"Syscall triggered: code={syscall_code}")
-        # Note: persistent_output is appended to, output_buffer (per-step) is cleared in step()
 
         try:
             if syscall_code == 1: # print_int ($a0)
                 val_to_print = to_signed_32(self.registers[4])
-                output_str = str(val_to_print); self.persistent_output += output_str
+                output_str = str(val_to_print); self._print(output_str)
                 logger.info(f"Syscall print_int: {val_to_print}")
             elif syscall_code == 2: # print_float ($f12)
-                self.persistent_output += format_float32(self.fpu.registers[12])
+                self._print(format_float32(self.fpu.registers[12]))
             elif syscall_code == 3: # print_double ($f12/$f13)
-                self.persistent_output += format_double(self.fpu.registers[12] | (self.fpu.registers[13] << 32))
+                self._print(format_double(self.fpu.registers[12] | (self.fpu.registers[13] << 32)))
             elif syscall_code == 4: # print_string (address in $a0)
-                 address = self.registers[4]; string_bytes = bytearray(); max_len = 1024; count = 0
-                 self._check_address(address, 1)
-                 while count < max_len:
-                     byte_val = self.memory[address + count];
-                     if byte_val == 0: break
-                     string_bytes.append(byte_val); count += 1
-                 else: self._runtime_error(f"Syscall print_string exceeded max length ({max_len}) or no null terminator found starting at 0x{address:08x}")
-                 if self.state != "error":
-                      decoded_string = string_bytes.decode('ascii') # Assume ASCII
-                      self.persistent_output += decoded_string
-                      logger.info(f"Syscall print_string: '{decoded_string}'")
+                 # No length limit, as in MARS: a string with no NUL runs into an address error at the
+                 # end of its segment, after the characters before it are printed
+                 string_bytes = bytearray()
+                 try:
+                     self._read_c_string(self.registers[4], string_bytes)
+                 finally:
+                     self._print(string_bytes.decode('latin-1')) # one character per byte, as print_char
             elif syscall_code in (5, 6, 7, 12): # read_int / read_float / read_double / read_char
                  logger.info(f"Syscall {syscall_code}: Waiting for {INPUT_SYSCALLS[syscall_code]} input.")
                  self.state = "input_wait"; self.input_needed = True; pc_next = self.pc # Halt PC
@@ -1009,70 +871,55 @@ class MipsSimulator:
             elif syscall_code == 9: # sbrk (allocate heap memory, amount in $a0)
                  amount = to_signed_32(self.registers[4])
                  logger.info(f"Syscall sbrk: Requesting {amount} bytes.")
-                 allocated_address = self.program_break # Return current break
                  # Round the new break up to a word boundary, as MARS does, so the next block is aligned too
-                 self.program_break = _word_align(self.program_break + amount)
-                 self._set_register(2, allocated_address) # $v0 = allocated address
-                 if self.program_break >= self.registers[29]: # Basic heap/stack collision check
-                     self._runtime_error(f"sbrk failed: Heap collided with stack (break=0x{self.program_break:08x}, sp=0x{self.registers[29]:08x})")
+                 new_break = _word_align(self.program_break + amount)
+                 if amount < 0:
+                     self._raise_exception(EXC_SYSCALL, f"request ({amount}) is negative heap amount (syscall 9)")
+                 if new_break >= DATA_SEGMENT_LIMIT:
+                     self._raise_exception(EXC_SYSCALL, f"request ({amount}) exceeds available heap storage (syscall 9)")
+                 self._set_register(2, self.program_break) # $v0 = start of the new block
+                 self.program_break = self._last_env["brk"] = new_break
             elif syscall_code == 10: # exit
                  self.state = "finished"; self.exit_code = 0; self.termination_reason = "Program exited via syscall 10."
                  logger.info(self.termination_reason); pc_next = self.pc # Stop PC
             elif syscall_code == 11: # print_char ($a0)
                  char_val = self.registers[4] & 0xFF # Lower byte
-                 output_char = chr(char_val); self.persistent_output += output_char
+                 output_char = chr(char_val); self._print(output_char)
                  logger.info(f"Syscall print_char: '{output_char}' (ASCII {char_val})")
             elif syscall_code == 17: # exit2 (with exit code in $a0)
                  self.state = "finished"; self.exit_code = to_signed_32(self.registers[4])
                  self.termination_reason = f"Program exited via syscall 17 with code {self.exit_code}."
                  logger.info(self.termination_reason); pc_next = self.pc # Stop PC
-            elif syscall_code == 13: # open (filename in $a0, flags in $a1, mode in $a2)
-                 address = self.registers[4]; string_bytes = bytearray(); max_len = 1024; count = 0
-                 while count < max_len:
-                     byte_val = self.memory[address + count];
-                     if byte_val == 0: break
-                     string_bytes.append(byte_val); count += 1
-                 filename = string_bytes.decode('ascii')
-                 fd = self.vfs.open(filename, self.registers[5], self.registers[6])
-                 self._set_register(2, fd)
-                 logger.info(f"Syscall open: '{filename}' -> fd {fd}")
+            elif syscall_code == 13: # open (filename in $a0, flags in $a1; MARS ignores the mode in $a2)
+                 name = bytearray()
+                 self._read_c_string(self.registers[4], name)
+                 self._set_register(2, self._files().open(name.decode('latin-1'), self.registers[5]))
+            elif syscall_code in (14, 15) and to_signed_32(self.registers[6]) < 0:
+                 self._set_register(2, -1) # no such length; MARS itself crashes here
+            elif syscall_code == 14 and self.registers[4] == STDIN and self.registers[6] and not self.vfs.stdin:
+                 # The last console line has been used up: ask for another
+                 self.state = "input_wait"; self.input_needed = True; pc_next = self.pc # Halt PC
             elif syscall_code == 14: # read (fd in $a0, buffer in $a1, length in $a2)
-                 fd = self.registers[4]
-                 buf = self.registers[5]
-                 length = self.registers[6]
-                 data = self.vfs.read(fd, length)
-                 if isinstance(data, str):
-                     for i, char in enumerate(data):
-                         self.write_memory(buf + i, _signed_bits(ord(char), 8), 1)
-                     self._set_register(2, len(data))
-                 else:
-                     self._set_register(2, -1)
-                 logger.info(f"Syscall read: fd {fd} -> {len(data) if isinstance(data, str) else -1} bytes")
+                 data = self._files().read(self.registers[4], self.registers[6])
+                 self._set_register(2, -1 if data is None else len(data))
+                 self._store_bytes(self.registers[5], data or b"")
             elif syscall_code == 15: # write (fd in $a0, buffer in $a1, length in $a2)
-                 fd = self.registers[4]
-                 buf = self.registers[5]
-                 length = self.registers[6]
-                 # Read data from memory
-                 out_bytes = bytearray()
-                 for i in range(length):
-                     out_bytes.append(self.memory[buf + i])
-                 written = self.vfs.write(fd, out_bytes.decode('ascii', errors='replace'))
+                 fd, buf = self.registers[4], self.registers[5]
+                 data = bytearray()
+                 for i in range(self.registers[6]):
+                     self._check_address(buf + i, 1)
+                     data.append(self.memory.get(buf + i, 0))
+                 written = self._files().write(fd, bytes(data))
+                 if fd in (STDOUT, STDERR):
+                     self._print(data.decode('latin-1'))
                  self._set_register(2, written)
-                 logger.info(f"Syscall write: fd {fd} -> {written} bytes")
-            elif syscall_code == 16: # close (fd in $a0)
-                 fd = self.registers[4]
-                 res = self.vfs.close(fd)
-                 self._set_register(2, res)
-                 logger.info(f"Syscall close: fd {fd}")
+            elif syscall_code == 16: # close (fd in $a0); returns nothing, as in MARS
+                 self._files().close(self.registers[4])
             else:
                  self._raise_exception(EXC_SYSCALL, f"invalid or unimplemented syscall service: {syscall_code}")
 
         except (AddressError, HardwareException):
              raise # handled by execute() as an exception, as MARS does
-        # Catch exceptions during syscall execution (e.g., memory access errors in print_string)
-        except UnicodeDecodeError:
-             self._runtime_error(f"Syscall print_string found non-ASCII data at address 0x{self.registers[4]:08x}")
-             pc_next = self.pc # Stop PC
         except KeyError: # Should not happen with defaultdict
              self._runtime_error(f"Syscall accessed potentially invalid memory address")
              pc_next = self.pc # Stop PC
@@ -1082,6 +929,18 @@ class MipsSimulator:
 
         return pc_next # Return the calculated next PC value
 
+    def _print(self, text):
+        """Adds text to the console. When that has more than CONSOLE_LIMIT characters, the oldest go until
+        nine tenths are left, as in MARS, which keeps ten times as many."""
+        shown = self.persistent_output + text
+        extra = len(shown) - CONSOLE_LIMIT * 9 // 10 if len(shown) > CONSOLE_LIMIT else 0
+        self.persistent_output = shown[extra:]
+        self.output_dropped += extra
+        delta = self.current_delta
+        if delta is not None:
+            delta["printed"] += text
+            delta["dropped"] += shown[:extra]
+
     def provide_input(self, input_data):
         """Provides input data to the simulator when it's waiting.
         Effects are recorded into the pending syscall's history entry so step_backward undoes them."""
@@ -1089,39 +948,45 @@ class MipsSimulator:
             logger.warning("Provide_input called when simulator was not waiting for input.")
             return False # Indicate input was not processed
 
-        self.current_delta = self.history[-1] if self.history else None
+        delta = self.current_delta = self.history[-1]
         try:
-            return self._provide_input(input_data)
+            taken = self._provide_input(input_data)
         finally:
             self.current_delta = None
+        if self.state == "input_wait":
+            self._last_env.setdefault("rejected", []).append(input_data)
+        else:
+            self._last_env["in"] = input_data
+            self._complete_record(delta["record"], delta)
+        return taken
 
     def _provide_input(self, input_data):
         syscall_code = self.registers[2] # Check which syscall was waiting
         success = False
         try:
             if syscall_code == 5: # read_int
-                value = int(input_data.strip()) # Attempt to parse integer
+                value = _parse_int_input(input_data.strip(_TRIMMED))
                 if not (-(1 << 31) <= value < (1 << 31)):
                     raise RejectedInput(f"{value} does not fit in 32 bits. Enter an integer from {-(1 << 31)} to {(1 << 31) - 1}.")
                 self._set_register(2, value) # Store result in $v0
-                self.persistent_output += input_data.strip() + "\n" # Echo input
+                self._print(input_data.strip(_TRIMMED) + "\n") # Echo input
                 success = True
                 logger.info(f"Syscall read_int: Received '{input_data}', stored {value} in $v0.")
             elif syscall_code == 6: # read_float -> $f0
-                value = float(input_data.strip())
+                value = _parse_float_input(input_data.strip(_TRIMMED))
                 self._set_fpr(0, float_to_bits32(value))
-                self.persistent_output += input_data.strip() + "\n"
+                self._print(input_data.strip(_TRIMMED) + "\n")
                 success = True
             elif syscall_code == 7: # read_double -> $f0/$f1
-                value = float(input_data.strip())
+                value = _parse_float_input(input_data.strip(_TRIMMED))
                 self._set_fpr_double(0, value)
-                self.persistent_output += input_data.strip() + "\n"
+                self._print(input_data.strip(_TRIMMED) + "\n")
                 success = True
             elif syscall_code == 12: # read_char -> $v0
                 if not input_data:
                     raise RejectedInput("Enter a character.")
                 self._set_register(2, ord(input_data[0]) & 0xFF)
-                self.persistent_output += input_data[0]
+                self._print(input_data[0])
                 success = True
             elif syscall_code == 8: # read_string
                  # As MARS: at most $a1 - 1 characters, then a newline if there is room, then a NUL.
@@ -1130,10 +995,18 @@ class MipsSimulator:
                  room = to_signed_32(self.registers[5]) - 1
                  text = input_data[:max(room, 0)]
                  stored = text + ("\n" if len(text) < room else "") + ("\0" if room >= 0 else "")
-                 self.persistent_output += input_data + "\n" # Echo the line as typed
+                 self._print(input_data + "\n") # Echo the line as typed
                  logger.info(f"Syscall read_string: Received '{input_data}', storing {stored!r}")
-                 for i, char in enumerate(stored):
-                     if not self.write_memory(buffer_addr + i, _signed_bits(ord(char), 8), 1): raise MemoryError("Failed to write character")
+                 self._store_bytes(buffer_addr, bytes(ord(char) & 0xFF for char in stored))
+                 success = True
+            elif syscall_code == 14: # read from descriptor 0: up to $a2 bytes of the line and its
+                 # newline; the next reads get the rest
+                 files = self._files()
+                 files.stdin = bytes(ord(char) & 0xFF for char in input_data + "\n")   # as read_string stores it
+                 data = files.read(STDIN, self.registers[6])
+                 self._print(input_data + "\n")
+                 self._set_register(2, len(data))
+                 self._store_bytes(self.registers[5], data)
                  success = True
             else:
                  logger.error(f"Provide_input called while waiting, but syscall code {syscall_code} is not a read syscall.")
@@ -1149,7 +1022,7 @@ class MipsSimulator:
         except ValueError as e: # Catch parsing errors (e.g., int("abc"))
             logger.error(f"Invalid input provided for syscall {syscall_code}: '{input_data}'. Error: {e}")
             expected = INPUT_EXPECTED.get(syscall_code, "valid input")
-            shown = input_data.strip()
+            shown = input_data.strip(_TRIMMED)
             if isinstance(e, RejectedInput): self.error_message = str(e)
             elif shown: self.error_message = f'"{shown}" is not {expected}. Enter {expected}.'
             else: self.error_message = f"Enter {expected}."
@@ -1157,7 +1030,14 @@ class MipsSimulator:
             self.input_needed = True # Still need input
             self.state = "input_wait" # Remain waiting
             return False # Indicate input was NOT successfully processed
-        except Exception as e: # Catch memory errors or others
+        except AddressError as e: # read_string into a bad buffer: an exception on the syscall, as in MARS
+            self.input_needed = False
+            self.state = "paused" # if a handler is loaded, execution continues there
+            try:
+                self._raise_exception(EXC_ADES, str(e), bad_vaddr=e.address)
+            except HardwareException:
+                return True # the input was taken; the program faulted
+        except Exception as e:
             self._runtime_error(f"Error processing provided input for syscall {syscall_code}: {e}")
             return False # Indicate input processing failed
 
@@ -1181,6 +1061,10 @@ class MipsSimulator:
                 if addr in self.watchpoints:
                     logger.info(f"Watchpoint hit at memory address 0x{addr:08x}")
                     return True
+            for start, old in last_delta["blocks"]:
+                if any(start <= addr < start + len(old) for addr in self.watchpoints):
+                    logger.info(f"Watchpoint hit in the block stored at 0x{start:08x}")
+                    return True
             for reg in last_delta["registers_modified"]:
                 if reg in self.watchpoints:
                     logger.info(f"Watchpoint hit at register ${reg}")
@@ -1191,14 +1075,14 @@ class MipsSimulator:
         return False
 
     def yield_state(self, step_limit=MAX_STEPS, min_interval=None, clock=time.monotonic,
-                    on_idle=None, idle_interval=0.005, prepared=False):
+                    idle_interval=None, prepared=False):
         """Generator that runs the program and yields simulator states.
 
         min_interval=None: yield after every instruction.
         min_interval=<seconds>: yield at most once per interval while running, and always
         yield the final state (paused / finished / error / input_wait / breakpoint).
-        on_idle: called about every idle_interval seconds so a cooperative server can
-        service other requests (e.g. a pause request) during a long run.
+        idle_interval=<seconds>: also yield None about that often, so the caller can serve
+        other requests (e.g. a pause request) during a long run.
         prepared=True: prepare_run() was already called by the caller."""
         if not prepared:
             if not self.prepare_run():
@@ -1240,8 +1124,8 @@ class MipsSimulator:
                 if now - last_emit >= min_interval:
                     last_emit = now
                     yield self.get_state()
-                if on_idle is not None and now - last_idle >= idle_interval:
-                    on_idle()
+                if idle_interval is not None and now - last_idle >= idle_interval:
+                    yield None
                     last_idle = clock()
 
         if steps_taken_this_run >= step_limit and self.state == "running":
@@ -1278,7 +1162,7 @@ class MipsSimulator:
             "fpu": sorted(d.get("fpu_modified", {})),
             "hi": bool(d.get("hi_w", False)),
             "lo": bool(d.get("lo_w", False)),
-            "memory": [dict(m) for m in d.get("mem_writes", [])[:64]],
+            "memory": [dict(m) for m in d.get("mem_writes", [])[:SHOWN_WRITES]],
         }
 
     def get_state(self):
@@ -1288,7 +1172,7 @@ class MipsSimulator:
         MAX_MEM_WORDS = 256 # Limit total words shown
         # Define desired view ranges, limit sizes
         data_view_start = self.data_base
-        data_view_end_desired = min(self.data_base + 256, self.program_break + 128)
+        data_view_end_desired = min(self.data_base + 256, _word_align(self.data_base + len(self.data_segment)) + 128)
         data_view_end = min(data_view_end_desired, data_view_start + (MAX_MEM_WORDS // 2) * 4)
         stack_view_top = STACK_START + 4
         sp_val = self.registers[29]
@@ -1332,7 +1216,8 @@ class MipsSimulator:
             "state": self.state,
             "error": self.error_message,
             "exit_code": self.exit_code,
-            "output": self.persistent_output, # Return accumulated output
+            "output": self.persistent_output, # What the console shows
+            "output_dropped": self.output_dropped, # Characters before that which are no longer kept
             "input_needed": self.input_needed,
             "memory_view": mem_view,
             "steps": self.steps_executed,
@@ -1354,15 +1239,3 @@ class MipsSimulator:
         return state_data
 
 # --- End MipsSimulator Class ---
-
-# Helper function to convert unsigned 32-bit int to signed int
-def to_signed_32(unsigned_val):
-    """Converts a 32-bit unsigned value (0 to 0xFFFFFFFF) to its signed equivalent."""
-    # Ensure value is treated as 32-bit unsigned first
-    unsigned_val &= 0xFFFFFFFF
-    if unsigned_val >= (1 << 31): # Check if sign bit (bit 31) is set
-        # Calculate two's complement negative value
-        return unsigned_val - (1 << 32)
-    else:
-        # Value is positive
-        return unsigned_val

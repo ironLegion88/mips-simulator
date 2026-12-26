@@ -4,32 +4,44 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
+    "dev:http": "node --env-file=http.env node_modules/next/dist/bin/next dev --turbopack",
+    "engine": "node scripts/copy-engine.mjs --dev",
+    "static": "node scripts/copy-monaco.mjs && node scripts/copy-notices.mjs",
     "build": "next build",
-    "start": "next start",
-    "lint": "next lint",
-    "predev": "node scripts/copy-monaco.mjs",
-    "prebuild": "node scripts/copy-monaco.mjs"
+    "start": "wrangler dev --port 3000",
+    "lint": "next lint --dir src --dir tests",
+    "test": "vitest run",
+    "test:pages": "playwright test",
+    "predev": "npm run static && npm run engine",
+    "predev:http": "npm run static",
+    "prebuild": "npm run static && node scripts/copy-engine.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
     "lucide-react": "^1.46.0",
     "monaco-editor": "^0.52.2",
     "next": "15.5.31",
+    "pyodide": "314.0.8",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "socket.io-client": "^4.8.3",
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/eslintrc": "^3",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4.3.3",
-    "@types/node": "^20",
+    "@types/node": "^22.20.8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "15.5.31",
+    "playwright-core": "^1.66.1",
     "postcss": "^8.5.28",
     "tailwindcss": "^4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
   }
 }

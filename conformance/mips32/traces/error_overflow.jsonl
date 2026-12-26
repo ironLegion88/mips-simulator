@@ -1,0 +1,5 @@
+{"image":{"data":"","data_base":"0x10010000","entry":"0x00400000","text":["0x3c087fff","0x3508ffff","0x21080001"],"text_base":"0x00400000"},"isa":"mips32","machine":{"byte_order":"little","delay_slots":false},"reset":{"brk":"0x10040000","cp0":[[12,"0x0000ff11"]],"gpr":[[28,"0x10008000"],[29,"0x7fffeffc"]]},"source":"conformance/mips32/programs/error_overflow.asm","trace":"opcodile-retire","version":1}
+{"gpr":[[8,"0x7fff0000"]],"insn":"0x3c087fff","name":"lui","next_pc":"0x00400004","order":0,"pc":"0x00400000"}
+{"gpr":[[8,"0x7fffffff"]],"insn":"0x3508ffff","name":"ori","next_pc":"0x00400008","order":1,"pc":"0x00400004"}
+{"cp0":[[12,"0x0000ff13"],[13,"0x00000030"],[14,"0x00400008"]],"halt":"error","insn":"0x21080001","name":"addi","next_pc":"0x00400008","order":2,"pc":"0x00400008","trap":{"exc":12}}
+{"end":{"message":"Runtime exception at 0x00400008: arithmetic overflow","records":3,"state":"error"}}

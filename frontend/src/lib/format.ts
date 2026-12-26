@@ -1,7 +1,8 @@
 export const TEXT_BASE = 0x00400000;
+export const DATA_SEGMENT = 0x10000000; // $gp points into the part of it below DATA_BASE
 export const DATA_BASE = 0x10010000;
 export const HEAP_BASE = 0x10040000;
-export const STACK_TOP = 0x7ffffffc; // initial $sp in this simulator (backend STACK_START)
+export const STACK_TOP = 0x7fffeffc; // initial $sp in this simulator (backend STACK_START)
 export const KERNEL_BASE = 0x80000000;
 export const MMIO_BASE = 0xffff0000;
 
@@ -60,11 +61,10 @@ export function asciiOf(v: number): string {
   return wordBytes(v).map((b) => (b >= 32 && b < 127 ? String.fromCharCode(b) : '·')).join('');
 }
 
+/** An address typed by hand: hex, as addresses are everywhere in the app, with or without 0x. */
 export function parseAddress(text: string): number | null {
-  const t = text.trim().toLowerCase().replace(/_/g, '');
-  if (!t) return null;
-  const n = t.startsWith('0x') ? parseInt(t.slice(2), 16) : /^[0-9a-f]+$/.test(t) && /[a-f]/.test(t) ? parseInt(t, 16) : parseInt(t, 10);
-  return Number.isFinite(n) ? u32(n) : null;
+  const digits = text.trim().toLowerCase().replace(/_/g, '').replace(/^0x/, '');
+  return /^[0-9a-f]{1,8}$/.test(digits) ? parseInt(digits, 16) : null;
 }
 
 export function segmentOf(addr: number): string {
@@ -73,7 +73,16 @@ export function segmentOf(addr: number): string {
   if (a >= KERNEL_BASE) return 'kernel';
   if (a >= 0x7f000000) return 'stack';
   if (a >= HEAP_BASE) return 'heap';
-  if (a >= DATA_BASE) return '.data';
+  if (a >= DATA_SEGMENT) return '.data';
   if (a >= TEXT_BASE) return '.text';
   return 'reserved';
+}
+
+/** What each kind of read syscall waits for, with an example where one helps. */
+const WANTED: Record<string, [what: string, like?: string]> = {
+  int: ['an integer', '5 or -12'], float: ['a decimal number', '3.75'], double: ['a decimal number', '3.75'], string: ['a line of text'], char: ['a single character'],
+};
+export function wanted(kind: string | null | undefined, example = false): string {
+  const [what, like] = WANTED[kind ?? ''] ?? ['input'];
+  return example && like ? `${what}, like ${like}` : what;
 }

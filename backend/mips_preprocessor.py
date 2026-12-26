@@ -1,11 +1,23 @@
 import re
 import logging
 
+from backend.isa.mips32._table import INSTRUCTIONS
+from backend.mips_consts import split_operands
+
 logger = logging.getLogger(__name__)
 
 _EQV_RE = re.compile(r'^\s*(?:[A-Za-z_]\w*\s*:\s*)?\.eqv(?:\s+(.*))?$', re.IGNORECASE)
-_EQV_OPERANDS_RE = re.compile(r'^([A-Za-z_]\w*)\s*,?\s*(.*)$')
+_EQV_OPERANDS_RE = re.compile(r'^([^\s,]+)\s*,?\s*(.*)$')
+_EQV_NAME_RE = re.compile(r'[A-Za-z_]\w*')
+_MNEMONICS = {entry["name"] for entry in INSTRUCTIONS}
 _MAX_EQV_ROUNDS = 32
+# Far more than a program needs. Names that stand for others twice, or a macro that calls itself twice, grow without end
+MAX_MACRO_LINES = 50_000        # that the macro calls of a program put in
+MAX_SUBSTITUTED = 100_000       # characters of a line with names or macro arguments put in
+
+
+class _ExpansionError(Exception):
+    """Ends the expansion of a program's macros. Its arguments are those of _add_error."""
 
 
 def _identifiers(line):
@@ -57,7 +69,7 @@ class MipsPreprocessor:
     def _add_error(self, message, line_obj=None):
         error = {"message": message}
         if line_obj:
-            error.update(line=line_obj['line_num'], text=line_obj['text'])
+            error.update(line=line_obj['line_num'], text=line_obj['text'], file=line_obj['filename'])
         self.errors.append(error)
         logger.error(f"Preprocessor error: {message}")
 
@@ -85,6 +97,12 @@ class MipsPreprocessor:
             self._add_error(".eqv needs a name and a value, as in '.eqv SIZE 10'", line_obj)
             return
         name, value = m.group(1), m.group(2).strip()
+        if name.lower() in _MNEMONICS:
+            self._add_error(f"'{name}' is an instruction, so it cannot be a name in .eqv", line_obj)
+            return
+        if not _EQV_NAME_RE.fullmatch(name):
+            self._add_error(f"'{name}' cannot be a name in .eqv: use letters, digits and _", line_obj)
+            return
         if any(value[s:e] == name for s, e in _identifiers(value)):
             self._add_error(f"Cannot substitute {name} for itself in .eqv directive", line_obj)
         elif name in symbols and symbols[name] != value:
@@ -97,8 +115,14 @@ class MipsPreprocessor:
             spans = [(s, e) for s, e in _identifiers(text) if text[s:e] in symbols]
             if not spans:
                 return text
-            for s, e in reversed(spans):
-                text = text[:s] + symbols[text[s:e]] + text[e:]
+            if len(text) + sum(len(symbols[text[s:e]]) for s, e in spans) > MAX_SUBSTITUTED:
+                self._add_error(f"The .eqv names on this line stand for more than {MAX_SUBSTITUTED} characters", line_obj)
+                return text
+            pieces, end = [], 0
+            for s, e in spans:
+                pieces += text[end:s], symbols[text[s:e]]
+                end = e
+            text = "".join(pieces) + text[end:]
         self._add_error("The .eqv names on this line refer to each other without end", line_obj)
         return text
 
@@ -127,6 +151,7 @@ class MipsPreprocessor:
         processed_lines = []
         in_macro_def = False
         current_macro_name = ""
+        current_macro_line = None
         current_macro_args = []
         current_macro_body = []
         
@@ -135,11 +160,13 @@ class MipsPreprocessor:
         
         for line_obj in merged_lines:
             line_text = line_obj['text']
+            code = _strip_comment(line_text)
             if not in_macro_def:
-                match = macro_def_re.match(line_text)
+                match = macro_def_re.match(code)
                 if match:
                     in_macro_def = True
                     current_macro_name = match.group(1)
+                    current_macro_line = line_obj
                     args_str = match.group(2)
                     if args_str:
                         current_macro_args = [arg.strip() for arg in args_str.split(',')]
@@ -149,7 +176,7 @@ class MipsPreprocessor:
                 else:
                     processed_lines.append(line_obj)
             else:
-                if macro_end_re.match(line_text):
+                if macro_end_re.match(code):
                     in_macro_def = False
                     self.macros[current_macro_name] = {
                         "args": current_macro_args,
@@ -159,19 +186,22 @@ class MipsPreprocessor:
                     current_macro_body.append(line_text)
                     
         if in_macro_def:
-            self._add_error(f"Unclosed macro definition for '{current_macro_name}'")
+            self._add_error(f"Unclosed macro definition for '{current_macro_name}'", current_macro_line)
             
         if self.errors:
             return []
 
-        expanded_lines = self._expand_lines(processed_lines, depth=0)
-        return expanded_lines
+        self._macro_lines = 0
+        try:
+            return self._expand_lines(processed_lines, depth=0)
+        except _ExpansionError as e:
+            self._add_error(*e.args)
+            return []
 
     def _expand_lines(self, lines: list[dict], depth: int) -> list[dict]:
         if depth > 100:
-            self._add_error("Maximum macro recursion depth exceeded.")
-            return []
-            
+            raise _ExpansionError("Maximum macro recursion depth exceeded.", lines[0] if lines else None)
+
         expanded = []
         
         for line_obj in lines:
@@ -181,20 +211,15 @@ class MipsPreprocessor:
                 expanded.append(line_obj)
                 continue
                 
-            parts = re.split(r'\s+', line_stripped, maxsplit=1)
-            first_word = parts[0].split('#')[0].strip()
-            
-            label_match = re.match(r'^\s*([a-zA-Z_][a-zA-Z0-9_]*):\s*(.*)', line)
-            
-            check_word = first_word
-            args_str = parts[1] if len(parts) > 1 else ""
+            code = _strip_comment(line)
+            label_match = re.match(r'^\s*([a-zA-Z_][a-zA-Z0-9_]*):\s*(.*)', code)
             prefix = ""
             
             if label_match:
                 prefix = line[:line.find(label_match.group(1)) + len(label_match.group(1)) + 1] # "label:"
                 remainder = label_match.group(2).strip()
             else:
-                remainder = line_stripped
+                remainder = code.strip()
                 
             macro_name = ""
             args_str = ""
@@ -210,24 +235,26 @@ class MipsPreprocessor:
                 macro_name = macro_name[1:]
             
             if macro_name in self.macros:
-                call_args = [arg.strip() for arg in args_str.split(',')] if args_str else []
+                call_args = split_operands(args_str)
                 macro_def = self.macros[macro_name]
                 
-                if len(call_args) == 1 and call_args[0] == "":
-                    call_args = []
-                
                 if len(call_args) != len(macro_def["args"]):
-                    self._add_error(f"Macro '{macro_name}' expects {len(macro_def['args'])} arguments, got {len(call_args)} at {line_obj['filename']}:{line_obj['line_num']}")
+                    self._add_error(f"Macro '{macro_name}' expects {len(macro_def['args'])} arguments, got {len(call_args)}", line_obj)
                     expanded.append(line_obj)
                     continue
                     
                 arg_map = dict(zip(macro_def["args"], call_args))
+                names = re.compile(r'\b(?:' + '|'.join(map(re.escape, arg_map)) + r')\b') if arg_map else None
                 
+                self._macro_lines += len(macro_def["body"])
+                if self._macro_lines > MAX_MACRO_LINES:
+                    raise _ExpansionError(f"The macros of this program expand to more than {MAX_MACRO_LINES} lines", line_obj)
+
                 substituted_body = []
                 for b_line in macro_def["body"]:
-                    sub_line = b_line
-                    for arg_name, arg_val in arg_map.items():
-                        sub_line = re.sub(r'\b' + re.escape(arg_name) + r'\b', arg_val, sub_line)
+                    sub_line = names.sub(lambda m: arg_map[m.group()], b_line) if names else b_line
+                    if len(sub_line) > MAX_SUBSTITUTED:
+                        raise _ExpansionError(f"The arguments of macro '{macro_name}' grow to more than {MAX_SUBSTITUTED} characters", line_obj)
                     # Use the line_num and filename from the macro CALL site
                     # so that errors in macro expansion point to the invocation.
                     substituted_body.append({

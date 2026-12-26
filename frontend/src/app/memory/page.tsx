@@ -2,16 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import { api } from '@/lib/api';
 import { DATA_BASE, HEAP_BASE, KERNEL_BASE, MMIO_BASE, STACK_TOP, TEXT_BASE, hex, parseAddress, segmentOf } from '@/lib/format';
+import { EngineError } from '@/lib/engine';
 import { decode } from '@/lib/mips';
-import { lineForAddress, useStudio } from '@/lib/store';
+import { engine, lineForAddress, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import WordGrid from '@/components/inspector/WordGrid';
+import Page from '@/components/shell/Page';
+import Segmented from '@/components/ui/Segmented';
+import Sideways from '@/components/ui/Sideways';
 import type { CacheState, SimConfig } from '@/lib/types';
 
 const SEGMENTS = [
-  { id: 'mmio', name: 'Memory-mapped I/O', base: MMIO_BASE, note: 'keyboard and display registers' },
+  { id: 'mmio', name: 'Memory-mapped I/O', base: MMIO_BASE, note: 'for devices; none is attached' },
   { id: 'kernel', name: 'Kernel', base: KERNEL_BASE, note: 'exception handler at 0x80000180' },
   { id: 'stack', name: 'Stack', base: STACK_TOP, note: 'grows down from here' },
   { id: 'heap', name: 'Heap', base: HEAP_BASE, note: 'grows up as sbrk asks for memory' },
@@ -39,7 +42,7 @@ function AddressMap({ target, go }: { target: number; go: (a: number) => void })
           return (
             <li key={s.id}>
               <button onClick={() => go(s.id === 'stack' ? Math.max(0, (regs[29] >>> 0) - 32) : s.base)}
-                className={`w-full text-left rounded-lg border px-3 py-2.5 flex flex-col gap-0.5 transition-colors ${on ? 'border-ink bg-sheet' : 'border-rule hover:border-rule-2 hover:bg-sheet'}`}>
+                className={`w-full text-left rounded-lg border px-3 py-2.5 flex flex-col gap-0.5 transition-colors ${on ? 'border-ink bg-sheet' : 'border-edge hover:border-ink-3 hover:bg-sheet'}`}>
                 <span className="flex items-baseline gap-2">
                   <span className="text-[13.5px] font-semibold">{s.name}</span>
                   <span className="flex-1" />
@@ -61,6 +64,7 @@ function TextView({ base }: { base: number }) {
   const words = assembled?.machine_code ?? [];
   const start = Math.max(0, Math.floor((base - TEXT_BASE) / 4));
   const rows = words.slice(start, start + WORDS);
+  if (words.length && !rows.length) return <p className="caption">There are no instructions here: the last one of this program is at {hex(TEXT_BASE + (words.length - 1) * 4)}.</p>;
   if (!rows.length) return <p className="caption">No program text yet. Assemble a program in Code and its instructions appear here, one word per line.</p>;
   return (
     <table className="w-full border-collapse border-y border-rule text-[13px]">
@@ -73,11 +77,11 @@ function TextView({ base }: { base: number }) {
           const line = lineForAddress(assembled, a);
           const now = live && a === pc;
           return (
-            <tr key={a} className={`border-b border-rule last:border-b-0 ${now ? 'bg-highlight/60' : ''}`}>
-              <td className="py-1 pl-3 mono text-ink-3">{hex(a)}</td>
+            <tr key={a} className={`border-b border-rule last:border-b-0 ${now ? 'bg-highlight text-[#1B1F24]' : ''}`}>
+              <td className={`py-1 pl-3 mono ${now ? '' : 'text-ink-3'}`}>{hex(a)}</td>
               <td className="py-1 mono">{hex(word).slice(2)}</td>
               <td className="py-1 mono">{decode(word).text}</td>
-              <td className="py-1 pr-3 text-ink-3"><span className="text-[12px] mr-2">{line ? `line ${line}` : ''}</span><span className="mono text-[12.5px]">{line ? sourceLines[line - 1]?.split('#')[0].trim() : ''}</span></td>
+              <td className={`py-1 pr-3 ${now ? '' : 'text-ink-3'}`}><span className="text-[12px] mr-2">{line ? `line ${line}` : ''}</span><span className="mono text-[12.5px]">{line ? sourceLines[line - 1]?.split('#')[0].trim() : ''}</span></td>
             </tr>
           );
         })}
@@ -91,7 +95,7 @@ function CachePanel() {
   const [level, setLevel] = useState<'l1d' | 'l1i'>('l1d');
   const cache: CacheState | undefined = sim?.cache?.[level];
   const cfg = sim?.config;
-  if (!cache || !cfg) return <p className="caption">The connected simulator does not report cache state yet. Update the backend to explore the L1 caches here.</p>;
+  if (!cache || !cfg) return <p className="caption">The L1 caches appear here once the simulator has started.</p>;
   const conf = level === 'l1d' ? cfg.l1d : cfg.l1i;
   const sets = conf.size / conf.block / conf.assoc;
   const offBits = Math.log2(conf.block), idxBits = Math.log2(sets), tagBits = 32 - offBits - idxBits;
@@ -106,12 +110,7 @@ function CachePanel() {
     <section aria-labelledby="cache-h" className="flex flex-col gap-4 min-w-0">
       <div className="flex items-center gap-3">
         <h2 id="cache-h" className="m-0 text-[15px] font-bold mr-auto">Cache</h2>
-        <div role="tablist" aria-label="Cache level" className="inline-flex p-0.5 rounded-lg bg-figure">
-          {(['l1d', 'l1i'] as const).map((l) => (
-            <button key={l} role="tab" aria-selected={level === l} onClick={() => setLevel(l)}
-              className={`h-7 px-3 rounded-md text-[12.5px] ${level === l ? 'bg-sheet text-ink font-semibold' : 'text-ink-2'}`}>{l === 'l1d' ? 'L1 data' : 'L1 instruction'}</button>
-          ))}
-        </div>
+        <Segmented label="Cache" size="sm" value={level} options={[{ value: 'l1d', label: 'L1 data' }, { value: 'l1i', label: 'L1 instruction' }]} onChange={setLevel} />
       </div>
 
       <div className="grid grid-cols-2 gap-2">
@@ -122,7 +121,7 @@ function CachePanel() {
         ].map((f) => (
           <label key={f.key} className="flex flex-col gap-1 text-[12px] text-ink-2">
             {f.label}
-            <select value={f.v} onChange={(e) => update({ [f.key]: Number(e.target.value) })} className="h-9 px-2 rounded-lg border border-rule-2 bg-sheet text-[13px] text-ink">
+            <select value={f.v} onChange={(e) => update({ [f.key]: Number(e.target.value) })} className="h-9 px-2 rounded-lg border border-edge bg-sheet text-[13px] text-ink">
               {f.opts.map((o) => <option key={o} value={o}>{f.show(o)}</option>)}
             </select>
           </label>
@@ -130,7 +129,7 @@ function CachePanel() {
         {level === 'l1d' && (
           <label className="flex flex-col gap-1 text-[12px] text-ink-2">
             Write policy
-            <select value={cfg.l1d.write_policy} onChange={(e) => update({ write_policy: e.target.value as 'write-back' | 'write-through' })} className="h-9 px-2 rounded-lg border border-rule-2 bg-sheet text-[13px] text-ink">
+            <select value={cfg.l1d.write_policy} onChange={(e) => update({ write_policy: e.target.value as 'write-back' | 'write-through' })} className="h-9 px-2 rounded-lg border border-edge bg-sheet text-[13px] text-ink">
               <option value="write-back">write-back</option><option value="write-through">write-through</option>
             </select>
           </label>
@@ -169,21 +168,23 @@ function CachePanel() {
       <div className="flex flex-col gap-1.5">
         <p className="m-0 text-[12.5px] text-ink-2">Sets holding data {cache.sets.length === 0 && '(none yet)'}</p>
         {cache.sets.length > 0 && (
-          <table className="w-full border-collapse border-y border-rule mono text-[12.5px]">
-            <thead><tr className="text-[11px] text-ink-3 text-left border-b border-rule font-sans"><th className="py-1 font-semibold">Set</th>{Array.from({ length: conf.assoc }, (_, i) => <th key={i} className="py-1 font-semibold">Way {i}</th>)}</tr></thead>
-            <tbody>
-              {cache.sets.slice(0, 24).map((set) => (
-                <tr key={set.index} className={`border-b border-rule last:border-b-0 ${cache.last?.set === set.index ? 'bg-control-tint' : ''}`}>
-                  <td className="py-1 pr-2 text-ink-2">{set.index}</td>
-                  {set.ways.map((wy, i) => (
-                    <td key={i} className="py-1 pr-2">
-                      {wy.valid ? <span>{hex(wy.tag, Math.ceil(tagBits / 4)).slice(2)}{wy.dirty && <span className="font-sans text-[10.5px] text-ink-3 ml-1">dirty</span>}</span> : <span className="text-ink-3">empty</span>}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <Sideways label="Cache sets" rest="the ways">
+            <table className="w-full border-collapse border-y border-rule mono text-[12.5px]">
+              <thead><tr className="text-[11px] text-ink-3 text-left border-b border-rule font-sans"><th className="py-1 font-semibold">Set</th>{Array.from({ length: conf.assoc }, (_, i) => <th key={i} className="py-1 font-semibold">Way {i}</th>)}</tr></thead>
+              <tbody>
+                {cache.sets.slice(0, 24).map((set) => (
+                  <tr key={set.index} className={`border-b border-rule last:border-b-0 ${cache.last?.set === set.index ? 'bg-control-tint' : ''}`}>
+                    <td className="py-1 pr-2 text-ink-2">{set.index}</td>
+                    {set.ways.map((wy, i) => (
+                      <td key={i} className="py-1 pr-2">
+                        {wy.valid ? <span>{hex(wy.tag, Math.ceil(tagBits / 4)).slice(2)}{wy.dirty && <span className="font-sans text-[10.5px] text-ink-3 ml-1">dirty</span>}</span> : <span className="text-ink-3">empty</span>}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Sideways>
         )}
       </div>
     </section>
@@ -194,6 +195,7 @@ export default function MemoryPage() {
   const { sim, live, changeTick, regs } = useMachine();
   const [target, setTarget] = useState<number>(DATA_BASE);
   const [goto, setGoto] = useState('');
+  const [notAnAddress, setNotAnAddress] = useState<string | null>(null);
   const [view, setView] = useState<'words' | 'bytes'>('words');
   const [follow, setFollow] = useState(false);
   const [words, setWords] = useState<(number | undefined)[]>([]);
@@ -205,12 +207,13 @@ export default function MemoryPage() {
   const load = useCallback(async () => {
     if (segmentOf(base) === '.text') return;
     try {
-      const r = await api.memory(base, WORDS);
+      const r = await engine.memory(base, WORDS);
       setWords(r.words); setFetchErr(null);
-    } catch {
+    } catch (e) {
       const mv = sim?.memory_view ?? {};
       setWords(Array.from({ length: WORDS }, (_, i) => mv[String(base + i * 4)]));
-      setFetchErr('Showing only the words the simulator already reported; update the backend to read any address.');
+      const why = e instanceof EngineError && e.kind === 'refused' ? `The simulator did not read this memory: ${e.message}` : 'The simulator could not be asked.';
+      setFetchErr(`${why} Only the words it has already reported are shown.`);
     }
   }, [base, sim]);
 
@@ -228,7 +231,8 @@ export default function MemoryPage() {
   const isText = segmentOf(base) === '.text';
 
   return (
-    <div className="h-full overflow-auto">
+    <Page>
+      <h1 className="sr-only">Memory</h1>
       <div className="max-w-[1600px] mx-auto px-5 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_340px] gap-x-8 gap-y-8">
         <AddressMap target={base} go={(a) => { setFollow(false); setTarget(a); }} />
 
@@ -237,26 +241,29 @@ export default function MemoryPage() {
             <div className="flex flex-col mr-auto">
               <h2 id="view-h" className="m-0 text-[20px] font-bold tracking-[-0.01em]">{hex(base)} <span className="text-[14px] font-normal text-ink-2">in {segmentOf(base)}</span></h2>
             </div>
-            <form onSubmit={(e) => { e.preventDefault(); const a = parseAddress(goto); if (a !== null) { setFollow(false); setTarget(a); } }} className="flex items-end gap-2">
+            <form onSubmit={(e) => { e.preventDefault(); const a = parseAddress(goto); setNotAnAddress(a === null ? goto.trim() : null); if (a !== null) { setFollow(false); setTarget(a); } }} className="flex items-end gap-2">
               <label className="flex flex-col gap-1 text-[12px] text-ink-2">Go to address
-                <input value={goto} onChange={(e) => setGoto(e.target.value)} placeholder="0x10010000" className="h-9 w-40 px-2.5 rounded-lg border border-rule-2 bg-sheet mono text-[13px] text-ink" />
+                <input value={goto} onChange={(e) => { setGoto(e.target.value); setNotAnAddress(null); }} placeholder="0x10010000" spellCheck={false}
+                  aria-invalid={notAnAddress !== null || undefined} aria-describedby={notAnAddress !== null ? 'goto-error' : undefined}
+                  className={`h-9 w-40 px-2.5 rounded-lg border bg-sheet mono text-[13px] text-ink ${notAnAddress !== null ? 'border-correction' : 'border-edge'}`} />
               </label>
-              <button className="h-9 px-3 rounded-lg border border-rule-2 bg-sheet text-[13px] hover:border-ink-3">Show</button>
+              <button className="h-9 px-3 rounded-lg border border-edge bg-sheet text-[13px] hover:border-ink-3">Show</button>
             </form>
             {!isText && (
-              <div role="radiogroup" aria-label="Show as" className="inline-flex p-0.5 rounded-lg bg-figure">
-                {(['words', 'bytes'] as const).map((v) => (
-                  <button key={v} role="radio" aria-checked={view === v} onClick={() => setView(v)} className={`h-8 px-3 rounded-md text-[12.5px] capitalize ${view === v ? 'bg-sheet text-ink font-semibold' : 'text-ink-2'}`}>{v}</button>
-                ))}
-              </div>
+              <Segmented label="Show as" value={view} options={[{ value: 'words', label: 'Words' }, { value: 'bytes', label: 'Bytes' }]} onChange={setView} />
             )}
             <label className="inline-flex items-center gap-2 text-[13px] h-9 cursor-pointer">
               <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} className="w-4 h-4 accent-[var(--plate)]" /> Follow $sp
             </label>
           </div>
+          {notAnAddress !== null && (
+            <p id="goto-error" role="alert" className="m-0 text-[13px] text-correction">
+              {notAnAddress ? `“${notAnAddress}” is not an address.` : 'Type an address first.'} Addresses are up to 8 hex digits, with or without 0x, such as 10010000.
+            </p>
+          )}
           <div className="flex gap-2">
-            <button onClick={() => setTarget(Math.max(0, base - WORDS * 4))} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-rule text-[12.5px] hover:bg-sheet"><ArrowUp size={14} aria-hidden="true" />Lower addresses</button>
-            <button onClick={() => setTarget(base + WORDS * 4)} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-rule text-[12.5px] hover:bg-sheet"><ArrowDown size={14} aria-hidden="true" />Higher addresses</button>
+            <button onClick={() => setTarget(Math.max(0, base - WORDS * 4))} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge text-[12.5px] hover:border-ink-3 hover:bg-sheet"><ArrowUp size={14} aria-hidden="true" />Lower addresses</button>
+            <button onClick={() => setTarget(base + WORDS * 4)} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge text-[12.5px] hover:border-ink-3 hover:bg-sheet"><ArrowDown size={14} aria-hidden="true" />Higher addresses</button>
           </div>
           {isText ? <TextView base={base} /> : <WordGrid base={base} words={words} changed={changed} marks={marks} view={view} tick={changeTick} />}
           {fetchErr && !isText && <p className="text-[12.5px] text-ink-3">{fetchErr}</p>}
@@ -265,6 +272,6 @@ export default function MemoryPage() {
 
         <div className="lg:col-span-2 xl:col-span-1 xl:border-l xl:border-rule xl:pl-8 max-w-[640px] xl:max-w-none"><CachePanel /></div>
       </div>
-    </div>
+    </Page>
   );
 }

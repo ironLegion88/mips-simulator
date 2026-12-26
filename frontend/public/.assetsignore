@@ -1,0 +1,2 @@
+# The development server's copy of the simulator (npm run engine), which a build on the same machine picks up
+engine/core-dev

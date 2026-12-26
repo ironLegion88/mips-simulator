@@ -1,3 +1,5 @@
+import { MIPS32 } from '@/isa/mips32/table.generated';
+
 export interface RefEntry {
   mn: string;
   syntax: string;
@@ -7,95 +9,15 @@ export interface RefEntry {
   note?: string;
 }
 
-const e = (mn: string, syntax: string, format: RefEntry['format'], group: RefEntry['group'], does: string, note?: string): RefEntry => ({ mn, syntax, format, group, does, note });
-
-export const REFERENCE: RefEntry[] = [
-  e('add', 'add rd, rs, rt', 'R', 'Arithmetic', 'rd ← rs + rt', 'Traps on signed overflow; addu does not. rt can be a constant: the assembler uses addi, or builds the constant in $at.'),
-  e('addu', 'addu rd, rs, rt', 'R', 'Arithmetic', 'rd ← rs + rt, no overflow trap'),
-  e('addi', 'addi rt, rs, imm', 'I', 'Arithmetic', 'rt ← rs + sign-extended imm', 'Traps on signed overflow; addiu does not.'),
-  e('addiu', 'addiu rt, rs, imm', 'I', 'Arithmetic', 'rt ← rs + sign-extended imm, no overflow trap', 'li uses this for small constants.'),
-  e('sub', 'sub rd, rs, rt', 'R', 'Arithmetic', 'rd ← rs − rt', 'Traps on signed overflow.'),
-  e('subu', 'subu rd, rs, rt', 'R', 'Arithmetic', 'rd ← rs − rt, no overflow trap'),
-  e('and', 'and rd, rs, rt', 'R', 'Logic & shifts', 'rd ← rs AND rt'),
-  e('andi', 'andi rt, rs, imm', 'I', 'Logic & shifts', 'rt ← rs AND zero-extended imm'),
-  e('or', 'or rd, rs, rt', 'R', 'Logic & shifts', 'rd ← rs OR rt'),
-  e('ori', 'ori rt, rs, imm', 'I', 'Logic & shifts', 'rt ← rs OR zero-extended imm', 'la pairs it with lui to build a 32-bit address.'),
-  e('xor', 'xor rd, rs, rt', 'R', 'Logic & shifts', 'rd ← rs XOR rt'),
-  e('xori', 'xori rt, rs, imm', 'I', 'Logic & shifts', 'rt ← rs XOR zero-extended imm'),
-  e('nor', 'nor rd, rs, rt', 'R', 'Logic & shifts', 'rd ← NOT (rs OR rt)', 'nor rd, rs, $zero is bitwise NOT.'),
-  e('sll', 'sll rd, rt, shamt', 'R', 'Logic & shifts', 'rd ← rt shifted left by shamt', 'sll $zero, $zero, 0 is the word 0x00000000, nop.'),
-  e('srl', 'srl rd, rt, shamt', 'R', 'Logic & shifts', 'rd ← rt shifted right by shamt, zeros in'),
-  e('sra', 'sra rd, rt, shamt', 'R', 'Logic & shifts', 'rd ← rt shifted right by shamt, sign bit copied in'),
-  e('sllv', 'sllv rd, rt, rs', 'R', 'Logic & shifts', 'rd ← rt << (rs mod 32)'),
-  e('lui', 'lui rt, imm', 'I', 'Logic & shifts', 'rt ← imm in the upper 16 bits, zeros below'),
-  e('slt', 'slt rd, rs, rt', 'R', 'Compare', 'rd ← 1 if rs < rt (signed), else 0'),
-  e('sltu', 'sltu rd, rs, rt', 'R', 'Compare', 'rd ← 1 if rs < rt (unsigned), else 0'),
-  e('slti', 'slti rt, rs, imm', 'I', 'Compare', 'rt ← 1 if rs < sign-extended imm, else 0'),
-  e('lw', 'lw rt, offset(rs)', 'I', 'Memory', 'rt ← the word at rs + offset', 'The address must be a multiple of 4. Every load and store also takes a label, label+N or label(rs); the assembler then forms the address in $at.'),
-  e('lh', 'lh rt, offset(rs)', 'I', 'Memory', 'rt ← the sign-extended halfword at rs + offset', 'The address must be a multiple of 2.'),
-  e('lb', 'lb rt, offset(rs)', 'I', 'Memory', 'rt ← the sign-extended byte at rs + offset'),
-  e('lbu', 'lbu rt, offset(rs)', 'I', 'Memory', 'rt ← the zero-extended byte at rs + offset'),
-  e('sw', 'sw rt, offset(rs)', 'I', 'Memory', 'The word at rs + offset ← rt', 'The address must be a multiple of 4.'),
-  e('sh', 'sh rt, offset(rs)', 'I', 'Memory', 'The halfword at rs + offset ← low 16 bits of rt'),
-  e('sb', 'sb rt, offset(rs)', 'I', 'Memory', 'The byte at rs + offset ← low 8 bits of rt'),
-  e('beq', 'beq rs, rt, label', 'I', 'Branch & jump', 'Branch to label if rs = rt', 'The offset counts words from PC + 4.'),
-  e('bne', 'bne rs, rt, label', 'I', 'Branch & jump', 'Branch to label if rs ≠ rt'),
-  e('blez', 'blez rs, label', 'I', 'Branch & jump', 'Branch if rs ≤ 0'),
-  e('bgtz', 'bgtz rs, label', 'I', 'Branch & jump', 'Branch if rs > 0'),
-  e('bltz', 'bltz rs, label', 'I', 'Branch & jump', 'Branch if rs < 0'),
-  e('bgez', 'bgez rs, label', 'I', 'Branch & jump', 'Branch if rs ≥ 0'),
-  e('j', 'j label', 'J', 'Branch & jump', 'PC ← label', 'The 26-bit target is shifted left 2 and joined to the top 4 bits of PC + 4.'),
-  e('jal', 'jal label', 'J', 'Branch & jump', '$ra ← PC + 4, then PC ← label', 'How procedures are called.'),
-  e('jr', 'jr rs', 'R', 'Branch & jump', 'PC ← rs', 'jr $ra returns from a procedure.'),
-  e('jalr', 'jalr rd, rs', 'R', 'Branch & jump', 'rd ← PC + 4, then PC ← rs'),
-  e('mult', 'mult rs, rt', 'R', 'Multiply & divide', 'HI:LO ← rs × rt (64-bit signed product)'),
-  e('multu', 'multu rs, rt', 'R', 'Multiply & divide', 'HI:LO ← rs × rt (unsigned)'),
-  e('div', 'div rs, rt', 'R', 'Multiply & divide', 'LO ← rs ÷ rt, HI ← rs mod rt', 'Dividing by zero does not trap; HI and LO keep their old values. The pseudo-instruction div rd, rs, rt runs break when rt is zero, then copies LO to rd.'),
-  e('mul', 'mul rd, rs, rt', 'R', 'Multiply & divide', 'rd ← low 32 bits of rs × rt', 'A MIPS32 instruction. As in MARS, HI and LO also receive the high and low words of the 64-bit product.'),
-  e('mfhi', 'mfhi rd', 'R', 'Multiply & divide', 'rd ← HI'),
-  e('mflo', 'mflo rd', 'R', 'Multiply & divide', 'rd ← LO'),
-  e('lwc1', 'lwc1 ft, offset(rs)', 'FI', 'Floating point', 'ft ← the word at rs + offset, into Coprocessor 1'),
-  e('swc1', 'swc1 ft, offset(rs)', 'FI', 'Floating point', 'The word at rs + offset ← ft'),
-  e('add.s', 'add.s fd, fs, ft', 'FR', 'Floating point', 'fd ← fs + ft, single precision'),
-  e('sub.s', 'sub.s fd, fs, ft', 'FR', 'Floating point', 'fd ← fs − ft, single precision'),
-  e('mul.s', 'mul.s fd, fs, ft', 'FR', 'Floating point', 'fd ← fs × ft, single precision'),
-  e('div.s', 'div.s fd, fs, ft', 'FR', 'Floating point', 'fd ← fs ÷ ft, single precision'),
-  e('add.d', 'add.d fd, fs, ft', 'FR', 'Floating point', 'fd ← fs + ft, double precision', 'Doubles use an even–odd register pair.'),
-  e('c.lt.s', 'c.lt.s fs, ft', 'FR', 'Floating point', 'FCC ← fs < ft'),
-  e('bc1t', 'bc1t label', 'FI', 'Floating point', 'Branch if the FP condition flag is set'),
-  e('mtc1', 'mtc1 rt, fs', 'FR', 'Floating point', 'fs ← rt, bits copied unchanged'),
-  e('cvt.s.w', 'cvt.s.w fd, fs', 'FR', 'Floating point', 'fd ← fs converted from integer to single'),
-  e('syscall', 'syscall', 'R', 'System', 'Ask the environment for the service numbered in $v0', 'Arguments go in $a0–$a3 or $f12; results come back in $v0 or $f0.'),
-  e('li', 'li rt, imm', 'pseudo', 'Pseudo', 'rt ← imm', 'Becomes addiu, or lui + ori for constants that need more than 16 bits.'),
-  e('la', 'la rt, label', 'pseudo', 'Pseudo', 'rt ← the address of label', 'Becomes lui + ori. la rt, label(rs) adds rs as well.'),
-  e('move', 'move rd, rs', 'pseudo', 'Pseudo', 'rd ← rs', 'Becomes addu rd, $zero, rs.'),
-  e('blt', 'blt rs, rt, label', 'pseudo', 'Pseudo', 'Branch if rs < rt', 'Becomes slt $at, rs, rt then bne $at, $zero, label. rt can also be a constant, in this and the other compare branches.'),
-  e('bgt', 'bgt rs, rt, label', 'pseudo', 'Pseudo', 'Branch if rs > rt'),
-  e('ble', 'ble rs, rt, label', 'pseudo', 'Pseudo', 'Branch if rs ≤ rt'),
-  e('bge', 'bge rs, rt, label', 'pseudo', 'Pseudo', 'Branch if rs ≥ rt'),
-  e('bltu', 'bltu rs, rt, label', 'pseudo', 'Pseudo', 'Branch if rs < rt (unsigned)', 'Becomes sltu $at, rs, rt then bne $at, $zero, label.'),
-  e('bgtu', 'bgtu rs, rt, label', 'pseudo', 'Pseudo', 'Branch if rs > rt (unsigned)'),
-  e('bleu', 'bleu rs, rt, label', 'pseudo', 'Pseudo', 'Branch if rs ≤ rt (unsigned)'),
-  e('bgeu', 'bgeu rs, rt, label', 'pseudo', 'Pseudo', 'Branch if rs ≥ rt (unsigned)'),
-  e('b', 'b label', 'pseudo', 'Pseudo', 'Branch to label', 'Becomes bgez $zero, label.'),
-  e('beqz', 'beqz rs, label', 'pseudo', 'Pseudo', 'Branch if rs = 0', 'Becomes beq rs, $zero, label.'),
-  e('bnez', 'bnez rs, label', 'pseudo', 'Pseudo', 'Branch if rs ≠ 0', 'Becomes bne rs, $zero, label.'),
-  e('neg', 'neg rd, rs', 'pseudo', 'Pseudo', 'rd ← −rs', 'Becomes sub rd, $zero, rs, so it traps on overflow.'),
-  e('negu', 'negu rd, rs', 'pseudo', 'Pseudo', 'rd ← −rs, no overflow trap', 'Becomes subu rd, $zero, rs.'),
-  e('abs', 'abs rd, rs', 'pseudo', 'Pseudo', 'rd ← |rs|', 'Becomes sra, xor and subu through $at, so it never traps.'),
-  e('not', 'not rd, rs', 'pseudo', 'Pseudo', 'rd ← NOT rs', 'Becomes nor rd, rs, $zero.'),
-  e('seq', 'seq rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← 1 if rs = rt, else 0', 'sne, sge, sgt and sle (and sgeu, sgtu, sleu, unsigned) set rd the same way; rt can be a constant.'),
-  e('sne', 'sne rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← 1 if rs ≠ rt, else 0'),
-  e('sge', 'sge rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← 1 if rs ≥ rt, else 0'),
-  e('sgt', 'sgt rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← 1 if rs > rt, else 0', 'Becomes slt rd, rt, rs.'),
-  e('sle', 'sle rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← 1 if rs ≤ rt, else 0'),
-  e('rol', 'rol rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← rs rotated left by rt bits', 'ror rotates right. rt can be a constant from 0 to 31.'),
-  e('ror', 'ror rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← rs rotated right by rt bits'),
-  e('mulu', 'mulu rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← low 32 bits of rs × rt (unsigned)', 'Becomes multu rs, rt then mflo rd.'),
-  e('rem', 'rem rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← rs mod rt, with the sign of rs', 'Runs break when rt is zero, then copies HI to rd. remu is the unsigned form.'),
-  e('remu', 'remu rd, rs, rt', 'pseudo', 'Pseudo', 'rd ← rs mod rt (unsigned)'),
-  e('nop', 'nop', 'pseudo', 'Pseudo', 'Do nothing for one instruction', 'The all-zero word, sll $zero, $zero, 0.'),
-];
+/** The Learn page's instruction reference: every table entry with a `does` line, in table order. */
+export const REFERENCE: RefEntry[] = MIPS32.instructions.filter((x) => x.does).map((x) => ({
+  mn: x.name,
+  syntax: `${x.name} ${x.syntax}`.trim(),
+  format: x.kind === 'pseudo' ? 'pseudo' : (MIPS32.formats[x.format ?? ''].family as RefEntry['format']),
+  group: x.group as RefEntry['group'],
+  does: x.does ?? '',
+  note: x.note ?? undefined,
+}));
 
 export const REF_BY_MN = new Map(REFERENCE.map((r) => [r.mn, r]));
 
@@ -112,9 +34,31 @@ export const SYSCALLS: { code: number; name: string; args: string; result: strin
   { code: 10, name: 'exit', args: '', result: '' },
   { code: 11, name: 'print_char', args: '$a0 = character', result: '' },
   { code: 12, name: 'read_char', args: '', result: '$v0 = character read' },
-  { code: 13, name: 'open', args: '$a0 = file name, $a1 = flags', result: '$v0 = file descriptor' },
-  { code: 14, name: 'read', args: '$a0 = fd, $a1 = buffer, $a2 = length', result: '$v0 = bytes read' },
-  { code: 15, name: 'write', args: '$a0 = fd, $a1 = buffer, $a2 = length', result: '$v0 = bytes written' },
+  { code: 13, name: 'open', args: '$a0 = file name, $a1 = 0 read, 1 write, 9 append', result: '$v0 = file descriptor, or -1' },
+  { code: 14, name: 'read', args: '$a0 = fd, $a1 = buffer, $a2 = length', result: '$v0 = bytes read, 0 at the end, or -1' },
+  { code: 15, name: 'write', args: '$a0 = fd, $a1 = buffer, $a2 = length', result: '$v0 = bytes written, or -1' },
   { code: 16, name: 'close', args: '$a0 = fd', result: '' },
   { code: 17, name: 'exit2', args: '$a0 = exit code', result: '' },
+];
+
+/** Where the simulator behaves differently from MARS 4.5 on purpose; README.md has the same list. */
+export const MARS_DIFFERENCES: { when: string; here: string; mars: string; why: string }[] = [
+  {
+    when: 'You type something the program cannot read, such as 12abc for an integer',
+    here: 'The console says what is wrong and asks again.',
+    mars: 'The program stops with a runtime exception.',
+    why: 'A typing slip should not cost you the run. No instruction executes until the input is accepted.',
+  },
+  {
+    when: 'cvt.w.s and cvt.w.d turn a fraction into an integer',
+    here: 'They round to the nearest integer, and a half goes to the even one: 2.5 gives 2, 3.5 gives 4. NaN and values that do not fit give 2147483647.',
+    mars: 'They cut the fraction off: 3.5 gives 3. NaN gives 0, and a value that does not fit gives the nearest integer that does.',
+    why: 'MIPS32 processors start in round-to-nearest mode, and cvt.w follows the mode.',
+  },
+  {
+    when: 'A program reads Count, Coprocessor 0 register $9',
+    here: 'It goes up by 1 for each instruction executed.',
+    mars: 'There is no Count, and mfc0 reads 0.',
+    why: 'MIPS32 has the register, and it lets a program measure itself: read it before and after a loop and subtract.',
+  },
 ];

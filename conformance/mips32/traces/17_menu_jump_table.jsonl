@@ -1,0 +1,241 @@
+{"image":{"data":"0a3129206164642020322920737562747261637420203329206d756c7469706c7920203429206469766964652020302920717569740a63686f6963653a200000a800400034004000400040004c0040005800400061203d200062203d2000726573756c743a2000696e76616c69642063686f6963650063616e6e6f7420646976696465206279207a65726f0062796500","data_base":"0x10010000","entry":"0x00400000","text":["0x24020004","0x3c011001","0x34240000","0x0000000c","0x24020005","0x0000000c","0x2c410005","0x1020001a","0x00024080","0x3c011001","0x00280821","0x8c290040","0x01200008","0x0c100030","0x02119020","0x0401000a","0x0c100030","0x02119022","0x04010007","0x0c100030","0x72119002","0x04010004","0x0c100030","0x1220000d","0x0211001a","0x00009012","0x24020004","0x3c011001","0x3424005e","0x0000000c","0x24020001","0x00122021","0x0000000c","0x0401ffde","0x3c011001","0x34240067","0x04010002","0x3c011001","0x34240076","0x24020004","0x0000000c","0x0401ffd6","0x24020004","0x3c011001","0x3424008c","0x0000000c","0x2402000a","0x0000000c","0x24020004","0x3c011001","0x34240054","0x0000000c","0x24020005","0x0000000c","0x00028021","0x24020004","0x3c011001","0x34240059","0x0000000c","0x24020005","0x0000000c","0x00028821","0x03e00008"],"text_base":"0x00400000"},"input":["1","12","30","2","5","9","7","3","-4","6","4","100","7","-1","4","1","0","0"],"isa":"mips32","machine":{"byte_order":"little","delay_slots":false},"reset":{"brk":"0x10040000","cp0":[[12,"0x0000ff11"]],"gpr":[[28,"0x10008000"],[29,"0x7fffeffc"]]},"source":"backend/tests/mars_programs/17_menu_jump_table.asm","trace":"opcodile-retire","version":1}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x00400004","order":0,"pc":"0x00400000"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400008","order":1,"pc":"0x00400004"}
+{"gpr":[[4,"0x10010000"]],"insn":"0x34240000","name":"ori","next_pc":"0x0040000c","order":2,"pc":"0x00400008"}
+{"env":{"out":"\n1) add  2) subtract  3) multiply  4) divide  0) quit\nchoice: "},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400010","order":3,"pc":"0x0040000c"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x00400014","order":4,"pc":"0x00400010"}
+{"env":{"echo":"1\n","in":"1"},"gpr":[[2,"0x00000001"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x00400018","order":5,"pc":"0x00400014"}
+{"gpr":[[1,"0x00000001"]],"insn":"0x2c410005","name":"sltiu","next_pc":"0x0040001c","order":6,"pc":"0x00400018"}
+{"insn":"0x1020001a","name":"beq","next_pc":"0x00400020","order":7,"pc":"0x0040001c"}
+{"gpr":[[8,"0x00000004"]],"insn":"0x00024080","name":"sll","next_pc":"0x00400024","order":8,"pc":"0x00400020"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400028","order":9,"pc":"0x00400024"}
+{"gpr":[[1,"0x10010004"]],"insn":"0x00280821","name":"addu","next_pc":"0x0040002c","order":10,"pc":"0x00400028"}
+{"gpr":[[9,"0x00400034"]],"insn":"0x8c290040","mem":{"addr":"0x10010044","data":"0x00400034","op":"r","size":4},"name":"lw","next_pc":"0x00400030","order":11,"pc":"0x0040002c"}
+{"insn":"0x01200008","name":"jr","next_pc":"0x00400034","order":12,"pc":"0x00400030","taken":true}
+{"gpr":[[31,"0x00400038"]],"insn":"0x0c100030","name":"jal","next_pc":"0x004000c0","order":13,"pc":"0x00400034","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000c4","order":14,"pc":"0x004000c0"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x004000c8","order":15,"pc":"0x004000c4"}
+{"gpr":[[4,"0x10010054"]],"insn":"0x34240054","name":"ori","next_pc":"0x004000cc","order":16,"pc":"0x004000c8"}
+{"env":{"out":"a = "},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000d0","order":17,"pc":"0x004000cc"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x004000d4","order":18,"pc":"0x004000d0"}
+{"env":{"echo":"12\n","in":"12"},"gpr":[[2,"0x0000000c"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x004000d8","order":19,"pc":"0x004000d4"}
+{"gpr":[[16,"0x0000000c"]],"insn":"0x00028021","name":"addu","next_pc":"0x004000dc","order":20,"pc":"0x004000d8"}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000e0","order":21,"pc":"0x004000dc"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x004000e4","order":22,"pc":"0x004000e0"}
+{"gpr":[[4,"0x10010059"]],"insn":"0x34240059","name":"ori","next_pc":"0x004000e8","order":23,"pc":"0x004000e4"}
+{"env":{"out":"b = "},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000ec","order":24,"pc":"0x004000e8"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x004000f0","order":25,"pc":"0x004000ec"}
+{"env":{"echo":"30\n","in":"30"},"gpr":[[2,"0x0000001e"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x004000f4","order":26,"pc":"0x004000f0"}
+{"gpr":[[17,"0x0000001e"]],"insn":"0x00028821","name":"addu","next_pc":"0x004000f8","order":27,"pc":"0x004000f4"}
+{"insn":"0x03e00008","name":"jr","next_pc":"0x00400038","order":28,"pc":"0x004000f8","taken":true}
+{"gpr":[[18,"0x0000002a"]],"insn":"0x02119020","name":"add","next_pc":"0x0040003c","order":29,"pc":"0x00400038"}
+{"insn":"0x0401000a","name":"bgez","next_pc":"0x00400068","order":30,"pc":"0x0040003c","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x0040006c","order":31,"pc":"0x00400068"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400070","order":32,"pc":"0x0040006c"}
+{"gpr":[[4,"0x1001005e"]],"insn":"0x3424005e","name":"ori","next_pc":"0x00400074","order":33,"pc":"0x00400070"}
+{"env":{"out":"result: "},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400078","order":34,"pc":"0x00400074"}
+{"gpr":[[2,"0x00000001"]],"insn":"0x24020001","name":"addiu","next_pc":"0x0040007c","order":35,"pc":"0x00400078"}
+{"gpr":[[4,"0x0000002a"]],"insn":"0x00122021","name":"addu","next_pc":"0x00400080","order":36,"pc":"0x0040007c"}
+{"env":{"out":"42"},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400084","order":37,"pc":"0x00400080"}
+{"insn":"0x0401ffde","name":"bgez","next_pc":"0x00400000","order":38,"pc":"0x00400084","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x00400004","order":39,"pc":"0x00400000"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400008","order":40,"pc":"0x00400004"}
+{"gpr":[[4,"0x10010000"]],"insn":"0x34240000","name":"ori","next_pc":"0x0040000c","order":41,"pc":"0x00400008"}
+{"env":{"out":"\n1) add  2) subtract  3) multiply  4) divide  0) quit\nchoice: "},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400010","order":42,"pc":"0x0040000c"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x00400014","order":43,"pc":"0x00400010"}
+{"env":{"echo":"2\n","in":"2"},"gpr":[[2,"0x00000002"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x00400018","order":44,"pc":"0x00400014"}
+{"gpr":[[1,"0x00000001"]],"insn":"0x2c410005","name":"sltiu","next_pc":"0x0040001c","order":45,"pc":"0x00400018"}
+{"insn":"0x1020001a","name":"beq","next_pc":"0x00400020","order":46,"pc":"0x0040001c"}
+{"gpr":[[8,"0x00000008"]],"insn":"0x00024080","name":"sll","next_pc":"0x00400024","order":47,"pc":"0x00400020"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400028","order":48,"pc":"0x00400024"}
+{"gpr":[[1,"0x10010008"]],"insn":"0x00280821","name":"addu","next_pc":"0x0040002c","order":49,"pc":"0x00400028"}
+{"gpr":[[9,"0x00400040"]],"insn":"0x8c290040","mem":{"addr":"0x10010048","data":"0x00400040","op":"r","size":4},"name":"lw","next_pc":"0x00400030","order":50,"pc":"0x0040002c"}
+{"insn":"0x01200008","name":"jr","next_pc":"0x00400040","order":51,"pc":"0x00400030","taken":true}
+{"gpr":[[31,"0x00400044"]],"insn":"0x0c100030","name":"jal","next_pc":"0x004000c0","order":52,"pc":"0x00400040","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000c4","order":53,"pc":"0x004000c0"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x004000c8","order":54,"pc":"0x004000c4"}
+{"gpr":[[4,"0x10010054"]],"insn":"0x34240054","name":"ori","next_pc":"0x004000cc","order":55,"pc":"0x004000c8"}
+{"env":{"out":"a = "},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000d0","order":56,"pc":"0x004000cc"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x004000d4","order":57,"pc":"0x004000d0"}
+{"env":{"echo":"5\n","in":"5"},"gpr":[[2,"0x00000005"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x004000d8","order":58,"pc":"0x004000d4"}
+{"gpr":[[16,"0x00000005"]],"insn":"0x00028021","name":"addu","next_pc":"0x004000dc","order":59,"pc":"0x004000d8"}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000e0","order":60,"pc":"0x004000dc"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x004000e4","order":61,"pc":"0x004000e0"}
+{"gpr":[[4,"0x10010059"]],"insn":"0x34240059","name":"ori","next_pc":"0x004000e8","order":62,"pc":"0x004000e4"}
+{"env":{"out":"b = "},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000ec","order":63,"pc":"0x004000e8"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x004000f0","order":64,"pc":"0x004000ec"}
+{"env":{"echo":"9\n","in":"9"},"gpr":[[2,"0x00000009"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x004000f4","order":65,"pc":"0x004000f0"}
+{"gpr":[[17,"0x00000009"]],"insn":"0x00028821","name":"addu","next_pc":"0x004000f8","order":66,"pc":"0x004000f4"}
+{"insn":"0x03e00008","name":"jr","next_pc":"0x00400044","order":67,"pc":"0x004000f8","taken":true}
+{"gpr":[[18,"0xfffffffc"]],"insn":"0x02119022","name":"sub","next_pc":"0x00400048","order":68,"pc":"0x00400044"}
+{"insn":"0x04010007","name":"bgez","next_pc":"0x00400068","order":69,"pc":"0x00400048","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x0040006c","order":70,"pc":"0x00400068"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400070","order":71,"pc":"0x0040006c"}
+{"gpr":[[4,"0x1001005e"]],"insn":"0x3424005e","name":"ori","next_pc":"0x00400074","order":72,"pc":"0x00400070"}
+{"env":{"out":"result: "},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400078","order":73,"pc":"0x00400074"}
+{"gpr":[[2,"0x00000001"]],"insn":"0x24020001","name":"addiu","next_pc":"0x0040007c","order":74,"pc":"0x00400078"}
+{"gpr":[[4,"0xfffffffc"]],"insn":"0x00122021","name":"addu","next_pc":"0x00400080","order":75,"pc":"0x0040007c"}
+{"env":{"out":"-4"},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400084","order":76,"pc":"0x00400080"}
+{"insn":"0x0401ffde","name":"bgez","next_pc":"0x00400000","order":77,"pc":"0x00400084","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x00400004","order":78,"pc":"0x00400000"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400008","order":79,"pc":"0x00400004"}
+{"gpr":[[4,"0x10010000"]],"insn":"0x34240000","name":"ori","next_pc":"0x0040000c","order":80,"pc":"0x00400008"}
+{"env":{"out":"\n1) add  2) subtract  3) multiply  4) divide  0) quit\nchoice: "},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400010","order":81,"pc":"0x0040000c"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x00400014","order":82,"pc":"0x00400010"}
+{"env":{"echo":"7\n","in":"7"},"gpr":[[2,"0x00000007"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x00400018","order":83,"pc":"0x00400014"}
+{"gpr":[[1,"0x00000000"]],"insn":"0x2c410005","name":"sltiu","next_pc":"0x0040001c","order":84,"pc":"0x00400018"}
+{"insn":"0x1020001a","name":"beq","next_pc":"0x00400088","order":85,"pc":"0x0040001c","taken":true}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x0040008c","order":86,"pc":"0x00400088"}
+{"gpr":[[4,"0x10010067"]],"insn":"0x34240067","name":"ori","next_pc":"0x00400090","order":87,"pc":"0x0040008c"}
+{"insn":"0x04010002","name":"bgez","next_pc":"0x0040009c","order":88,"pc":"0x00400090","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000a0","order":89,"pc":"0x0040009c"}
+{"env":{"out":"invalid choice"},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000a4","order":90,"pc":"0x004000a0"}
+{"insn":"0x0401ffd6","name":"bgez","next_pc":"0x00400000","order":91,"pc":"0x004000a4","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x00400004","order":92,"pc":"0x00400000"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400008","order":93,"pc":"0x00400004"}
+{"gpr":[[4,"0x10010000"]],"insn":"0x34240000","name":"ori","next_pc":"0x0040000c","order":94,"pc":"0x00400008"}
+{"env":{"out":"\n1) add  2) subtract  3) multiply  4) divide  0) quit\nchoice: "},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400010","order":95,"pc":"0x0040000c"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x00400014","order":96,"pc":"0x00400010"}
+{"env":{"echo":"3\n","in":"3"},"gpr":[[2,"0x00000003"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x00400018","order":97,"pc":"0x00400014"}
+{"gpr":[[1,"0x00000001"]],"insn":"0x2c410005","name":"sltiu","next_pc":"0x0040001c","order":98,"pc":"0x00400018"}
+{"insn":"0x1020001a","name":"beq","next_pc":"0x00400020","order":99,"pc":"0x0040001c"}
+{"gpr":[[8,"0x0000000c"]],"insn":"0x00024080","name":"sll","next_pc":"0x00400024","order":100,"pc":"0x00400020"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400028","order":101,"pc":"0x00400024"}
+{"gpr":[[1,"0x1001000c"]],"insn":"0x00280821","name":"addu","next_pc":"0x0040002c","order":102,"pc":"0x00400028"}
+{"gpr":[[9,"0x0040004c"]],"insn":"0x8c290040","mem":{"addr":"0x1001004c","data":"0x0040004c","op":"r","size":4},"name":"lw","next_pc":"0x00400030","order":103,"pc":"0x0040002c"}
+{"insn":"0x01200008","name":"jr","next_pc":"0x0040004c","order":104,"pc":"0x00400030","taken":true}
+{"gpr":[[31,"0x00400050"]],"insn":"0x0c100030","name":"jal","next_pc":"0x004000c0","order":105,"pc":"0x0040004c","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000c4","order":106,"pc":"0x004000c0"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x004000c8","order":107,"pc":"0x004000c4"}
+{"gpr":[[4,"0x10010054"]],"insn":"0x34240054","name":"ori","next_pc":"0x004000cc","order":108,"pc":"0x004000c8"}
+{"env":{"out":"a = "},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000d0","order":109,"pc":"0x004000cc"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x004000d4","order":110,"pc":"0x004000d0"}
+{"env":{"echo":"-4\n","in":"-4"},"gpr":[[2,"0xfffffffc"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x004000d8","order":111,"pc":"0x004000d4"}
+{"gpr":[[16,"0xfffffffc"]],"insn":"0x00028021","name":"addu","next_pc":"0x004000dc","order":112,"pc":"0x004000d8"}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000e0","order":113,"pc":"0x004000dc"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x004000e4","order":114,"pc":"0x004000e0"}
+{"gpr":[[4,"0x10010059"]],"insn":"0x34240059","name":"ori","next_pc":"0x004000e8","order":115,"pc":"0x004000e4"}
+{"env":{"out":"b = "},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000ec","order":116,"pc":"0x004000e8"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x004000f0","order":117,"pc":"0x004000ec"}
+{"env":{"echo":"6\n","in":"6"},"gpr":[[2,"0x00000006"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x004000f4","order":118,"pc":"0x004000f0"}
+{"gpr":[[17,"0x00000006"]],"insn":"0x00028821","name":"addu","next_pc":"0x004000f8","order":119,"pc":"0x004000f4"}
+{"insn":"0x03e00008","name":"jr","next_pc":"0x00400050","order":120,"pc":"0x004000f8","taken":true}
+{"gpr":[[18,"0xffffffe8"]],"hi":"0xffffffff","insn":"0x72119002","lo":"0xffffffe8","name":"mul","next_pc":"0x00400054","order":121,"pc":"0x00400050"}
+{"insn":"0x04010004","name":"bgez","next_pc":"0x00400068","order":122,"pc":"0x00400054","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x0040006c","order":123,"pc":"0x00400068"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400070","order":124,"pc":"0x0040006c"}
+{"gpr":[[4,"0x1001005e"]],"insn":"0x3424005e","name":"ori","next_pc":"0x00400074","order":125,"pc":"0x00400070"}
+{"env":{"out":"result: "},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400078","order":126,"pc":"0x00400074"}
+{"gpr":[[2,"0x00000001"]],"insn":"0x24020001","name":"addiu","next_pc":"0x0040007c","order":127,"pc":"0x00400078"}
+{"gpr":[[4,"0xffffffe8"]],"insn":"0x00122021","name":"addu","next_pc":"0x00400080","order":128,"pc":"0x0040007c"}
+{"env":{"out":"-24"},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400084","order":129,"pc":"0x00400080"}
+{"insn":"0x0401ffde","name":"bgez","next_pc":"0x00400000","order":130,"pc":"0x00400084","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x00400004","order":131,"pc":"0x00400000"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400008","order":132,"pc":"0x00400004"}
+{"gpr":[[4,"0x10010000"]],"insn":"0x34240000","name":"ori","next_pc":"0x0040000c","order":133,"pc":"0x00400008"}
+{"env":{"out":"\n1) add  2) subtract  3) multiply  4) divide  0) quit\nchoice: "},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400010","order":134,"pc":"0x0040000c"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x00400014","order":135,"pc":"0x00400010"}
+{"env":{"echo":"4\n","in":"4"},"gpr":[[2,"0x00000004"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x00400018","order":136,"pc":"0x00400014"}
+{"gpr":[[1,"0x00000001"]],"insn":"0x2c410005","name":"sltiu","next_pc":"0x0040001c","order":137,"pc":"0x00400018"}
+{"insn":"0x1020001a","name":"beq","next_pc":"0x00400020","order":138,"pc":"0x0040001c"}
+{"gpr":[[8,"0x00000010"]],"insn":"0x00024080","name":"sll","next_pc":"0x00400024","order":139,"pc":"0x00400020"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400028","order":140,"pc":"0x00400024"}
+{"gpr":[[1,"0x10010010"]],"insn":"0x00280821","name":"addu","next_pc":"0x0040002c","order":141,"pc":"0x00400028"}
+{"gpr":[[9,"0x00400058"]],"insn":"0x8c290040","mem":{"addr":"0x10010050","data":"0x00400058","op":"r","size":4},"name":"lw","next_pc":"0x00400030","order":142,"pc":"0x0040002c"}
+{"insn":"0x01200008","name":"jr","next_pc":"0x00400058","order":143,"pc":"0x00400030","taken":true}
+{"gpr":[[31,"0x0040005c"]],"insn":"0x0c100030","name":"jal","next_pc":"0x004000c0","order":144,"pc":"0x00400058","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000c4","order":145,"pc":"0x004000c0"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x004000c8","order":146,"pc":"0x004000c4"}
+{"gpr":[[4,"0x10010054"]],"insn":"0x34240054","name":"ori","next_pc":"0x004000cc","order":147,"pc":"0x004000c8"}
+{"env":{"out":"a = "},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000d0","order":148,"pc":"0x004000cc"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x004000d4","order":149,"pc":"0x004000d0"}
+{"env":{"echo":"100\n","in":"100"},"gpr":[[2,"0x00000064"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x004000d8","order":150,"pc":"0x004000d4"}
+{"gpr":[[16,"0x00000064"]],"insn":"0x00028021","name":"addu","next_pc":"0x004000dc","order":151,"pc":"0x004000d8"}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000e0","order":152,"pc":"0x004000dc"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x004000e4","order":153,"pc":"0x004000e0"}
+{"gpr":[[4,"0x10010059"]],"insn":"0x34240059","name":"ori","next_pc":"0x004000e8","order":154,"pc":"0x004000e4"}
+{"env":{"out":"b = "},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000ec","order":155,"pc":"0x004000e8"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x004000f0","order":156,"pc":"0x004000ec"}
+{"env":{"echo":"7\n","in":"7"},"gpr":[[2,"0x00000007"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x004000f4","order":157,"pc":"0x004000f0"}
+{"gpr":[[17,"0x00000007"]],"insn":"0x00028821","name":"addu","next_pc":"0x004000f8","order":158,"pc":"0x004000f4"}
+{"insn":"0x03e00008","name":"jr","next_pc":"0x0040005c","order":159,"pc":"0x004000f8","taken":true}
+{"insn":"0x1220000d","name":"beq","next_pc":"0x00400060","order":160,"pc":"0x0040005c"}
+{"hi":"0x00000002","insn":"0x0211001a","lo":"0x0000000e","name":"div","next_pc":"0x00400064","order":161,"pc":"0x00400060"}
+{"gpr":[[18,"0x0000000e"]],"insn":"0x00009012","name":"mflo","next_pc":"0x00400068","order":162,"pc":"0x00400064"}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x0040006c","order":163,"pc":"0x00400068"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400070","order":164,"pc":"0x0040006c"}
+{"gpr":[[4,"0x1001005e"]],"insn":"0x3424005e","name":"ori","next_pc":"0x00400074","order":165,"pc":"0x00400070"}
+{"env":{"out":"result: "},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400078","order":166,"pc":"0x00400074"}
+{"gpr":[[2,"0x00000001"]],"insn":"0x24020001","name":"addiu","next_pc":"0x0040007c","order":167,"pc":"0x00400078"}
+{"gpr":[[4,"0x0000000e"]],"insn":"0x00122021","name":"addu","next_pc":"0x00400080","order":168,"pc":"0x0040007c"}
+{"env":{"out":"14"},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400084","order":169,"pc":"0x00400080"}
+{"insn":"0x0401ffde","name":"bgez","next_pc":"0x00400000","order":170,"pc":"0x00400084","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x00400004","order":171,"pc":"0x00400000"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400008","order":172,"pc":"0x00400004"}
+{"gpr":[[4,"0x10010000"]],"insn":"0x34240000","name":"ori","next_pc":"0x0040000c","order":173,"pc":"0x00400008"}
+{"env":{"out":"\n1) add  2) subtract  3) multiply  4) divide  0) quit\nchoice: "},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400010","order":174,"pc":"0x0040000c"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x00400014","order":175,"pc":"0x00400010"}
+{"env":{"echo":"-1\n","in":"-1"},"gpr":[[2,"0xffffffff"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x00400018","order":176,"pc":"0x00400014"}
+{"gpr":[[1,"0x00000000"]],"insn":"0x2c410005","name":"sltiu","next_pc":"0x0040001c","order":177,"pc":"0x00400018"}
+{"insn":"0x1020001a","name":"beq","next_pc":"0x00400088","order":178,"pc":"0x0040001c","taken":true}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x0040008c","order":179,"pc":"0x00400088"}
+{"gpr":[[4,"0x10010067"]],"insn":"0x34240067","name":"ori","next_pc":"0x00400090","order":180,"pc":"0x0040008c"}
+{"insn":"0x04010002","name":"bgez","next_pc":"0x0040009c","order":181,"pc":"0x00400090","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000a0","order":182,"pc":"0x0040009c"}
+{"env":{"out":"invalid choice"},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000a4","order":183,"pc":"0x004000a0"}
+{"insn":"0x0401ffd6","name":"bgez","next_pc":"0x00400000","order":184,"pc":"0x004000a4","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x00400004","order":185,"pc":"0x00400000"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400008","order":186,"pc":"0x00400004"}
+{"gpr":[[4,"0x10010000"]],"insn":"0x34240000","name":"ori","next_pc":"0x0040000c","order":187,"pc":"0x00400008"}
+{"env":{"out":"\n1) add  2) subtract  3) multiply  4) divide  0) quit\nchoice: "},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400010","order":188,"pc":"0x0040000c"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x00400014","order":189,"pc":"0x00400010"}
+{"env":{"echo":"4\n","in":"4"},"gpr":[[2,"0x00000004"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x00400018","order":190,"pc":"0x00400014"}
+{"gpr":[[1,"0x00000001"]],"insn":"0x2c410005","name":"sltiu","next_pc":"0x0040001c","order":191,"pc":"0x00400018"}
+{"insn":"0x1020001a","name":"beq","next_pc":"0x00400020","order":192,"pc":"0x0040001c"}
+{"gpr":[[8,"0x00000010"]],"insn":"0x00024080","name":"sll","next_pc":"0x00400024","order":193,"pc":"0x00400020"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400028","order":194,"pc":"0x00400024"}
+{"gpr":[[1,"0x10010010"]],"insn":"0x00280821","name":"addu","next_pc":"0x0040002c","order":195,"pc":"0x00400028"}
+{"gpr":[[9,"0x00400058"]],"insn":"0x8c290040","mem":{"addr":"0x10010050","data":"0x00400058","op":"r","size":4},"name":"lw","next_pc":"0x00400030","order":196,"pc":"0x0040002c"}
+{"insn":"0x01200008","name":"jr","next_pc":"0x00400058","order":197,"pc":"0x00400030","taken":true}
+{"gpr":[[31,"0x0040005c"]],"insn":"0x0c100030","name":"jal","next_pc":"0x004000c0","order":198,"pc":"0x00400058","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000c4","order":199,"pc":"0x004000c0"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x004000c8","order":200,"pc":"0x004000c4"}
+{"gpr":[[4,"0x10010054"]],"insn":"0x34240054","name":"ori","next_pc":"0x004000cc","order":201,"pc":"0x004000c8"}
+{"env":{"out":"a = "},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000d0","order":202,"pc":"0x004000cc"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x004000d4","order":203,"pc":"0x004000d0"}
+{"env":{"echo":"1\n","in":"1"},"gpr":[[2,"0x00000001"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x004000d8","order":204,"pc":"0x004000d4"}
+{"gpr":[[16,"0x00000001"]],"insn":"0x00028021","name":"addu","next_pc":"0x004000dc","order":205,"pc":"0x004000d8"}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000e0","order":206,"pc":"0x004000dc"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x004000e4","order":207,"pc":"0x004000e0"}
+{"gpr":[[4,"0x10010059"]],"insn":"0x34240059","name":"ori","next_pc":"0x004000e8","order":208,"pc":"0x004000e4"}
+{"env":{"out":"b = "},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000ec","order":209,"pc":"0x004000e8"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x004000f0","order":210,"pc":"0x004000ec"}
+{"env":{"echo":"0\n","in":"0"},"gpr":[[2,"0x00000000"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x004000f4","order":211,"pc":"0x004000f0"}
+{"gpr":[[17,"0x00000000"]],"insn":"0x00028821","name":"addu","next_pc":"0x004000f8","order":212,"pc":"0x004000f4"}
+{"insn":"0x03e00008","name":"jr","next_pc":"0x0040005c","order":213,"pc":"0x004000f8","taken":true}
+{"insn":"0x1220000d","name":"beq","next_pc":"0x00400094","order":214,"pc":"0x0040005c","taken":true}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400098","order":215,"pc":"0x00400094"}
+{"gpr":[[4,"0x10010076"]],"insn":"0x34240076","name":"ori","next_pc":"0x0040009c","order":216,"pc":"0x00400098"}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000a0","order":217,"pc":"0x0040009c"}
+{"env":{"out":"cannot divide by zero"},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000a4","order":218,"pc":"0x004000a0"}
+{"insn":"0x0401ffd6","name":"bgez","next_pc":"0x00400000","order":219,"pc":"0x004000a4","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x00400004","order":220,"pc":"0x00400000"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400008","order":221,"pc":"0x00400004"}
+{"gpr":[[4,"0x10010000"]],"insn":"0x34240000","name":"ori","next_pc":"0x0040000c","order":222,"pc":"0x00400008"}
+{"env":{"out":"\n1) add  2) subtract  3) multiply  4) divide  0) quit\nchoice: "},"insn":"0x0000000c","name":"syscall","next_pc":"0x00400010","order":223,"pc":"0x0040000c"}
+{"gpr":[[2,"0x00000005"]],"insn":"0x24020005","name":"addiu","next_pc":"0x00400014","order":224,"pc":"0x00400010"}
+{"env":{"echo":"0\n","in":"0"},"gpr":[[2,"0x00000000"]],"insn":"0x0000000c","name":"syscall","next_pc":"0x00400018","order":225,"pc":"0x00400014"}
+{"gpr":[[1,"0x00000001"]],"insn":"0x2c410005","name":"sltiu","next_pc":"0x0040001c","order":226,"pc":"0x00400018"}
+{"insn":"0x1020001a","name":"beq","next_pc":"0x00400020","order":227,"pc":"0x0040001c"}
+{"gpr":[[8,"0x00000000"]],"insn":"0x00024080","name":"sll","next_pc":"0x00400024","order":228,"pc":"0x00400020"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x00400028","order":229,"pc":"0x00400024"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x00280821","name":"addu","next_pc":"0x0040002c","order":230,"pc":"0x00400028"}
+{"gpr":[[9,"0x004000a8"]],"insn":"0x8c290040","mem":{"addr":"0x10010040","data":"0x004000a8","op":"r","size":4},"name":"lw","next_pc":"0x00400030","order":231,"pc":"0x0040002c"}
+{"insn":"0x01200008","name":"jr","next_pc":"0x004000a8","order":232,"pc":"0x00400030","taken":true}
+{"gpr":[[2,"0x00000004"]],"insn":"0x24020004","name":"addiu","next_pc":"0x004000ac","order":233,"pc":"0x004000a8"}
+{"gpr":[[1,"0x10010000"]],"insn":"0x3c011001","name":"lui","next_pc":"0x004000b0","order":234,"pc":"0x004000ac"}
+{"gpr":[[4,"0x1001008c"]],"insn":"0x3424008c","name":"ori","next_pc":"0x004000b4","order":235,"pc":"0x004000b0"}
+{"env":{"out":"bye"},"insn":"0x0000000c","name":"syscall","next_pc":"0x004000b8","order":236,"pc":"0x004000b4"}
+{"gpr":[[2,"0x0000000a"]],"insn":"0x2402000a","name":"addiu","next_pc":"0x004000bc","order":237,"pc":"0x004000b8"}
+{"halt":"finished","insn":"0x0000000c","name":"syscall","next_pc":"0x004000bc","order":238,"pc":"0x004000bc"}
+{"end":{"exit_code":0,"message":"Program exited via syscall 10.","records":239,"state":"finished"}}

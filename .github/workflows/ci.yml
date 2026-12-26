@@ -29,8 +29,29 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r backend/requirements.txt
 
+      - name: Check generated instruction tables
+        run: python tools/gen_isa.py --check
+
       - name: Run tests
         run: python -m pytest backend/tests -q
+
+  gnu-as:
+    name: Encodings vs GNU as
+    # Ubuntu 26.04 (ubuntu-latest) has no binutils-mips-linux-gnu package; 24.04 has binutils 2.42
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install GNU binutils for MIPS
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends binutils-mips-linux-gnu
+
+      - name: Compare every instruction's word with GNU as
+        run: python tools/check_gnu_encodings.py
 
   frontend:
     name: Frontend checks
@@ -56,8 +77,55 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      - name: Run unit tests
+        run: npm test
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Check the engine against live Python servers
+        run: |
+          python -m pip install -r ../backend/requirements.txt
+          npx tsc -p scripts/tsconfig.engine.json && node .engine-check/scripts/check-http-engine.js
+
+      - name: Check the simulator core under Pyodide
+        run: node scripts/copy-engine.mjs && node scripts/check-core.mjs
+
+      - name: Check the browser engine in Chrome
+        run: npx tsc -p scripts/tsconfig.engine-web.json && node scripts/check-browser-engine.mjs
+
       - name: Lint
         run: npm run lint
 
       - name: Build
         run: npm run build
+
+      - name: Check the built site in Chrome
+        run: node --no-warnings scripts/check-site.mjs
+
+      - name: Test the pages in Chrome
+        id: pages
+        run: npm run test:pages
+
+      # What a failed test saw, and the difference from a reference picture; the next step empties the folder
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.pages.outcome == 'failure'
+        with:
+          name: page-test-results
+          path: frontend/test-results
+          if-no-files-found: ignore
+
+      # To accept a change of appearance, download these into frontend/tests/pages/reference and commit them
+      - name: Take new reference pictures
+        if: failure() && steps.pages.outcome == 'failure'
+        run: npx playwright test look --update-snapshots=changed
+
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.pages.outcome == 'failure'
+        with:
+          name: page-pictures
+          path: frontend/tests/pages/reference
+          if-no-files-found: ignore

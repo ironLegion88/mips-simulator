@@ -3,9 +3,9 @@
 import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react';
 
 // Served from /public/monaco (copied from node_modules by scripts/copy-monaco.mjs), never a CDN.
-loader.config({ paths: { vs: '/monaco/vs' } });
-import { useEffect, useRef } from 'react';
-import { useStudio, lineForAddress } from '@/lib/store';
+loader.config({ paths: { vs: `${process.env.NEXT_PUBLIC_BASE_PATH}/monaco/vs` } });
+import { useEffect, useRef, useState } from 'react';
+import { useStudio, isLive, lineForAddress } from '@/lib/store';
 import { REF_BY_MN } from '@/lib/reference';
 import { REG_NAMES, regRole } from '@/lib/mips';
 
@@ -119,8 +119,11 @@ export default function CodeEditor() {
   const edRef = useRef<Ed | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
   const decoRef = useRef<string[]>([]);
+  const marksRef = useRef<string[]>([]); // those of the breakpoints
+  // The editor loads after the first render; what is drawn in it has to wait, and then be drawn once
+  const [mounted, setMounted] = useState(false);
 
-  const pcLine = sim && loadedFor === source && sim.state !== 'idle' && sim.state !== 'finished' ? lineForAddress(assembled, sim.pc) : null;
+  const pcLine = sim && isLive({ sim, loadedFor, source }) && sim.state !== 'finished' ? lineForAddress(assembled, sim.pc) : null;
 
   const onMount: OnMount = (editor, monaco) => {
     edRef.current = editor;
@@ -140,6 +143,7 @@ export default function CodeEditor() {
     editor.addCommand(monaco.KeyCode.F10, () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10' })));
     editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F10, () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true })));
     document.fonts?.ready.then(() => monaco.editor.remeasureFonts());
+    setMounted(true);
   };
 
   // theme follows the page
@@ -149,6 +153,12 @@ export default function CodeEditor() {
     defineThemes(m);
     m.editor.setTheme('plate');
   }, [theme]);
+
+  // An edit moves the breakpoints with their lines, as it moves their marks
+  const onChange = (text = '') => {
+    const lines = marksRef.current.flatMap((id) => edRef.current?.getModel()?.getDecorationRange(id)?.startLineNumber ?? []);
+    useStudio.getState().setSource(text, [...new Set(lines)].sort((a, b) => a - b));
+  };
 
   // breakpoints + PC decorations
   useEffect(() => {
@@ -160,10 +170,12 @@ export default function CodeEditor() {
     }));
     if (pcLine) {
       decos.push({ range: new m.Range(pcLine, 1, pcLine, 1), options: { isWholeLine: true, className: 'pc-line', glyphMarginClassName: breakpoints.includes(pcLine) ? 'bp-glyph pc-glyph' : 'pc-glyph', glyphMarginHoverMessage: { value: 'Next instruction (PC)' }, stickiness: 1 } as never });
+      decos.push({ range: new m.Range(pcLine, 1, pcLine, 1000), options: { inlineClassName: 'pc-text', stickiness: 1 } as never });
       ed.revealLineInCenterIfOutsideViewport(pcLine);
     }
     decoRef.current = ed.deltaDecorations(decoRef.current, decos);
-  }, [breakpoints, pcLine]);
+    marksRef.current = decoRef.current.slice(0, breakpoints.length);
+  }, [breakpoints, pcLine, mounted]);
 
   // assembler errors as squiggles
   useEffect(() => {
@@ -174,14 +186,14 @@ export default function CodeEditor() {
       startLineNumber: p.line!, endLineNumber: p.line!, startColumn: 1, endColumn: model.getLineMaxColumn(Math.min(p.line!, model.getLineCount())),
       message: p.message, severity: m.MarkerSeverity.Error,
     })));
-  }, [problems]);
+  }, [problems, mounted]);
 
   return (
     <Editor
       language="mips"
       theme="plate"
       value={source}
-      onChange={(v) => useStudio.getState().setSource(v ?? '')}
+      onChange={onChange}
       beforeMount={(m) => { setupLanguage(m); defineThemes(m); }}
       onMount={onMount}
       loading={<div className="h-full grid place-items-center text-ink-3 text-[13px]">Opening the editor…</div>}
@@ -193,6 +205,7 @@ export default function CodeEditor() {
         lineNumbersMinChars: 3,
         minimap: { enabled: false },
         scrollBeyondLastLine: false,
+        renderFinalNewline: 'on', // on Linux the editor would dim the number of an empty last line
         renderLineHighlight: 'line',
         overviewRulerLanes: 0,
         hideCursorInOverviewRuler: true,

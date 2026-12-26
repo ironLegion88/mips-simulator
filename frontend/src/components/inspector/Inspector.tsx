@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import { useStudio, type InspectorTab } from '@/lib/store';
+import { isLive, useStudio, type InspectorTab } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import { DATA_BASE } from '@/lib/format';
 import Registers from './Registers';
@@ -36,27 +36,43 @@ function DataSegment() {
   );
 }
 
+/** The arrow keys, Home and End go from tab to tab; Tab goes on to the panel. */
+function onTabKey(e: React.KeyboardEvent) {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return; // Alt+Left is the browser's Back
+  const at = TABS.findIndex((t) => t.id === useStudio.getState().inspector);
+  const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1 }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  const { id } = TABS[(to + TABS.length) % TABS.length];
+  useStudio.getState().setInspector(id);
+  document.getElementById(`tab-${id}`)?.focus();
+}
+
 export default function Inspector() {
   const tab = useStudio((s) => s.inspector);
   const unread = useStudio((s) => s.consoleUnread);
-  const waiting = useStudio((s) => s.sim?.state === 'input_wait');
+  const waiting = useStudio((s) => isLive(s) && s.sim?.state === 'input_wait');
   return (
     <section aria-label="Machine state" className="flex flex-col min-h-0 min-w-0">
-      <div role="tablist" aria-label="Machine state" className="flex items-end gap-1 px-5 border-b border-rule overflow-x-auto">
-        {TABS.map((t) => {
-          const on = tab === t.id;
-          const alert = t.id === 'console' && (waiting || unread);
-          return (
-            <button key={t.id} role="tab" aria-selected={on} id={`tab-${t.id}`} aria-controls={`panel-${t.id}`}
-              onClick={() => useStudio.getState().setInspector(t.id)}
-              className={`relative h-10 px-3 text-[13.5px] whitespace-nowrap border-b-2 -mb-px ${on ? 'border-plate text-ink font-semibold' : 'border-transparent text-ink-2 hover:text-ink'}`}>
-              {t.label}
-              {alert && <span className={`ml-1.5 inline-block w-2 h-2 rounded-full align-middle ${waiting ? 'bg-control motion-safe:animate-pulse' : 'bg-control'}`} aria-label={waiting ? 'waiting for input' : 'new output'} />}
-            </button>
-          );
-        })}
+      <div className="relative">
+        {/* Not the tab list's own border: outside it, half of the selected tab's line would be cut off */}
+        <div className="absolute inset-x-0 bottom-0 border-b border-rule" />
+        <div role="tablist" aria-label="Machine state" onKeyDown={onTabKey} className="relative flex items-end gap-1 px-5 overflow-x-auto">
+          {TABS.map((t) => {
+            const on = tab === t.id;
+            const alert = t.id === 'console' && (waiting || unread);
+            return (
+              <button key={t.id} role="tab" aria-selected={on} id={`tab-${t.id}`} aria-controls={on ? `panel-${t.id}` : undefined} tabIndex={on ? 0 : -1}
+                onClick={() => useStudio.getState().setInspector(t.id)}
+                className={`relative h-10 px-3 text-[13.5px] whitespace-nowrap border-b-2 ${on ? 'border-control text-ink font-semibold' : 'border-transparent text-ink-2 hover:text-ink'}`}>
+                {t.label}
+                {alert && <span className={`ml-1.5 inline-block w-2 h-2 rounded-full align-middle ${waiting ? 'bg-control motion-safe:animate-pulse' : 'bg-control'}`} role="img" aria-label={waiting ? 'waiting for input' : 'new output'} />}
+              </button>
+            );
+          })}
+        </div>
       </div>
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="flex-1 min-h-0 overflow-auto px-5 py-4">
+      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="relative flex-1 min-h-0 overflow-auto px-5 py-4">
         {tab === 'registers' && <Registers />}
         {tab === 'stack' && <Stack />}
         {tab === 'memory' && <DataSegment />}

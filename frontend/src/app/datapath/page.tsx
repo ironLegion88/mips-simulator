@@ -3,6 +3,7 @@
 import NextInstruction from '@/components/code/NextInstruction';
 import DatapathFigure from '@/components/figure/DatapathFigure';
 import PipelineDiagram from '@/components/figure/PipelineDiagram';
+import Page from '@/components/shell/Page';
 import { anyRegName, decode } from '@/lib/mips';
 import { useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
@@ -49,20 +50,20 @@ function Stages() {
 }
 
 export default function DatapathPage() {
-  const { decoded, act, changeTick } = useMachine();
+  const { decoded, act, ended, changeTick } = useMachine();
   const sim = useStudio((s) => s.sim);
   const p = sim?.pipeline;
   const cfg = sim?.config;
   const c = act?.control;
 
   return (
-    <div className="h-full overflow-auto">
+    <Page>
       <div className="max-w-[1280px] mx-auto px-5 md:px-8 py-6 flex flex-col gap-8">
         <section aria-labelledby="sc-h" className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px] gap-x-10 gap-y-6">
           <div className="flex flex-col gap-5 min-w-0">
             <h2 id="sc-h" className="sr-only">Single-cycle datapath</h2>
             <NextInstruction />
-            <DatapathFigure decoded={decoded} act={act} variant="full" inkKey={changeTick} />
+            <DatapathFigure decoded={decoded} act={act} ended={ended} variant="full" inkKey={changeTick} />
           </div>
           <aside aria-label="Control signals" className="flex flex-col gap-3 xl:pt-1">
             <h3 className="m-0 text-[15px] font-bold">Control signals</h3>
@@ -103,7 +104,7 @@ export default function DatapathPage() {
                 <label className="inline-flex items-center gap-2 text-[13.5px]">
                   Branch predictor
                   <select value={cfg.predictor} onChange={(e) => void useStudio.getState().setConfig({ predictor: e.target.value as SimConfig['predictor'] })}
-                    className="h-9 px-2.5 rounded-lg border border-rule-2 bg-sheet text-[13.5px]">
+                    className="h-9 px-2.5 rounded-lg border border-edge bg-sheet text-[13.5px]">
                     {PREDICTORS.map((x) => <option key={x.v} value={x.v}>{x.label}</option>)}
                   </select>
                 </label>
@@ -111,7 +112,7 @@ export default function DatapathPage() {
             )}
           </div>
           {!p ? (
-            <p className="caption">The connected simulator does not report pipeline timing yet. Update the backend to see the five-stage view.</p>
+            <p className="caption">The five-stage view appears here once the simulator has started.</p>
           ) : (
             <>
               <Stages />
@@ -131,6 +132,6 @@ export default function DatapathPage() {
           )}
         </section>
       </div>
-    </div>
+    </Page>
   );
 }

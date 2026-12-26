@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { doubleFromBits, floatFromBits, hex, shortFloat } from '@/lib/format';
 import { useStudio } from '@/lib/store';
+import Segmented from '@/components/ui/Segmented';
 
 const EXC: Record<number, string> = {
   0: 'interrupt', 4: 'address error on load or fetch', 5: 'address error on store', 8: 'syscall', 9: 'breakpoint',
@@ -10,7 +11,7 @@ const EXC: Record<number, string> = {
 };
 
 function Unavailable({ what }: { what: string }) {
-  return <p className="caption py-6">The connected simulator does not report {what} yet. Update the backend to see it here.</p>;
+  return <p className="caption py-6">The simulator has not reported {what} yet.</p>;
 }
 
 export function Fpu() {
@@ -40,12 +41,7 @@ export function Fpu() {
       <div className="flex items-center gap-3 flex-wrap">
         <span className="text-[13px] text-ink-2">Condition flag <span className="mono font-semibold text-ink">FCC = {fpu.fcc ? 1 : 0}</span></span>
         <span className="flex-1" />
-        <div role="radiogroup" aria-label="Precision" className="inline-flex p-0.5 rounded-lg bg-figure">
-          {(['single', 'double'] as const).map((m) => (
-            <button key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
-              className={`h-7 px-2.5 rounded-md text-[12.5px] capitalize ${mode === m ? 'bg-sheet text-ink font-semibold' : 'text-ink-2'}`}>{m}</button>
-          ))}
-        </div>
+        <Segmented label="Precision" size="sm" value={mode} options={[{ value: 'single', label: 'Single' }, { value: 'double', label: 'Double' }]} onChange={setMode} />
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-4 border-y border-rule">
         {table(rows.slice(0, half))}
@@ -66,8 +62,8 @@ export function Cp0() {
     { n: 13, name: 'Cause', v: c.cause, note: c.cause ? `exception code ${code}: ${EXC[code] ?? 'other'}` : 'no exception pending' },
     { n: 14, name: 'EPC', v: c.epc, note: 'where execution resumes after eret' },
     { n: 8, name: 'BadVAddr', v: c.badvaddr, note: 'the address that caused the last address error' },
-    { n: 9, name: 'Count', v: c.count, note: 'counts up once per instruction' },
-    { n: 11, name: 'Compare', v: c.compare, note: 'a timer interrupt fires when Count reaches it' },
+    { n: 9, name: 'Count', v: c.count, note: 'counts up once per instruction; MARS has no Count and reads 0' },
+    { n: 11, name: 'Compare', v: c.compare, note: 'holds what mtc0 writes; no timer interrupt is raised' },
   ];
   return (
     <table className="w-full border-collapse border-y border-rule">

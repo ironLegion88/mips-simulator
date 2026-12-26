@@ -2,12 +2,16 @@
 """Tests for the FPU, CP0, mul, link-address fix, timing model (pipeline + caches),
 step_backward exactness, the state JSON contract and the new REST endpoints."""
 import json
+import re
+import threading
+import time
 
 import pytest
 
+from backend import mips_simulator, timing_model
 from backend.mips_assembler import MipsAssembler
 from backend.mips_disassembler import MipsDisassembler
-from backend.mips_simulator import MipsSimulator, TEXT_START, DATA_START
+from backend.mips_simulator import LoadError, MipsSimulator, TEXT_START, DATA_START
 from backend.mips_consts import float_to_bits32, double_to_bits64
 from backend.timing_model import ConfigError, default_config
 
@@ -54,7 +58,9 @@ def test_fpu_float_directive_li_s_add_s_print_float():
     (0x4B189680, True, "1.0E7"), (0x4B3C614E, True, "1.2345678E7"), (0x4B18967F, True, "9999999.0"),
     (0x3A83126F, True, "0.001"), (0x3A800000, True, "9.765625E-4"), (0x2EDBE6FF, True, "1.0E-10"),
     (0x7F7FC99E, True, "3.4E38"), (0x3EAAAAAB, True, "0.33333334"), (0xB7D1B717, True, "-2.5E-5"),
-    (0x80000000, True, "-0.0"), (0x00000001, True, "1.4E-45"), (0x47F1205A, True, "123456.7"),
+    (0x80000000, True, "-0.0"), (0x00000001, True, "1.4E-45"),
+    (0x6B000000, True, "1.5474251E26"), (0x0F800000, True, "1.2621775E-29"), (0x6C800000, True, "1.2379401E27"),
+    (0x47F1205A, True, "123456.7"),
     (0x416312D000000000, False, "1.0E7"), (0x54B249AD2594C37D, False, "1.0E100"),
     (0x3FD3333333333334, False, "0.30000000000000004"), (0x3EE4F8B588E368F1, False, "1.0E-5"),
     (0x0000000000000001, False, "4.9E-324"), (0xC480F0CF064DD592, False, "-1.0E22"),
@@ -337,10 +343,26 @@ def test_break_raises_the_breakpoint_exception():
     state = build("break").run()
     assert state["error"] == "Runtime exception at 0x00400000: break instruction executed; no code given."
     assert cause_code(state) == 9
-    sim = MipsSimulator()
-    assert sim.load_program([f"{(7 << 6) | 0x0d:08x}"], "")       # break 7
-    state = sim.run()
+    state = build("break 7").run()
     assert state["error"] == "Runtime exception at 0x00400000: break instruction executed; code = 7."
+
+
+@pytest.mark.parametrize("line, word", [        # MARS 4.5's words, except the last: it takes 16 bits of the field's 20
+    ("break", 0x0000000D), ("break 0", 0x0000000D), ("break 3", 0x000000CD), ("break 0x10", 0x0000040D),
+    ("break 010", 0x0000020D), ("break 'a'", 0x0000184D), ("break 65535", 0x003FFFCD), ("break 1048575", 0x03FFFFCD),
+])
+def test_break_takes_a_code(line, word):
+    assert assemble_hex(line) == [f"0x{word:08x}"]
+
+
+@pytest.mark.parametrize("line, message", [
+    ("break 1048576", "Immediate '1048576' out of range for 20-bit unsigned value (0 to 1048575)"),
+    ("break -1", "Immediate '-1' out of range for 20-bit unsigned value (0 to 1048575)"),
+    ("break $t0", "Invalid immediate value: '$t0'"),
+    ("break 1, 2", "Incorrect operand count for 'break'. Expected 0 or 1, got 2."),
+])
+def test_break_refuses_other_operands(line, message):
+    assert [e["message"] for e in MipsAssembler().assemble(line)["errors"]] == [message]
 
 
 def test_unknown_syscall_raises_the_syscall_exception():
@@ -352,9 +374,9 @@ def test_unknown_syscall_raises_the_syscall_exception():
 
 @pytest.mark.parametrize("src, message, code, bad", [
     ("lw $t0, 0($zero)", "address out of range 0x00000000", 4, 0),
-    ("li $t1, 5\nsw $t1, 4($zero)", "store address out of range 0x00000004", 5, 4),
+    ("li $t1, 5\nsw $t1, 4($zero)", "address out of range 0x00000004", 5, 4),
     ("li $a0, 0\nli $v0, 4\nsyscall", "address out of range 0x00000000", 4, 0),
-    (".data\nw: .word 1, 2\n.text\nla $t0, w\nlw $t1, 1($t0)", "address not aligned on word boundary 0x10010001", 4, 0x10010001),
+    (".data\nw: .word 1, 2\n.text\nla $t0, w\nlw $t1, 1($t0)", "fetch address not aligned on word boundary 0x10010001", 4, 0x10010001),
     (".data\nw: .word 1, 2\n.text\nla $t0, w\nsh $t1, 3($t0)", "store address not aligned on halfword boundary 0x10010003", 5, 0x10010003),
 ])
 def test_address_errors_stop_with_the_mars_message(src, message, code, bad):
@@ -362,6 +384,50 @@ def test_address_errors_stop_with_the_mars_message(src, message, code, bad):
     assert state["state"] == "error" and state["error"].endswith(": " + message), state["error"]
     assert state["error"] == f"Runtime exception at 0x{state['pc']:08x}: {message}"
     assert cause_code(state) == code and state["cp0"]["badvaddr"] == bad
+
+
+# The edges of MARS 4.5's memory map, each probed with `sw` then `lw` in MARS
+@pytest.mark.parametrize("address", [
+    0x10000000, 0x103ffffc, 0x7fc00000, 0x7ffffffc, 0x90000000, 0x903ffffc, 0xffff0000, 0xfffffffc])
+def test_mapped_addresses_can_be_stored_to_and_loaded_from(address):
+    state = build(f"li $t0, {address:#x}\nli $t1, 7\nsw $t1, 0($t0)\nlw $t2, 0($t0)").run()
+    assert state["state"] == "finished" and state["registers"][10] == 7
+
+
+@pytest.mark.parametrize("address", [
+    0x003ffffc, 0x00800000, 0x0ffffff0, 0x10400000, 0x7fbffffc, 0x90400000, 0xa0000000, 0xfffe0000])
+@pytest.mark.parametrize("op, code", [("lw", 4), ("sw", 5)])
+def test_unmapped_addresses_are_out_of_range(address, op, code):
+    state = build(f"li $t0, {address:#x}\n{op} $t1, 0($t0)").run()
+    assert state["error"] == f"Runtime exception at 0x{state['pc']:08x}: address out of range 0x{address:08x}"
+    assert cause_code(state) == code and state["cp0"]["badvaddr"] == address
+
+
+@pytest.mark.parametrize("op, code, what", [
+    ("lb", 4, "read directly from"), ("lw", 4, "read directly from"), ("ldc1", 4, "read directly from"),
+    ("sb", 5, "write directly to"), ("sw", 5, "write directly to"), ("sdc1", 5, "write directly to")])
+@pytest.mark.parametrize("address", [0x00400000, 0x007ffff8, 0x80000000])
+def test_text_segments_can_be_neither_loaded_from_nor_stored_to(op, code, what, address):
+    reg = "$f2" if op.endswith("c1") else "$t1"
+    sim = build(f"li $t0, {address:#x}\n{op} {reg}, 0($t0)")
+    before = dict(sim.memory)
+    state = sim.run()
+    assert state["error"].endswith(f": Cannot {what} text segment! 0x{address:08x}")
+    assert cause_code(state) == code and state["cp0"]["badvaddr"] == address
+    assert {a: v for a, v in sim.memory.items() if v} == {a: v for a, v in before.items() if v}
+
+
+def test_no_device_answers_at_the_receiver_control_register():
+    state = build("li $t0, 0xffff0000\nlw $t1, 0($t0)").run()
+    assert state["state"] == "finished" and state["registers"][9] == 0
+
+
+@pytest.mark.parametrize("target, error", [
+    (0x007ffffc, None), (0x00800000, "invalid program counter value: 0x00800000"),
+    (0x803ffffc, None), (0x80400000, "invalid program counter value: 0x80400000")])
+def test_a_jump_past_a_text_segment_is_invalid_and_inside_it_runs_off_the_end(target, error):
+    state = build(f"li $t0, {target:#x}\njr $t0").run()
+    assert state["error"] == error and state["state"] == ("error" if error else "finished")
 
 
 def test_jump_outside_the_text_segment_is_an_invalid_program_counter():
@@ -429,7 +495,7 @@ def test_exception_sets_cp0_registers_and_exl():
     assert state["cp0"]["status"] & 0x2
     state = sim.step_backward()
     assert state["state"] == "paused" and state["error"] is None
-    assert state["cp0"]["epc"] == 0 and state["cp0"]["status"] == 0 and state["cp0"]["count"] == 2
+    assert state["cp0"]["epc"] == 0 and state["cp0"]["status"] == 0x0000ff11 and state["cp0"]["count"] == 2
 
 
 def test_mul_special2_assemble_execute_disassemble():
@@ -537,10 +603,119 @@ def test_sbrk_returns_word_aligned_addresses():
     state = sim.run(step_limit=100)
     assert state["state"] == "finished", state["error"]
     regs = state["registers"]
-    assert regs[16] == DATA_START + 8            # the data ends at +5; the heap starts at the next word
-    assert regs[17] == DATA_START + 8 + 16
-    assert regs[18] == DATA_START + 8 + 16 + 4   # the 3-byte block was rounded up to 4
-    assert sim.program_break == DATA_START + 8 + 16 + 4 + 4
+    assert regs[16] == 0x10040000                # the heap starts here whatever the data's size
+    assert regs[17] == 0x10040000 + 16
+    assert regs[18] == 0x10040000 + 16 + 4       # the 3-byte block was rounded up to 4
+    assert sim.program_break == 0x10040000 + 16 + 4 + 4
+
+
+@pytest.mark.parametrize("amount, why", [
+    (-8, "is negative heap amount"), (0x3bfffd, "exceeds available heap storage"),
+    (0x3c0000, "exceeds available heap storage"),
+    (0x7fffffff, "exceeds available heap storage")])    # MARS's 32-bit sum wraps here and lets it through
+def test_sbrk_rejects_negative_and_oversized_requests(amount, why):
+    sim = build(f"li $a0, {amount}\nli $v0, 9\nsyscall")
+    state = sim.run()
+    assert state["error"] == f"Runtime exception at 0x{state['pc']:08x}: request ({amount}) {why} (syscall 9)"
+    assert cause_code(state) == 8
+    assert state["registers"][2] == 9 and sim.program_break == 0x10040000
+
+
+def test_sbrk_can_hand_out_the_heap_up_to_its_last_word():
+    sim = build("li $a0, 0x3bfffc\nli $v0, 9\nsyscall\nsw $a0, 0x3bfff8($v0)")
+    state = sim.run()
+    assert state["state"] == "finished" and state["registers"][2] == 0x10040000
+    assert sim.program_break == 0x103ffffc
+
+
+def waiting_for(service, before=""):
+    sim = build(f"{before}\nli $v0, {service}\nsyscall")
+    assert sim.run()["state"] == "input_wait"
+    return sim
+
+
+# Accepted and rejected as MARS 4.5 does (it uses Java's Integer.parseInt and Float.parseFloat)
+@pytest.mark.parametrize("text, value", [
+    (" 5 ", 5), ("+5", 5), ("-2147483648", 0x80000000), ("007", 7),
+    ("1_000", None), ("0x10", None), ("", None), ("5.0", None), ("2147483648", None), ("- 5", None),
+    ("\u0661\u0662", 12), ("\x0b42\x1f", 42), ("\u00a042", None), ("\U0001d7cf", None)])
+def test_read_int_accepts_what_mars_accepts(text, value):
+    sim = waiting_for(5)
+    assert sim.provide_input(text) == (value is not None)
+    if value is None:
+        assert sim.state == "input_wait" and sim.registers[2] == 5
+    else:
+        assert sim.registers[2] == value
+
+
+@pytest.mark.parametrize("text, bits", [
+    ("2.5", 0x40200000), ("1e3", 0x447a0000), (".5", 0x3f000000), ("5.", 0x40a00000), ("-0", 0x80000000),
+    ("1.5f", 0x3fc00000), ("1.5D", 0x3fc00000), ("0x1p3", 0x41000000), ("0x1p9999", 0x7f800000),
+    ("NaN", 0x7fc00000), ("-Infinity", 0xff800000), ("1e99", 0x7f800000),
+    ("1_0.5", None), ("nan", None), ("inf", None), ("infinity", None), ("NaNf", None), ("0x10", None),
+    ("", None), ("f", None), (".", None), ("1e", None),
+    ("\t2.5\x1f", 0x40200000), ("\u0661\u0662", None), ("\u00a042", None)])
+def test_read_float_accepts_what_mars_accepts(text, bits):
+    sim = waiting_for(6)
+    assert sim.provide_input(text) == (bits is not None)
+    assert sim.state == ("paused" if bits is not None else "input_wait")
+    if bits is not None:
+        assert sim.fpu.registers[0] == bits
+
+
+def test_read_string_into_a_bad_buffer_is_an_address_error():
+    sim = waiting_for(8, "li $a0, 0\nli $a1, 10")
+    at = sim.pc
+    assert sim.provide_input("abc")                 # the input is fine; the program's buffer is not
+    state = sim.get_state()
+    assert state["error"] == f"Runtime exception at 0x{at:08x}: address out of range 0x00000000"
+    assert state["state"] == "error" and state["pc"] == at and not state["input_needed"]
+    assert cause_code(state) == 5 and state["cp0"]["epc"] == at and state["cp0"]["badvaddr"] == 0
+    state = sim.step_backward()                     # undoes the syscall, the input and the exception
+    assert state["pc"] == at and cause_code(state) == 0 and state["cp0"]["epc"] == 0
+
+
+def test_read_string_stores_the_characters_before_the_bad_address():
+    sim = waiting_for(8, "li $a0, 0x103ffffe\nli $a1, 10")
+    assert sim.provide_input("abc")
+    assert sim.state == "error" and sim.coproc0.read_reg(8) == 0x10400000
+    assert [sim.memory[a] for a in (0x103ffffe, 0x103fffff)] == [ord("a"), ord("b")]
+
+
+def test_print_string_has_no_length_limit():
+    text = "x" * 5000
+    state = build(f'.data\ns: .asciiz "{text}"\n.text\nla $a0, s\nli $v0, 4\nsyscall').run()
+    assert state["state"] == "finished" and state["output"] == text
+
+
+def test_print_string_prints_bytes_above_127():
+    state = build(".data\ns: .byte 65, 233, 66, 0\n.text\nla $a0, s\nli $v0, 4\nsyscall").run()
+    assert state["state"] == "finished" and state["output"] == "A\u00e9B"
+
+
+def test_print_string_without_a_nul_prints_up_to_the_end_of_its_segment():
+    state = build("""
+    li $a0, 0x103ffffe
+    li $t0, 65
+    sb $t0, 0($a0)
+    sb $t0, 1($a0)
+    li $v0, 4
+    syscall
+    """).run()
+    assert state["output"] == "AA"
+    assert state["error"].endswith(": address out of range 0x10400000")
+    assert cause_code(state) == 4 and state["cp0"]["badvaddr"] == 0x10400000
+
+
+def test_registers_start_with_the_values_mars_gives_them():
+    # Probed with MARS 4.5: every other register, HI, LO and Cause start at 0
+    sim = build("nop")
+    regs = sim.registers
+    assert regs[28] == 0x10008000 and regs[29] == 0x7fffeffc
+    assert [r for i, r in enumerate(regs) if i not in (28, 29)] == [0] * 30
+    cp0 = sim.get_state()["cp0"]
+    assert cp0["status"] == 0x0000ff11
+    assert cp0["cause"] == cp0["epc"] == cp0["badvaddr"] == 0
 
 
 def test_div_remainder_has_sign_of_dividend():
@@ -820,6 +995,57 @@ def test_step_backward_restores_stats_cache_fpu_exactly(config):
         assert sim.step() == expected
 
 
+PRINTS_A_LOT = """
+.data
+text: .asciiz "0123456789abcdefghi\\n"
+.text
+      li $s0, 40
+loop: la $a0, text
+      li $v0, 4
+      syscall
+      addi $s0, $s0, -1
+      bnez $s0, loop
+      li $v0, 10
+      syscall
+"""
+
+
+def test_the_console_keeps_the_end_of_a_long_output(monkeypatch):
+    monkeypatch.setattr(mips_simulator, "CONSOLE_LIMIT", 200)
+    sim = build(PRINTS_A_LOT)
+    snapshots, printed = [sim.get_state()], ""
+    while sim.state not in ("finished", "error"):
+        snapshots.append(sim.step())
+        printed += (sim.retired.env or {}).get("out", "")
+    text = "0123456789abcdefghi\n" * 40
+    assert printed == text          # the trace has all of it
+    for state in snapshots:
+        shown, dropped = state["output"], state["output_dropped"]
+        assert len(shown) <= 200 and text[dropped:].startswith(shown) and (dropped == 0 or len(shown) >= 180)
+    assert (len(shown), dropped) == (200, 600)
+    for expected in reversed(snapshots[:-1]):
+        assert sim.step_backward() == expected
+
+
+def test_one_text_longer_than_the_console_leaves_its_end(monkeypatch):
+    monkeypatch.setattr(mips_simulator, "CONSOLE_LIMIT", 10)
+    sim = build(PRINTS_A_LOT)
+    states = [sim.step() for _ in range(5)]
+    assert (states[-1]["output"], states[-1]["output_dropped"]) == ("bcdefghi\n", 11)
+    assert sim.step_backward()["output"] == "" and sim.get_state()["output_dropped"] == 0
+    assert sim.step() == states[-1]
+
+
+def test_caches_of_decoded_words_are_bounded(monkeypatch):
+    for module, cache in ((mips_simulator, mips_simulator._SEMANTIC_CACHE), (timing_model, timing_model._ANALYZE_CACHE)):
+        monkeypatch.setattr(module, "CACHE_LIMIT", 8)
+        cache.clear()
+    sim = build("\n".join(f"addiu $t0, $t0, {n}" for n in range(50)))
+    state = sim.run()
+    assert state["registers"][8] == sum(range(50))
+    assert 0 < len(mips_simulator._SEMANTIC_CACHE) <= 8 and 0 < len(timing_model._ANALYZE_CACHE) <= 8
+
+
 def test_config_change_replays_trace_and_keeps_undo_consistent():
     target_cfg = {"forwarding": False, "predictor": "1bit", "l1d": {"assoc": 1}, "l1i": {"block": 32}}
     sim = build(UNDO_PROG)
@@ -925,7 +1151,7 @@ def test_state_contract_after_execution():
     state = sim.step()
     lc = state["last_change"]
     assert lc["pc_from"] == TEXT_START + 4
-    assert lc["memory"] == [{"addr": 0x7FFFFFFC, "size": 4, "old": 0, "new": 7}]
+    assert lc["memory"] == [{"addr": 0x7FFFEFFC, "size": 4, "old": 0, "new": 7}]
     state = sim.step_backward()
     assert state["last_change"]["registers"] == [8] and state["last_change"]["old_registers"] == {"8": 0}
 
@@ -977,17 +1203,25 @@ def test_throttled_run_stops_at_breakpoint_and_on_pause():
     sim.breakpoints = set()
 
     sim = build(INFINITE)
-    calls = []
+    idle = 0
+    for state in sim.yield_state(100000, min_interval=10.0, clock=FakeClock(), idle_interval=0.005):
+        if state is None:
+            idle += 1
+            if idle == 3:
+                sim.request_pause()
+    assert state["state"] == "paused" and state["error"] is None
+    assert idle == 3 and sim.steps_executed < 100
 
-    def on_idle():
-        calls.append(1)
-        if len(calls) == 3:
-            sim.request_pause()
 
-    states = list(sim.yield_state(100000, min_interval=10.0, clock=FakeClock(), on_idle=on_idle,
-                                  idle_interval=0.005))
-    assert states[-1]["state"] == "paused" and states[-1]["error"] is None
-    assert len(calls) == 3 and sim.steps_executed < 100
+def test_step_takes_a_count_and_stops_early():
+    sim = build(INFINITE)
+    sim.breakpoints = {TEXT_START + 8}
+    state = sim.step(7)
+    assert state["steps"] == 7 and state["state"] == "paused"       # breakpoints are for runs
+    assert build("li $t0, 1\nli $v0, 5\nsyscall\nnop").step(50)["state"] == "input_wait"
+    sim = build("li $v0, 10\nsyscall\nnop")
+    assert sim.step(50)["state"] == "finished" and sim.steps_executed == 2
+    assert sim.step(50)["steps"] == 2                               # nothing runs after the end
 
 
 # --------------------------------------------------------------------------- REST endpoints
@@ -1020,6 +1254,33 @@ def test_cors_allows_both_frontend_origins(client):
         assert resp.headers.get("Access-Control-Allow-Origin") == origin
     resp = client.get("/api/ping", headers={"Origin": "http://example.com"})
     assert "Access-Control-Allow-Origin" not in resp.headers
+
+
+def test_other_websites_cannot_drive_the_machine(client):
+    program = client.post("/api/assemble", json={"assembly": ".text\nmain: li $t0, 1\n li $t0, 2\n"}).get_json()
+    client.post("/api/simulate/load", json=program)
+    # A browser sends these for any page without asking first, because they have no JSON body
+    for route in ("step", "run", "pause", "step_backward", "reset"):
+        assert client.post(f"/api/simulate/{route}", headers={"Origin": "http://example.com"}).status_code == 403
+    assert client.post("/api/simulate/step", headers={"Origin": "null"}).status_code == 403
+    state = client.get("/api/simulate/state").get_json()
+    assert (state["state"], state["steps"]) == ("loaded", 0)
+    # The app itself, and a client that is not a browser
+    assert client.post("/api/simulate/step", headers={"Origin": "http://localhost:3000"}).get_json()["steps"] == 1
+    assert client.post("/api/simulate/step").get_json()["steps"] == 2
+
+
+def test_only_this_machines_names_are_answered(client):
+    for host, status in (("localhost:5001", 200), ("127.0.0.1:5001", 200), ("example.com", 400), ("example.com:5001", 400)):
+        assert client.get("/api/simulate/state", headers={"Host": host}).status_code == status, host
+
+
+def test_the_socket_accepts_the_same_origins(client):
+    def connect(origin):
+        return client.get("/socket.io/?EIO=4&transport=polling", headers={"Origin": origin}).status_code
+
+    assert connect("http://localhost:3000") == connect("http://127.0.0.1:3000") == 200
+    assert connect("http://example.com") == 400
 
 
 def test_config_endpoint_get_post_and_validation(client):
@@ -1084,6 +1345,86 @@ def test_run_endpoint_streams_throttled_updates_and_final_state(client):
         sock.disconnect()
 
 
+@pytest.fixture
+def pushed(client):
+    """Waits for the pushed states to stop, then returns those that arrived since the last call."""
+    from backend import app as app_module
+    sock = app_module.socketio.test_client(app_module.app)
+
+    def states(seconds=0.3):
+        app_module.socketio.sleep(seconds)
+        return [e["args"][0] for e in sock.get_received() if e["name"] == "state_update"]
+
+    yield states
+    sock.disconnect()
+
+
+def test_loading_during_a_run_leaves_one_loop_stepping(client, pushed):
+    load_via_api(client, INFINITE)
+    client.post("/api/simulate/run", json={})
+    pushed(0.1)
+    load_via_api(client, INFINITE)
+    client.post("/api/simulate/run", json={"steps": 3000})
+    last = pushed(1.0)[-1]
+    assert last["state"] == "paused" and last["steps"] == 3000
+
+
+def test_no_running_state_is_sent_after_pause_has_answered(client, pushed, monkeypatch):
+    from backend import app as app_module
+    advance, taken = app_module.session.advance, threading.Event()
+
+    def slow_advance(run):      # leaves time for a request between taking a state and sending it
+        state = advance(run)
+        if state is not None and state["state"] == "running":
+            taken.set()
+            time.sleep(0.2)
+        return state
+
+    monkeypatch.setattr(app_module.session, "advance", slow_advance)
+    load_via_api(client, INFINITE)
+    client.post("/api/simulate/run", json={})
+    assert taken.wait(5)
+    assert client.post("/api/simulate/pause", json={}).get_json()["state"] == "paused"
+    pushed(0)
+    assert "running" not in [state["state"] for state in pushed(0.5)]
+
+
+def test_pause_replies_with_the_paused_state_and_every_state_names_its_run(client, pushed):
+    load_via_api(client, INFINITE)
+    run = client.post("/api/simulate/run", json={}).get_json()["run"]
+    states = pushed(0.15)
+    paused = client.post("/api/simulate/pause", json={}).get_json()
+    assert paused["state"] == "paused" and paused["steps"] > 0
+    states += pushed()          # the program ran on until the pause, so a running state may come first
+    assert states[-1] == paused
+    assert all(s["state"] == "running" for s in states[:-1])
+    assert run and {s["run"] for s in states} == {run}
+
+
+def test_a_state_that_cannot_be_sent_ends_the_run(client, pushed, monkeypatch):
+    from backend import app as app_module
+    emit, failures = app_module.socketio.emit, [OSError("cannot send")]
+
+    def emit_failing_once(*args):
+        if failures:
+            raise failures.pop()
+        emit(*args)
+
+    monkeypatch.setattr(app_module.socketio, "emit", emit_failing_once)
+    load_via_api(client, INFINITE)
+    client.post("/api/simulate/run", json={})
+    states = pushed(0.4)
+    assert [s["state"] for s in states] == ["error"] and "cannot send" in states[0]["error"]
+    assert client.get("/api/simulate/state").get_json()["state"] == "error"
+
+
+def test_step_endpoint_takes_a_count(client):
+    load_via_api(client, INFINITE)
+    assert client.post("/api/simulate/step", json={"count": 25}).get_json()["steps"] == 25
+    assert client.post("/api/simulate/step").get_json()["steps"] == 26       # no body: one step
+    assert client.post("/api/simulate/step", json={"count": 0}).status_code == 400
+
+
 def test_state_endpoint_matches_contract(client):
     check_contract(client.get("/api/simulate/state").get_json())
     load_via_api(client, UNDO_PROG)
@@ -1146,10 +1487,50 @@ def test_execution_starts_at_a_global_main():
     assert state["pc"] == main                                  # back at main, not the first instruction
 
 
-def test_load_rejects_an_entry_point_that_is_not_an_instruction():
+@pytest.mark.parametrize("words, data, entry, message", [
+    (["0x24030007", "0x123456789"], "", None, "Word 2 of the machine code is not a 32-bit hex number: '0x123456789'"),
+    (["zz"], "", None, "Word 1 of the machine code is not a 32-bit hex number: 'zz'"),
+    (["-1"], "", None, "Word 1 of the machine code is not a 32-bit hex number: '-1'"),
+    (["0x24030007"], "abc", None, "The data segment is not a string of hex bytes"),
+    (["0x24030007"], "", TEXT_START + 4, "Entry point 0x00400004 is not the address of a loaded instruction"),
+    (["0x24030007"], "", TEXT_START + 2, "Entry point 0x00400002 is not the address of a loaded instruction"),
+    (["0x24030007"], "", TEXT_START - 4, "Entry point 0x003ffffc is not the address of a loaded instruction"),
+    ([], "", TEXT_START, "Entry point 0x00400000 is not the address of a loaded instruction"),
+])
+def test_a_program_that_cannot_be_loaded_leaves_the_machine_as_it_was(words, data, entry, message):
     sim = MipsSimulator()
-    assert not sim.load_program(["0x00000000"], "", entry_point=TEXT_START + 4)
-    assert sim.state == "error" and "0x00400004" in sim.error_message
+    assert sim.load_program(["0x24020005", "0x24040001"], "2a000000")
+    sim.step()
+    before, memory = sim.get_state(), dict(sim.memory)
+    with pytest.raises(LoadError, match=re.escape(message)):
+        sim.load_program(words, data, entry_point=entry)
+    assert sim.get_state() == before and dict(sim.memory) == memory
+    assert sim.step()["registers"][4] == 1
+
+
+@pytest.mark.parametrize("path", ["assemble", "disassemble", "simulate/load", "simulate/provide_input"])
+@pytest.mark.parametrize("body, content_type", [("not json", "application/json"), ("", "application/json"), ("{}", "text/plain")])
+def test_a_body_that_is_not_json_is_refused(client, path, body, content_type):
+    resp = client.post(f"/api/{path}", data=body, content_type=content_type)
+    answer = resp.get_json()
+    message = answer["error"] if path.startswith("simulate") else answer["errors"][0]["message"]
+    assert (resp.status_code, message) == (400, "The request's body must be JSON, sent as application/json.")
+
+
+@pytest.mark.parametrize("path", ["assemble", "disassemble", "simulate/load", "simulate/provide_input", "simulate/step", "simulate/config"])
+def test_a_body_that_is_too_large_is_refused(client, monkeypatch, path):
+    monkeypatch.setitem(client.application.config, "MAX_CONTENT_LENGTH", 1 << 20)
+    resp = client.post(f"/api/{path}", json={"assembly": " " * (1 << 20)})
+    answer = resp.get_json()
+    message = answer["errors"][0]["message"] if path.endswith("assemble") else answer["error"]
+    assert (resp.status_code, message) == (413, "The request is larger than 1 MB.")
+
+
+def test_zeros_of_the_data_segment_take_no_memory():
+    sim = MipsSimulator()
+    sim.load_program(["0x00000000"], "00" * 100_000 + "2a")
+    assert len(sim.memory) < 100
+    assert sim.read_memory(DATA_START + 99_999, 1) == 0 and sim.read_memory(DATA_START + 100_000, 1) == 42
 
 
 def test_load_route_starts_at_the_entry_point(client):
@@ -1375,3 +1756,32 @@ def test_constant_operands_set_and_rotate_compute_what_mars_does():
     got = [state["registers"][r] - (1 << 32) if state["registers"][r] & 0x80000000 else state["registers"][r] for r in regs]
     assert got == [-6, -8, -100007, -40007, -28, -700000, -21, 305397760, 305420031, -305419897, 39993, -10,
                    1, 0, 1, 1, 0, 1, 1, 1, 591751041, 2014458966]
+
+
+# Operand bits, high word first for doubles, and the NaN MARS 4.5 stores for each result
+@pytest.mark.parametrize("operation, a, b", [
+    ("sub", "inf", "inf"), ("mul", "inf", "zero"), ("div", "zero", "zero"), ("add", "payload", "one"),
+    ("add", "one", "payload"), ("mul", "negative", "one"), ("cvt", "payload", None), ("cvt", "negative", None),
+])
+def test_a_computed_nan_is_the_canonical_one(operation, a, b):
+    singles = {"inf": 0x7f800000, "zero": 0, "one": 0x3f800000, "payload": 0x7fc12345, "negative": 0xffc00000}
+    doubles = {"inf": 0x7ff00000, "zero": 0, "one": 0x3ff00000, "payload": 0x7ff81234, "negative": 0xfff80000}
+
+    def result(source, setup, registers):
+        sim = MipsSimulator()
+        built = MipsAssembler().assemble(".text\nmain: " + source)
+        assert not built["errors"], built["errors"]
+        sim.load_program([m["hex"] for m in built["machine_code"]], built["data_segment"])
+        for register, bits in setup.items():
+            sim.fpu.registers[register] = bits
+        sim.step()
+        return [sim.fpu.registers[r] for r in registers]
+
+    operands = "$f2" if operation == "cvt" else "$f2, $f4"
+    to_single, to_double = ("cvt.s.d", "cvt.d.s") if operation == "cvt" else (f"{operation}.s", f"{operation}.d")
+    single = {2: singles[a], 4: singles.get(b, 0)}
+    double = {2: 0x56789abc if a == "payload" else 0, 3: doubles[a], 4: 0, 5: doubles.get(b, 0)}
+    if operation == "cvt":
+        single, double = double, single
+    assert result(f"{to_single} $f6, {operands}", single, [6]) == [0x7fc00000]
+    assert result(f"{to_double} $f6, {operands}", double, [7, 6]) == [0x7ff80000, 0]
