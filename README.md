@@ -169,11 +169,12 @@ backend/
   vfs.py                  the files that a program's syscalls open, in memory
   tests/                  pytest suite; mars_programs/ holds whole programs checked against MARS
 frontend/src/
-  isa/mips32/             generated table and the decoder built on it
+  isa/                    what the pages need to know of an instruction set, and helpers that read it
+    mips32/               MIPS32: generated table, decoder, datapath figure, editor language, examples
   app/                    routes: / (Code), datapath, memory, profile, convert, learn
-  components/             editor, inspector, datapath and pipeline figures, app shell
-  lib/                    engine/ (the interface to the simulator; in a Web Worker or over HTTP), store, decoding helpers, examples, reference
-frontend/tests/unit/      unit tests of lib/ and the decoder (Vitest)
+  components/             editor, inspector, pipeline figure, app shell
+  lib/                    engine/ (the interface to the simulator; in a Web Worker or over HTTP), store, number formats, reference
+frontend/tests/unit/      unit tests of lib/ and isa/ (Vitest)
 frontend/tests/pages/     tests of the built pages in Chrome (Playwright, axe), with reference pictures
 frontend/public/_headers  the headers of the built site, with its content security policy
 docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format
