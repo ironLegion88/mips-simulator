@@ -4,7 +4,6 @@ import { create } from 'zustand';
 import { createEngine, EngineError, type EngineStatus } from './engine';
 import { isaOf } from '@/isa';
 import type { Example } from '@/isa/types';
-import { TEXT_BASE } from './format';
 import type { AsmProblem, AssembleResult, SimConfig, SimState } from './types';
 
 export type InspectorTab = 'registers' | 'stack' | 'memory' | 'console' | 'fpu' | 'cp0';
@@ -113,9 +112,10 @@ export const lineForAddress = (r: AssembleResult | null, addr: number): number |
 export const addressesForLine = (r: AssembleResult | null, line: number): number[] =>
   r ? Object.entries(r.address_map).filter(([, l]) => l === line).map(([a]) => Number(a)) : [];
 
-export const wordAt = (r: AssembleResult | null, addr: number): number | null => {
+/** The program's word at an address; `start` is that of its first one. */
+export const wordAt = (r: AssembleResult | null, addr: number, start: number): number | null => {
   if (!r) return null;
-  const i = ((addr >>> 0) - TEXT_BASE) / 4;
+  const i = ((addr >>> 0) - start) / 4;
   const w = r.machine_code[i];
   return w ? parseInt(w.hex, 16) >>> 0 : null;
 };

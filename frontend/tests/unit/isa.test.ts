@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isaOf } from '@/isa';
-import { referenceOf, registerName, statement, uncommented } from '@/isa/derive';
-import type { InstrSpec, RegisterFileSpec } from '@/isa/table';
+import { firstRegisters, nameOf, referenceOf, regionOf, registerName, stackPointers, statement, uncommented } from '@/isa/derive';
+import type { InstrSpec, RegionSpec, RegisterFileSpec } from '@/isa/table';
 
 const mips = isaOf('mips32');
 
@@ -18,7 +18,7 @@ const file = (spec: Partial<RegisterFileSpec>): RegisterFileSpec => ({
   id: '', count: 0, width: 32, names: {}, numeric: null, zero: null, timing_base: null, at_reset: {}, at_load: {}, pointers: {}, captions: {}, roles: {}, ...spec,
 });
 const registers = {
-  gpr: file({ count: 32, names: { 0: 'zero', 1: 'ra', 31: 't6' }, timing_base: 0 }),
+  gpr: file({ count: 32, names: { 0: 'zero', 1: 'ra', 2: 'sp', 31: 't6' }, timing_base: 0, at_load: { 2: 0xfffffff0 }, pointers: { stack: 2 } }),
   csr: file({ count: 4096, names: { 0x300: 'mstatus' } }),
   flags: file({ count: 1, names: { 0: 'V' }, captions: { 0: 'the overflow flag' }, timing_base: 32 }),
 };
@@ -30,6 +30,30 @@ describe('registerName', () => {
 
   it('gives the number of a register without a name', () => {
     expect([5, 33, 0x300].map((id) => registerName({ registers }, id))).toEqual(['register 5', 'register 33', 'register 768']);
+  });
+});
+
+describe('the registers', () => {
+  it('have names by file and number', () => {
+    expect(['gpr.2', 'csr.768', 'pc'].map((place) => nameOf({ registers }, place))).toEqual(['sp', 'mstatus', 'PC']);
+  });
+
+  it('start with what loading a program puts in them', () => {
+    expect(firstRegisters({ registers }).slice(0, 4)).toEqual([0, 0, 0xfffffff0, 0]);
+  });
+
+  it('point into the stack, with or without a frame pointer', () => {
+    expect(stackPointers({ registers })).toEqual({ stack: { n: 2, name: 'sp', start: 0xfffffff0 }, frame: null });
+    expect(() => stackPointers({ registers: { gpr: registers.csr } })).toThrow('no stack pointer');
+  });
+});
+
+describe('regionOf', () => {
+  const region = (id: string, first: number): RegionSpec => ({ id, label: id, first, base: first, name: null, note: null, pointer: null });
+  const regions = [region('stack', 0x80000000), region('text', 0x1000), region('reserved', 0)];
+
+  it('finds the nearest region below an address, which may be negative as a number', () => {
+    expect([0, 0xfff, 0x1000, 0x7fffffff, 0x80000000, -4].map((a) => regionOf({ regions }, a).id)).toEqual(['reserved', 'reserved', 'text', 'text', 'stack', 'stack']);
   });
 });
 

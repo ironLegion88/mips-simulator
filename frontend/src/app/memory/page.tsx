@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import { DATA_BASE, HEAP_BASE, KERNEL_BASE, MMIO_BASE, STACK_TOP, TEXT_BASE, hex, parseAddress, segmentOf } from '@/lib/format';
+import { hex, parseAddress } from '@/lib/format';
 import { EngineError } from '@/lib/engine';
-import { uncommented } from '@/isa/derive';
+import { nameOf, regionOf, stackPointers, uncommented } from '@/isa/derive';
 import { engine, lineForAddress, useIsa, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import WordGrid from '@/components/inspector/WordGrid';
@@ -13,43 +13,30 @@ import Segmented from '@/components/ui/Segmented';
 import Sideways from '@/components/ui/Sideways';
 import type { CacheState, SimConfig } from '@/lib/types';
 
-const SEGMENTS = [
-  { id: 'mmio', name: 'Memory-mapped I/O', base: MMIO_BASE, note: 'for devices; none is attached' },
-  { id: 'kernel', name: 'Kernel', base: KERNEL_BASE, note: 'exception handler at 0x80000180' },
-  { id: 'stack', name: 'Stack', base: STACK_TOP, note: 'grows down from here' },
-  { id: 'heap', name: 'Heap', base: HEAP_BASE, note: 'grows up as sbrk asks for memory' },
-  { id: 'data', name: 'Static data (.data)', base: DATA_BASE, note: 'variables and strings' },
-  { id: 'text', name: 'Program text (.text)', base: TEXT_BASE, note: 'your instructions' },
-];
-
 const WORDS = 64;
 
 function AddressMap({ target, go }: { target: number; go: (a: number) => void }) {
-  const { regs, live, pc } = useMachine();
-  const pointers = [
-    { k: 'PC', v: pc, seg: 'text' },
-    { k: '$gp', v: regs[28] >>> 0, seg: 'data' },
-    { k: '$sp', v: regs[29] >>> 0, seg: 'stack' },
-  ];
+  const isa = useIsa(), { environment } = isa, { stack } = stackPointers(isa);
+  const { regs, live } = useMachine();
+  const at = regionOf(environment, target);
   return (
     <nav aria-label="Address space" className="flex flex-col gap-3 min-w-0">
       <h2 className="m-0 text-[15px] font-bold">Address space</h2>
       <p className="m-0 text-[12.5px] text-ink-3">High addresses at the top. Choose a region to show it.</p>
       <ol className="m-0 p-0 list-none flex flex-col gap-1.5">
-        {SEGMENTS.map((s) => {
-          const on = segmentOf(target) === segmentOf(s.id === 'stack' ? STACK_TOP : s.base);
-          const ptrs = live ? pointers.filter((p) => p.seg === s.id) : [];
+        {environment.regions.filter((r) => r.name).map((r) => {
+          const on = r === at;
           return (
-            <li key={s.id}>
-              <button onClick={() => go(s.id === 'stack' ? Math.max(0, (regs[29] >>> 0) - 32) : s.base)}
+            <li key={r.id}>
+              <button onClick={() => go(r.id === 'stack' ? Math.max(0, (regs[stack.n] >>> 0) - 32) : r.base)}
                 className={`w-full text-left rounded-lg border px-3 py-2.5 flex flex-col gap-0.5 transition-colors ${on ? 'border-ink bg-sheet' : 'border-edge hover:border-ink-3 hover:bg-sheet'}`}>
                 <span className="flex items-baseline gap-2">
-                  <span className="text-[13.5px] font-semibold">{s.name}</span>
+                  <span className="text-[13.5px] font-semibold">{r.name}</span>
                   <span className="flex-1" />
-                  {ptrs.map((p) => <span key={p.k} className={`mono text-[11px] px-1.5 rounded ${p.k === 'PC' ? 'bg-highlight text-[#1B1F24]' : 'bg-ink text-paper'}`}>{p.k}</span>)}
+                  {live && r.pointer && <span className={`mono text-[11px] px-1.5 rounded ${r.pointer === 'pc' ? 'bg-highlight text-[#1B1F24]' : 'bg-ink text-paper'}`}>{nameOf(isa, r.pointer)}</span>}
                 </span>
-                <span className="mono text-[12px] text-ink-2">{hex(s.base)}</span>
-                <span className="text-[12px] text-ink-3">{s.note}</span>
+                <span className="mono text-[12px] text-ink-2">{hex(r.base)}</span>
+                <span className="text-[12px] text-ink-3">{r.note}</span>
               </button>
             </li>
           );
@@ -60,12 +47,12 @@ function AddressMap({ target, go }: { target: number; go: (a: number) => void })
 }
 
 function TextView({ base }: { base: number }) {
-  const { decode, language } = useIsa();
+  const { decode, language, environment: { start: { text: first } } } = useIsa();
   const { assembled, sourceLines, pc, live } = useMachine();
   const words = assembled?.machine_code ?? [];
-  const start = Math.max(0, Math.floor((base - TEXT_BASE) / 4));
+  const start = Math.max(0, Math.floor((base - first) / 4));
   const rows = words.slice(start, start + WORDS);
-  if (words.length && !rows.length) return <p className="caption">There are no instructions here: the last one of this program is at {hex(TEXT_BASE + (words.length - 1) * 4)}.</p>;
+  if (words.length && !rows.length) return <p className="caption">There are no instructions here: the last one of this program is at {hex(first + (words.length - 1) * 4)}.</p>;
   if (!rows.length) return <p className="caption">No program text yet. Assemble a program in Code and its instructions appear here, one word per line.</p>;
   return (
     <table className="w-full border-collapse border-y border-rule text-[13px]">
@@ -73,7 +60,7 @@ function TextView({ base }: { base: number }) {
       <thead><tr className="text-[11.5px] text-ink-3 text-left border-b border-rule"><th className="py-1.5 pl-3 font-semibold">Address</th><th className="py-1.5 font-semibold">Word</th><th className="py-1.5 font-semibold">Decodes to</th><th className="py-1.5 pr-3 font-semibold">Source</th></tr></thead>
       <tbody>
         {rows.map((w, i) => {
-          const a = (TEXT_BASE + (start + i) * 4) >>> 0;
+          const a = (first + (start + i) * 4) >>> 0;
           const word = parseInt(w.hex, 16) >>> 0;
           const line = lineForAddress(assembled, a);
           const now = live && a === pc;
@@ -193,8 +180,10 @@ function CachePanel() {
 }
 
 export default function MemoryPage() {
+  const isa = useIsa(), { stack, frame } = stackPointers(isa), sp = stack.n, fp = frame?.n;
+  const { data } = isa.environment.start, { names } = isa.registers.gpr;
   const { sim, live, changeTick, regs } = useMachine();
-  const [target, setTarget] = useState<number>(DATA_BASE);
+  const [target, setTarget] = useState<number>(data);
   const [goto, setGoto] = useState('');
   const [notAnAddress, setNotAnAddress] = useState<string | null>(null);
   const [view, setView] = useState<'words' | 'bytes'>('words');
@@ -202,11 +191,12 @@ export default function MemoryPage() {
   const [words, setWords] = useState<(number | undefined)[]>([]);
   const [fetchErr, setFetchErr] = useState<string | null>(null);
   const base = (target - (target % 16)) >>> 0;
+  const region = regionOf(isa.environment, base), isText = region.id === 'text';
 
-  useEffect(() => { if (follow && live) setTarget(Math.max(0, (regs[29] >>> 0) - 32)); }, [follow, live, regs]);
+  useEffect(() => { if (follow && live) setTarget(Math.max(0, (regs[sp] >>> 0) - 32)); }, [follow, live, regs, sp]);
 
   const load = useCallback(async () => {
-    if (segmentOf(base) === '.text') return;
+    if (isText) return;
     try {
       const r = await engine.memory(base, WORDS);
       setWords(r.words); setFetchErr(null);
@@ -216,7 +206,7 @@ export default function MemoryPage() {
       const why = e instanceof EngineError && e.kind === 'refused' ? `The simulator did not read this memory: ${e.message}` : 'The simulator could not be asked.';
       setFetchErr(`${why} Only the words it has already reported are shown.`);
     }
-  }, [base, sim]);
+  }, [base, isText, sim]);
 
   useEffect(() => { void load(); }, [load, changeTick]);
 
@@ -224,12 +214,11 @@ export default function MemoryPage() {
   const marks = useMemo(() => {
     const m = new Map<number, string>();
     if (live) {
-      m.set((regs[29] >>> 0) - ((regs[29] >>> 0) % 4), '$sp');
-      if (regs[30]) m.set(regs[30] >>> 0, '$fp');
+      m.set((regs[sp] >>> 0) - ((regs[sp] >>> 0) % 4), names[sp]);
+      if (fp !== undefined && regs[fp]) m.set(regs[fp] >>> 0, names[fp]);
     }
     return m;
-  }, [live, regs]);
-  const isText = segmentOf(base) === '.text';
+  }, [live, regs, sp, fp, names]);
 
   return (
     <Page>
@@ -240,11 +229,11 @@ export default function MemoryPage() {
         <section aria-labelledby="view-h" className="flex flex-col gap-3 min-w-0">
           <div className="flex flex-wrap items-end gap-3">
             <div className="flex flex-col mr-auto">
-              <h2 id="view-h" className="m-0 text-[20px] font-bold tracking-[-0.01em]">{hex(base)} <span className="text-[14px] font-normal text-ink-2">in {segmentOf(base)}</span></h2>
+              <h2 id="view-h" className="m-0 text-[20px] font-bold tracking-[-0.01em]">{hex(base)} <span className="text-[14px] font-normal text-ink-2">in {region.label}</span></h2>
             </div>
             <form onSubmit={(e) => { e.preventDefault(); const a = parseAddress(goto); setNotAnAddress(a === null ? goto.trim() : null); if (a !== null) { setFollow(false); setTarget(a); } }} className="flex items-end gap-2">
               <label className="flex flex-col gap-1 text-[12px] text-ink-2">Go to address
-                <input value={goto} onChange={(e) => { setGoto(e.target.value); setNotAnAddress(null); }} placeholder="0x10010000" spellCheck={false}
+                <input value={goto} onChange={(e) => { setGoto(e.target.value); setNotAnAddress(null); }} placeholder={hex(data)} spellCheck={false}
                   aria-invalid={notAnAddress !== null || undefined} aria-describedby={notAnAddress !== null ? 'goto-error' : undefined}
                   className={`h-9 w-40 px-2.5 rounded-lg border bg-sheet mono text-[13px] text-ink ${notAnAddress !== null ? 'border-correction' : 'border-edge'}`} />
               </label>
@@ -254,12 +243,12 @@ export default function MemoryPage() {
               <Segmented label="Show as" value={view} options={[{ value: 'words', label: 'Words' }, { value: 'bytes', label: 'Bytes' }]} onChange={setView} />
             )}
             <label className="inline-flex items-center gap-2 text-[13px] h-9 cursor-pointer">
-              <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} className="w-4 h-4 accent-[var(--plate)]" /> Follow $sp
+              <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} className="w-4 h-4 accent-[var(--plate)]" /> Follow {stack.name}
             </label>
           </div>
           {notAnAddress !== null && (
             <p id="goto-error" role="alert" className="m-0 text-[13px] text-correction">
-              {notAnAddress ? `“${notAnAddress}” is not an address.` : 'Type an address first.'} Addresses are up to 8 hex digits, with or without 0x, such as 10010000.
+              {notAnAddress ? `“${notAnAddress}” is not an address.` : 'Type an address first.'} Addresses are up to 8 hex digits, with or without 0x, such as {hex(data).slice(2)}.
             </p>
           )}
           <div className="flex gap-2">
@@ -268,7 +257,7 @@ export default function MemoryPage() {
           </div>
           {isText ? <TextView base={base} /> : <WordGrid base={base} words={words} changed={changed} marks={marks} view={view} tick={changeTick} />}
           {fetchErr && !isText && <p className="text-[12.5px] text-ink-3">{fetchErr}</p>}
-          {!live && <p className="caption">Load a program to fill memory: its <span className="mono">.data</span> words start at {hex(DATA_BASE)}.</p>}
+          {!live && <p className="caption">Load a program to fill memory: its <span className="mono">.data</span> words start at {hex(data)}.</p>}
         </section>
 
         <div className="lg:col-span-2 xl:col-span-1 xl:border-l xl:border-rule xl:pl-8 max-w-[640px] xl:max-w-none"><CachePanel /></div>

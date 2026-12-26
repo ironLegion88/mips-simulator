@@ -2,9 +2,8 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import { isLive, useStudio, type InspectorTab } from '@/lib/store';
+import { isLive, useIsa, useStudio, type InspectorTab } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
-import { DATA_BASE } from '@/lib/format';
 import Registers from './Registers';
 import Stack from './Stack';
 import Console from './Console';
@@ -21,16 +20,17 @@ const TABS: { id: InspectorTab; label: string }[] = [
 ];
 
 function DataSegment() {
+  const { data, heap } = useIsa().environment.start;
   const { sim, changeTick, live } = useMachine();
   const mem = sim?.memory_view ?? {};
   const changed = useMemo(() => new Map((sim?.last_change?.memory ?? []).map((m) => [m.addr - (m.addr % 4), m.old])), [sim]);
-  const addrs = Object.keys(mem).map(Number).filter((a) => a >= DATA_BASE && a < 0x10040000).sort((a, b) => a - b);
+  const addrs = Object.keys(mem).map(Number).filter((a) => a >= data && a < heap).sort((a, b) => a - b);
   if (!live || !addrs.length) return <p className="caption py-6">Words in <span className="mono">.data</span> appear here once the program is loaded. The full address space, the heap and the caches are in <Link href="/memory">Memory</Link>.</p>;
-  const count = Math.min(64, Math.ceil((addrs[addrs.length - 1] - DATA_BASE + 4) / 4 / 4) * 4);
-  const words = Array.from({ length: count }, (_, i) => mem[String(DATA_BASE + i * 4)]);
+  const count = Math.min(64, Math.ceil((addrs[addrs.length - 1] - data + 4) / 4 / 4) * 4);
+  const words = Array.from({ length: count }, (_, i) => mem[String(data + i * 4)]);
   return (
     <div className="flex flex-col gap-2">
-      <WordGrid base={DATA_BASE} words={words} changed={changed} tick={changeTick} />
+      <WordGrid base={data} words={words} changed={changed} tick={changeTick} />
       <p className="text-[12.5px] text-ink-3">Words are shown as hex; ASCII reads the bytes in memory order (little-endian). <Link href="/memory">Open Memory</Link> to go to any address.</p>
     </div>
   );
