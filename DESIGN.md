@@ -361,7 +361,7 @@ The default container for machine state.
 Every figure and every data table is numbered and captioned in the serif caption voice, the number set in bold sans ink: "**Figure 1.** slti on the single-cycle datapath..." The caption explains what the reader is looking at in a sentence or two, and tells how to read the drawing when it uses a convention. Empty states use the same caption voice.
 
 ### Struck-Through Old Values
-When a step changes a register, stack word or memory word, the new value is set in ink at 600 weight and the previous value sits beside or beneath it in ink-3, 1px line-through, 400 weight, at about 11px. Flushed pipeline instructions are struck through and drawn at 55% opacity. Nothing is erased.
+When a step changes a register, stack word or memory word, the new value is set in ink at 600 weight and the previous value sits beside or beneath it in ink-3, 1px line-through, 400 weight, at about 11px. Flushed pipeline instructions are struck through in ink-3. Nothing is erased.
 
 ### PC Chip and Pointer Tags
 The PC chip above the registers is a 32px highlighter-yellow tile (6px radius) holding "PC" in sans 600 12px and the address in mono. HI and LO sit beside it as ruled tiles that take the control tint when changed. In Memory and Stack, pointer tags are small mono labels: PC on yellow, $sp and $fp in paper on ink.
@@ -380,7 +380,7 @@ A textbook multi-cycle pipeline diagram: one row per instruction (mono label), o
 - **Narrow screens:** like the datapath figure it scrolls sideways, and the current cycle comes into view.
 - **Current cycle:** the column takes the control tint, its number turns ink, and an ink rule closes it on the right.
 - **Stalls:** length is duration. A stalled decode stretches from its own column to the one before EX, filled with correction tint and outlined in correction red, with "held n" in mono 11px correction red at 600 weight, right-aligned 7px inside the block's right edge.
-- **Flushes:** the instruction is struck through at 55% opacity with a red "flushed" note.
+- **Flushes:** the instruction is struck through in ink-3, its one glyph is drawn like an idle unit of the datapath, and a red "flushed" note follows it.
 
 ## Do's and Don'ts
 

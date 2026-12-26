@@ -6,7 +6,7 @@ import Sideways from '@/components/ui/Sideways';
 
 const COL = 62, ROW = 40, LABEL = 236, TOP = 34, GW = 42, GH = 24;
 
-function Glyph({ kind, x, y, shade }: { kind: 'IM' | 'Reg' | 'ALU' | 'DM' | 'WB'; x: number; y: number; shade: 'none' | 'left' | 'right' | 'full' }) {
+function Glyph({ kind, x, y, shade, idle = false }: { kind: 'IM' | 'Reg' | 'ALU' | 'DM' | 'WB'; x: number; y: number; shade: 'none' | 'left' | 'right' | 'full'; idle?: boolean }) {
   const gx = x + (COL - GW) / 2, gy = y + (ROW - GH) / 2;
   if (kind === 'ALU') {
     const p = `M${gx} ${gy} L${gx + GW} ${gy + 6} L${gx + GW} ${gy + GH - 6} L${gx} ${gy + GH} L${gx} ${gy + 15} L${gx + 6} ${gy + 12} L${gx} ${gy + 9} Z`;
@@ -15,12 +15,12 @@ function Glyph({ kind, x, y, shade }: { kind: 'IM' | 'Reg' | 'ALU' | 'DM' | 'WB'
   const label = kind === 'WB' ? 'Reg' : kind;
   return (
     <g>
-      <rect x={gx} y={gy} width={GW} height={GH} rx={2} className="unit" />
+      <rect x={gx} y={gy} width={GW} height={GH} rx={2} className={idle ? 'unit idle' : 'unit'} />
       {shade === 'full' && <rect x={gx} y={gy} width={GW} height={GH} rx={2} style={{ fill: 'var(--rule-2)' }} />}
       {shade === 'right' && <rect x={gx + GW / 2} y={gy} width={GW / 2} height={GH} style={{ fill: 'var(--rule-2)' }} />}
       {shade === 'left' && <rect x={gx} y={gy} width={GW / 2} height={GH} style={{ fill: 'var(--rule-2)' }} />}
-      <rect x={gx} y={gy} width={GW} height={GH} rx={2} className="unit" style={{ fill: 'none' }} />
-      <text x={gx + GW / 2} y={gy + 16} textAnchor="middle" className="ulabel sm">{label}</text>
+      <rect x={gx} y={gy} width={GW} height={GH} rx={2} className={idle ? 'unit idle' : 'unit'} style={{ fill: 'none' }} />
+      <text x={gx + GW / 2} y={gy + 16} textAnchor="middle" className={idle ? 'ulabel sm idle' : 'ulabel sm'}>{label}</text>
     </g>
   );
 }
@@ -58,9 +58,9 @@ export default function PipelineDiagram({ p, figureNo }: { p: PipelineState; fig
             const y = TOP + row * ROW;
             const visible = (c: number | null) => c !== null && c >= start && c <= last;
             return (
-              <g key={e.seq} opacity={e.flushed ? 0.55 : 1}>
-                <text x={8} y={y + ROW / 2 + 4} className="val" style={{ stroke: 'none', textDecoration: e.flushed ? 'line-through' : undefined }}>{d.text.length > 26 ? d.text.slice(0, 25) + '…' : d.text}</text>
-                {visible(e.if) && <Glyph kind="IM" x={cx(e.if)} y={y} shade="full" />}
+              <g key={e.seq}>
+                <text x={8} y={y + ROW / 2 + 4} className="val" style={e.flushed ? { stroke: 'none', fill: 'var(--ink-3)', textDecoration: 'line-through' } : { stroke: 'none' }}>{d.text.length > 26 ? d.text.slice(0, 25) + '…' : d.text}</text>
+                {visible(e.if) && <Glyph kind="IM" x={cx(e.if)} y={y} shade={e.flushed ? 'none' : 'full'} idle={e.flushed} />}
                 {e.flushed && visible(e.if) && <text x={cx(e.if) + COL + 6} y={y + ROW / 2 + 4} className="sig" style={{ fill: 'var(--correction)' }}>flushed</text>}
                 {!e.flushed && e.id !== null && visible(e.id) && (e.stall > 0 && e.ex !== null ? (
                   // Length is duration: the decode stage holds the instruction for every stalled cycle,
