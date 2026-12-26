@@ -163,7 +163,7 @@ export default function LearnPage() {
             </div>
           </section>
 
-          <section id="faq" aria-labelledby="fq-h" className="scroll-mt-6 flex flex-col gap-2 max-w-[70ch] pb-10">
+          <section id="faq" aria-labelledby="fq-h" className="scroll-mt-6 flex flex-col gap-2 max-w-[70ch]">
             <h2 id="fq-h" className="m-0 mb-2 text-[24px] font-bold tracking-[-0.01em]">Questions</h2>
             {FAQ.map((f, i) => (
               <details key={i} open={i === 0} className="group border-b border-rule py-3">
@@ -175,6 +175,10 @@ export default function LearnPage() {
               </details>
             ))}
           </section>
+
+          <footer className="border-t border-rule pt-4 pb-10 text-[13.5px] text-ink-2 max-w-[70ch] [&_a]:text-control [&_a]:underline">
+            Opcodile is <a href="https://github.com/ironLegion88/opcodile">open source</a> under the MIT licence. It includes <a href="/THIRD-PARTY-NOTICES.txt">software and fonts by others</a>, each under its own licence.
+          </footer>
         </div>
       </div>
     </div>

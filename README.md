@@ -100,6 +100,16 @@ npm run dev                                # serves http://localhost:3000
 
 Open <http://localhost:3000>, pick an example from **Learn**, and press F5. The simulator takes a few seconds to start; the editor works meanwhile. After changing the Python code in `backend/`, run `npm run engine` and reload the page.
 
+### As a static site
+
+```bash
+# From frontend/
+npm run build                              # writes the whole app to out/, as plain files
+npm start                                  # serves out/ at http://localhost:3000 (needs Node.js 22.19 or later)
+```
+
+`out/` needs no server of its own: any static host will do, at the root of a domain, if it serves `/datapath` from `datapath.html` and sends the headers in [`frontend/public/_headers`](frontend/public/_headers), a file that Cloudflare and Netlify read. `npm start` runs Cloudflare's local server, set up by [`frontend/wrangler.jsonc`](frontend/wrangler.jsonc), so the headers and addresses are those of a real host.
+
 ### With the Flask backend
 
 The same simulator also runs as a local server with a REST and Socket.IO API, which is faster for long programs and easier to debug. You need Python 3.9 or later (tested with 3.13).
@@ -115,7 +125,7 @@ python -m backend.app                      # serves http://127.0.0.1:5001
 npm run dev:http                           # the app, using that server
 ```
 
-`NEXT_PUBLIC_ENGINE=http` makes `npm run build` use the server too. The app looks for it at `http://127.0.0.1:5001` unless you set `NEXT_PUBLIC_API_URL`. The server accepts requests from `localhost:3000` and `127.0.0.1:3000`; change `ORIGINS` in `backend/app.py` to serve the app from elsewhere. It holds one machine, which every page that uses it shares.
+`NEXT_PUBLIC_ENGINE=http` makes `npm run build` use the server too; its address then has to be in the `connect-src` of `frontend/public/_headers`, for `http:` and `ws:`. The app looks for it at `http://127.0.0.1:5001` unless you set `NEXT_PUBLIC_API_URL`. The server accepts requests from `localhost:3000` and `127.0.0.1:3000`; change `ORIGINS` in `backend/app.py` to serve the app from elsewhere. It holds one machine, which every page that uses it shares.
 
 ## How it works
 
@@ -133,7 +143,7 @@ flowchart LR
   Sim --> Timing["Timing model<br/>pipeline + L1 caches"]
 ```
 
-The assembler, disassembler and simulator are written from scratch in Python. Every instruction is described once, in [`isa/mips32/instructions.toml`](isa/mips32/instructions.toml): its encoding, operands, the registers it reads and writes, how the datapath figure routes it, and its reference text. [`tools/gen_isa.py`](tools/gen_isa.py) turns that file into Python and TypeScript tables, which the assembler, disassembler, simulator, timing model and the browser's decoder all read, and each instruction's behaviour is one function in [`backend/isa/mips32/semantics.py`](backend/isa/mips32/semantics.py). The simulator executes each instruction, records an undo delta so stepping backward is exact, and passes a record of everything it did to the timing model. A program's records can also be saved as a [trace](docs/spec/trace-v1.md), which the timing model can replay on its own and which can be compared with another engine's. The timing model works out stage occupancy, hazards, branch prediction and cache behaviour from that trace. When you change the timing configuration, the instructions already executed are replayed through the new model. During a run, state streams to the browser over Socket.IO at about 20 updates a second.
+The assembler, disassembler and simulator are written from scratch in Python. Every instruction is described once, in [`isa/mips32/instructions.toml`](isa/mips32/instructions.toml): its encoding, operands, the registers it reads and writes, how the datapath figure routes it, and its reference text. [`tools/gen_isa.py`](tools/gen_isa.py) turns that file into Python and TypeScript tables, which the assembler, disassembler, simulator, timing model and the browser's decoder all read, and each instruction's behaviour is one function in [`backend/isa/mips32/semantics.py`](backend/isa/mips32/semantics.py). The simulator executes each instruction, records an undo delta so stepping backward is exact, and passes a record of everything it did to the timing model. A program's records can also be saved as a [trace](docs/spec/trace-v1.md), which the timing model can replay on its own and which can be compared with another engine's. The timing model works out stage occupancy, hazards, branch prediction and cache behaviour from that trace. When you change the timing configuration, the instructions already executed are replayed through the new model. During a run, the page gets about 20 updates a second.
 
 ## Project layout
 
@@ -159,6 +169,7 @@ frontend/src/
   app/                    routes: / (Code), datapath, memory, profile, convert, learn
   components/             editor, inspector, datapath and pipeline figures, app shell
   lib/                    engine/ (the interface to the simulator; in a Web Worker or over HTTP), store, decoding helpers, examples, reference
+frontend/public/_headers  the headers of the built site, with its content security policy
 docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format
 ```
 
@@ -180,6 +191,7 @@ node scripts/copy-engine.mjs && node scripts/check-core.mjs   # the core in Pyod
 npx tsc -p scripts/tsconfig.engine-web.json && node scripts/check-browser-engine.mjs   # the browser engine, in Chrome
 npm run lint
 npm run build                       # fails on type or lint errors too
+node --no-warnings scripts/check-site.mjs   # the built site, in Chrome: every example against CPython
 ```
 
 Besides unit tests, the backend suite runs the complete programs in [`backend/tests/mars_programs/`](backend/tests/mars_programs/) (strings, arithmetic, sorting and searching, recursion, procedures and the stack, jump tables, linked data, bit operations and console input) and checks that each prints exactly what MARS 4.5 printed for it. To add a program, put `NN_name.asm` (and `NN_name.in` if it reads input) in that folder and capture its output with `python backend/tests/mars_programs/regenerate.py path/to/Mars4_5.jar NN_name`, then record its trace as below.
@@ -199,11 +211,12 @@ To add an instruction, add an entry to `isa/mips32/instructions.toml`, run `pyth
 
 Ideas being explored, roughly in order:
 
-- Run the simulator entirely in the browser (a Rust core compiled to WebAssembly), so Opcodile can be hosted as a static site
+- A public copy, to use without installing anything
 - Map lines of C to the MIPS they compile to
 - More pipeline, hazard and cache policies to compare side by side
 - Guided challenges and progress tracking for self-study, in a section called Opcade
 - More instruction sets on the same views, starting with RISC-V (RV32I)
+- A Rust core compiled to WebAssembly, for longer programs
 - RTL (Verilog/VHDL) and FPGA back ends, checked instruction by instruction against the software model
 
 ## Contributing
@@ -214,9 +227,9 @@ Issues and pull requests are welcome. Branch off `develop`, keep commits small a
 
 - The datapath and pipeline figures follow the conventions of Patterson and Hennessy's *Computer Organization and Design*.
 - Syscall numbering and behaviour follow [MARS](https://dpetersanderson.github.io/) and SPIM.
-- Built with [Monaco Editor](https://microsoft.github.io/monaco-editor/), [Next.js](https://nextjs.org/), [Flask](https://flask.palletsprojects.com/) and [Flask-SocketIO](https://flask-socketio.readthedocs.io/).
+- Built with [Pyodide](https://pyodide.org/), [Monaco Editor](https://microsoft.github.io/monaco-editor/), [Next.js](https://nextjs.org/), [Flask](https://flask.palletsprojects.com/) and [Flask-SocketIO](https://flask-socketio.readthedocs.io/).
 - Set in [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/) (Braille Institute) and [Source Serif 4](https://github.com/adobe-fonts/source-serif) (Adobe), both under the SIL Open Font License.
 
 ## License
 
-[MIT](LICENSE) © 2025–2026 Sarthak Rathi
+[MIT](LICENSE) © 2025–2026 Sarthak Rathi. The software and fonts that a built copy contains are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), with their licences.
