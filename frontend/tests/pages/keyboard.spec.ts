@@ -1,4 +1,4 @@
-import { expect, open, PAGES, test } from './test';
+import { expect, open, PAGES, scroll, test } from './test';
 
 const FACTORIAL = '?example=factorial&step=22&input=3';
 
@@ -27,17 +27,14 @@ test('the first Tab offers to skip the navigation', async ({ page }) => {
 
 test('the keyboard scrolls a page after the skip link and after a click in its text', async ({ page }) => {
   await open(page, '/learn');
-  const content = page.locator('#content'), top = () => content.evaluate((el) => el.scrollTop);
+  const content = page.locator('#content');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  await page.keyboard.press('PageDown');
-  await expect.poll(top).toBeGreaterThan(200);
-  await page.keyboard.press('Home');
-  await expect.poll(top).toBe(0);
+  expect(await scroll(content, 'PageDown')).toBeGreaterThan(200);
+  expect(await scroll(content, 'Home')).toBe(0);
   await page.getByRole('link', { name: 'Learn' }).focus();
   await page.getByText('Every example opens in Code').click();
-  await page.keyboard.press('PageDown');
-  await expect.poll(top).toBeGreaterThan(200);
+  expect(await scroll(content, 'PageDown')).toBeGreaterThan(200);
 });
 
 test('the arrow keys change the inspector tab', async ({ page }) => {
