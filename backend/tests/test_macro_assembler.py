@@ -81,6 +81,33 @@ def test_macro_assembler():
     assert len(res_multi['data_segment']) == 8 # 42 in a word, padded due to base addresses? wait, base is 0x10010000, 42 is one word, length=4 (wait, hex string is 8 chars).
 
 
+def test_comments_after_macro_lines_are_not_part_of_them():
+    pre = MipsPreprocessor()
+    lines = pre.preprocess([{"filename": "main.s", "content": '''
+    %macro inc(r)       # adds one to r
+        addi r, r, 1
+    %end_macro          # inc
+    %macro done()
+        syscall
+    %end_macro
+    inc($t0)  # bump (once)
+    main: inc($t1)# bump
+    inc $t2  # without parentheses
+    done     # no arguments
+    print("#", $t3)
+    '''}])
+    assert not pre.errors
+    assert [l["text"].strip() for l in lines if l["text"].strip()] == [
+        "addi $t0, $t0, 1", "main:", "addi $t1, $t1, 1", "addi $t2, $t2, 1", "syscall", 'print("#", $t3)']
+
+
+def test_a_hash_in_a_quoted_macro_argument_is_not_a_comment():
+    pre = MipsPreprocessor()
+    lines = pre.preprocess([{"filename": "main.s", "content":
+                             "%macro put(c)\n li $a0, c\n%end_macro\nput('#')  # a hash"}])
+    assert [l["text"].strip() for l in lines if l["text"].strip()] == ["li $a0, '#'"]
+
+
 # --------------------------------------------------------------------------- .eqv
 
 def eqv_texts(content, filename="main.s"):

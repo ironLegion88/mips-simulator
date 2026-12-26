@@ -135,8 +135,9 @@ class MipsPreprocessor:
         
         for line_obj in merged_lines:
             line_text = line_obj['text']
+            code = _strip_comment(line_text)
             if not in_macro_def:
-                match = macro_def_re.match(line_text)
+                match = macro_def_re.match(code)
                 if match:
                     in_macro_def = True
                     current_macro_name = match.group(1)
@@ -149,7 +150,7 @@ class MipsPreprocessor:
                 else:
                     processed_lines.append(line_obj)
             else:
-                if macro_end_re.match(line_text):
+                if macro_end_re.match(code):
                     in_macro_def = False
                     self.macros[current_macro_name] = {
                         "args": current_macro_args,
@@ -181,20 +182,15 @@ class MipsPreprocessor:
                 expanded.append(line_obj)
                 continue
                 
-            parts = re.split(r'\s+', line_stripped, maxsplit=1)
-            first_word = parts[0].split('#')[0].strip()
-            
-            label_match = re.match(r'^\s*([a-zA-Z_][a-zA-Z0-9_]*):\s*(.*)', line)
-            
-            check_word = first_word
-            args_str = parts[1] if len(parts) > 1 else ""
+            code = _strip_comment(line)
+            label_match = re.match(r'^\s*([a-zA-Z_][a-zA-Z0-9_]*):\s*(.*)', code)
             prefix = ""
             
             if label_match:
                 prefix = line[:line.find(label_match.group(1)) + len(label_match.group(1)) + 1] # "label:"
                 remainder = label_match.group(2).strip()
             else:
-                remainder = line_stripped
+                remainder = code.strip()
                 
             macro_name = ""
             args_str = ""
