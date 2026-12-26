@@ -48,7 +48,7 @@ gh run download <run id> -n page-pictures -D tests/pages/reference
 - `src/lib/types.ts`: TypeScript types for the state the backend returns
 - `src/lib/useMachine.ts`: the hook components use to read data derived from that state
 - `src/isa/`: `types.ts` is everything the pages need to know of an instruction set, `index.ts` finds one by its id, and `derive.ts` works out names and the instruction reference from its data; components get theirs with `useIsa()`
-- `src/isa/mips32/`: MIPS32: `decode.ts` reads an instruction word, `activate.ts` works out what the datapath does with it, `Figure.tsx` draws that, `language.ts` colours the editor, `examples.ts` holds the example programs, and `table.generated.ts` comes from `isa/mips32/`
-- `src/lib/format.ts`, `reference.ts`: number formatting; the syscalls and the differences from MARS
+- `src/isa/mips32/`: MIPS32: `decode.ts` reads an instruction word, `activate.ts` works out what the datapath does with it, `Figure.tsx` draws that, `language.ts` colours the editor, `panels.tsx` shows HI, LO, the FPU and Coprocessor 0, `examples.ts` holds the example programs, `learn.tsx` the guides, the questions and the differences from MARS, and `table.generated.ts` comes from `isa/mips32/`
+- `src/lib/format.ts`: number formatting
 
 Colours, type and spacing follow [`DESIGN.md`](../DESIGN.md); the tokens live in `src/app/globals.css`.
