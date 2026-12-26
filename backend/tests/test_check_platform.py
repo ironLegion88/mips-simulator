@@ -28,17 +28,26 @@ def test_the_shared_code_names_nothing_of_one_instruction_set():
     ("const sp = regs[29] >>> 0;", [("register", "regs[29]")]),
     ("self.registers[ 2 ] = 5", [("register", "registers[ 2 ]")]),
     ("if (name === 'Cause') return;", [("register", "Cause")]),
+    ("cp0?: { epc: number; badvaddr: number };", [("register", "badvaddr"), ("register", "cp0"), ("register", "epc")]),
+    ("if record.fcc is not None or fpr:", [("register", "fcc"), ("register", "fpr")]),
+    ("<code>hi</code> is registers['hi']", [("register", "hi"), ("register", "registers['hi']")]),
     # Instructions
     ("if name == \"lui\":", [("mnemonic", "lui")]),
     ("const text = 'addiu $t0, $t0, 1';", [("mnemonic", "addiu"), ("register", "$t0")]),
     ("<code>jal fact</code>", [("mnemonic", "jal")]),
     ("d.name === `and`", [("mnemonic", "and")]),
+    ("<p>Stop here, or use lui and ori.</p>", [("mnemonic", "lui"), ("mnemonic", "ori")]),
+    ("# branches and jr/jalr are resolved in ID", [("mnemonic", "jalr"), ("mnemonic", "jr")]),
+    ("d.name === 'syscall' || text === \"li $v0, 5\"", [("mnemonic", "li"), ("mnemonic", "syscall"), ("register", "$v0")]),
     # Addresses, however they are written
     ("TEXT = 0x00400000", [("address", "0x00400000")]),
     ("if (a >= 0x7FFF_EFFC) return;", [("address", "0x7FFF_EFFC")]),
     ("placeholder=\"10010000\"", [("address", "10010000")]),
     ("const first = 4194304;", [("address", "4194304")]),
     ("(start: 0x80000180)", [("address", "0x80000180")]),
+    # Any other number of that size
+    ("useState('0x23BDFFF8\\n0xAFBF0004')", [("number", "0x23BDFFF8")]),
+    ("const keyboard = 0xffff000c;", [("number", "0xffff000c")]),
     # System calls
     ("Text from print_int appears here.", [("syscall", "print_int")]),
     ("sbrk moves the end of the heap", [("syscall", "sbrk")]),
@@ -59,6 +68,7 @@ def test_finds(line, expected):
     "HIT = LOW + FCCS", "regs[n] = registers[i + 1]", "x = y & 0xFFFFFFFF", "bases = [0, 1, 32, 100]",
     "0x004000001", "print_integer(4)", "from backend.isa import DEFAULT, module", "import { isaOf } from '@/isa';",
     "MIPS is what the site is about, and MARS what it is compared with.",
+    "<li key={e.seq}>{abs(x)}</li>", "waits for a read syscall", "return {'status': 'ok', 'count': n}", "const [lo, hi] = [min, max];", "className=\"sh-sm sw-2\"",
 ])
 def test_leaves_alone(line):
     assert found(line) == []
@@ -102,7 +112,12 @@ def test_a_new_instruction_set_does_not_make_words_of_the_shared_code_wrong():
     # As the RISC-V simulator RARS calls them
     raw["syscall"] += [{"number": 20 + n, "name": name} for n, name in enumerate(
         ["Exit", "Open", "Close", "Read", "Write", "LSeek", "Sbrk", "Time", "Sleep", "PrintString", "ReadString"])]
-    words = check_platform.Words([*check_platform.tables(), as_json(raw)])
+    table = as_json(raw)
+    table["instructions"] += [{"name": name} for name in (
+        "lui auipc bne blt bge bltu bgeu lb lh lbu lhu sb sh sw addi slti sltiu xori ori andi slli srli srai sub sll slt "
+        "sltu xor srl sra or and fence ecall ebreak csrrs csrrc mret wfi ret nop li la mv not neg seqz snez j jr call tail"
+    ).split()]
+    words = check_platform.Words([*check_platform.tables(), table])
     assert check_platform.check(words=words)[0] == []
 
 
