@@ -38,6 +38,7 @@ export default function Console() {
     <div className="flex flex-col gap-3 h-full min-h-[220px]">
       <pre ref={logRef} aria-label="Program output" aria-live="polite"
         className="flex-1 min-h-[140px] m-0 p-3 rounded-lg border border-rule bg-sheet mono text-[13.5px] leading-6 whitespace-pre-wrap break-words overflow-auto">
+        {!!sim?.output_dropped && <span className="block mb-2 text-ink-3 font-sans text-[12.5px]">The first {sim.output_dropped.toLocaleString('en-US')} characters are no longer kept.</span>}
         {output ? output : <span className="text-ink-3 font-sans text-[13px]">Nothing printed yet. Text from print_int, print_string, print_char and print_float appears here.</span>}
         {sim?.state === 'finished' && <span className="block mt-2 text-ink-3 font-sans text-[12.5px]">{sim.termination_reason ?? `Program finished${sim.exit_code !== null && sim.exit_code !== undefined ? ` with exit code ${sim.exit_code}` : ''}.`}</span>}
         {sim?.state === 'error' && sim.error && <span className="block mt-2 text-correction font-sans text-[13px]">{sim.error}</span>}

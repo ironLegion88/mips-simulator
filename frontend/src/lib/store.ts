@@ -107,7 +107,8 @@ export const useStudio = create<Store>((set, get) => {
 
   const accept = (s: SimState) => {
     const before = get().sim;
-    const outputGrew = (s.output?.length ?? 0) > (before?.output?.length ?? 0);
+    const printed = (state: SimState | null) => state ? state.output.length + (state.output_dropped ?? 0) : 0;
+    const outputGrew = printed(s) > printed(before);
     // A paused state can carry a message too (the run's step limit); show each new one once.
     const fresh = s.error && s.error !== before?.error ? s.error : null;
     set({

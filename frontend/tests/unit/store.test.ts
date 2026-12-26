@@ -258,6 +258,9 @@ describe('running', () => {
     expect(app().consoleUnread).toBe(false);
     engine.report({ output: 'Hello, Ada' });
     expect(app().consoleUnread).toBe(false);
+    app().setInspector('registers');
+    engine.report({ output: 'Ada!', output_dropped: 7 }); // the console dropped its oldest text
+    expect(app().consoleUnread).toBe(true);
   });
 
   it('says why the simulator could not load a program', async () => {
