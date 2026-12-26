@@ -20,6 +20,7 @@
   --ink-3: #656C77;
   --rule: #DCE0E5;
   --rule-2: #C3CAD3;
+  --edge: #7C8490;
   --figure: #E6EAEF;
   --figure-ink: #656C77; /* idle labels keep 4.9:1; idleness reads from wire weight, not faded text */
   --plate: #23408E;
@@ -46,6 +47,7 @@
   --ink-3: #8C94A1;
   --rule: #2A3038;
   --rule-2: #3A424D;
+  --edge: #68717E;
   --figure: #20252D;
   --figure-ink: #8C94A1;
   --plate: #192C5E;
@@ -71,6 +73,7 @@
   --color-ink-3: var(--ink-3);
   --color-rule: var(--rule);
   --color-rule-2: var(--rule-2);
+  --color-edge: var(--edge);
   --color-figure: var(--figure);
   --color-plate: var(--plate);
   --color-plate-2: var(--plate-2);

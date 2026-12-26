@@ -108,14 +108,14 @@ export default function ConvertPage() {
               <h2 className="m-0 text-[15px] font-bold mr-auto">{dir === 'asm' ? 'Assembly' : 'Machine code'}</h2>
               {dir === 'asm' ? (
                 <>
-                  <button onClick={() => setSrc(storeSource)} className="h-8 px-3 rounded-lg border border-rule-2 bg-sheet text-[12.5px] hover:border-ink-3">Use {fileName}</button>
-                  <button onClick={() => download(fileName.endsWith('.s') ? fileName : `${fileName}.s`, src)} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-rule-2 bg-sheet text-[12.5px] hover:border-ink-3"><Download size={14} /> .s</button>
+                  <button onClick={() => setSrc(storeSource)} className="h-8 px-3 rounded-lg border border-edge bg-sheet text-[12.5px] hover:border-ink-3">Use {fileName}</button>
+                  <button onClick={() => download(fileName.endsWith('.s') ? fileName : `${fileName}.s`, src)} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge bg-sheet text-[12.5px] hover:border-ink-3"><Download size={14} /> .s</button>
                 </>
               ) : <span className="text-[12.5px] text-ink-3">One 32-bit word per line, hex</span>}
             </div>
             <label className="sr-only" htmlFor="conv-in">{dir === 'asm' ? 'Assembly source' : 'Hex words'}</label>
             <textarea id="conv-in" spellCheck={false} value={dir === 'asm' ? src : hexIn} onChange={(e) => (dir === 'asm' ? setSrc(e.target.value) : setHexIn(e.target.value))}
-              className="min-h-[420px] flex-1 p-4 rounded-lg border border-rule-2 bg-sheet mono text-[13.5px] leading-6 resize-y outline-none focus:border-control" />
+              className="min-h-[420px] flex-1 p-4 rounded-lg border border-edge bg-sheet mono text-[13.5px] leading-6 resize-y" />
             {dir === 'asm' && problems.length > 0 && (
               <ul className="m-0 p-3 list-none rounded-lg bg-correction-tint text-[13px] flex flex-col gap-1">
                 {problems.slice(0, 6).map((p, i) => <li key={i}><span className="mono text-ink-2 mr-2">{p.line ? `line ${p.line}` : ''}</span>{p.message}</li>)}
@@ -131,12 +131,12 @@ export default function ConvertPage() {
               <Segmented label="Number format" value={format} onChange={setFormat} options={[{ v: 'hex', label: 'Hex' }, { v: 'bin', label: 'Binary' }, { v: 'dec', label: 'Decimal' }]} />
               {dir === 'asm' && result && !problems.length && (
                 <>
-                  <button onClick={() => download(fileName.replace(/\.s$/, '') + '.hex', words.map((w) => hex(w).slice(2)).join('\n') + '\n')} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-rule-2 bg-sheet text-[12.5px] hover:border-ink-3"><Download size={14} /> .hex</button>
-                  <button onClick={() => download(fileName.replace(/\.s$/, '') + '.bin', words.map((w) => bin(w, false)).join('\n') + '\n')} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-rule-2 bg-sheet text-[12.5px] hover:border-ink-3"><Download size={14} /> .bin</button>
+                  <button onClick={() => download(fileName.replace(/\.s$/, '') + '.hex', words.map((w) => hex(w).slice(2)).join('\n') + '\n')} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge bg-sheet text-[12.5px] hover:border-ink-3"><Download size={14} /> .hex</button>
+                  <button onClick={() => download(fileName.replace(/\.s$/, '') + '.bin', words.map((w) => bin(w, false)).join('\n') + '\n')} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge bg-sheet text-[12.5px] hover:border-ink-3"><Download size={14} /> .bin</button>
                 </>
               )}
             </div>
-            <div className="flex-1 min-h-[420px] max-h-[560px] overflow-auto rounded-lg border border-rule-2 bg-sheet">
+            <div className="flex-1 min-h-[420px] max-h-[560px] overflow-auto rounded-lg border border-edge bg-sheet">
               {words.length === 0 ? <p className="caption p-4">{dir === 'asm' ? 'Machine code appears here as you type.' : 'Paste words on the left to read them as instructions.'}</p> : (
                 <table className="w-full border-collapse text-[13px]">
                   <thead className="sticky top-0 bg-sheet"><tr className="text-[11.5px] text-ink-3 text-left border-b border-rule"><th className="py-2 pl-3 font-semibold">Address</th><th className="py-2 font-semibold">{dir === 'asm' ? 'Word' : 'Assembly'}</th><th className="py-2 pr-3 font-semibold">{dir === 'asm' ? 'From' : 'Word'}</th></tr></thead>

@@ -62,7 +62,7 @@ export default function LearnPage() {
               <div role="group" aria-label="Filter examples by topic" className="flex flex-wrap gap-1.5">
                 {TOPICS.map((t) => (
                   <button key={t} aria-pressed={topic === t} onClick={() => setTopic(t)}
-                    className={`h-8 px-3 rounded-full border text-[13px] ${topic === t ? 'bg-ink text-paper border-ink' : 'border-rule-2 text-ink-2 hover:border-ink-3 hover:text-ink'}`}>{t}</button>
+                    className={`h-8 px-3 rounded-full border text-[13px] ${topic === t ? 'bg-ink text-paper border-ink' : 'border-edge text-ink-2 hover:border-ink-3 hover:text-ink'}`}>{t}</button>
                 ))}
               </div>
             </div>
@@ -110,7 +110,7 @@ export default function LearnPage() {
             <div className="flex flex-wrap items-end gap-3">
               <h2 id="rf-h" className="m-0 text-[24px] font-bold tracking-[-0.01em] mr-auto">Instruction reference</h2>
               <label className="flex flex-col gap-1 text-[12.5px] text-ink-2">Search
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="mnemonic or what it does" className="h-10 w-64 px-3 rounded-lg border border-rule-2 bg-sheet text-[14px] text-ink" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="mnemonic or what it does" className="h-10 w-64 px-3 rounded-lg border border-edge bg-sheet text-[14px] text-ink" />
               </label>
             </div>
             <div className="overflow-x-auto">

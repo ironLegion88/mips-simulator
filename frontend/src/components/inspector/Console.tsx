@@ -50,7 +50,7 @@ export default function Console() {
             inputMode={kind === 'int' ? 'numeric' : kind === 'float' || kind === 'double' ? 'decimal' : 'text'}
             maxLength={kind === 'char' ? 1 : undefined}
             aria-invalid={rejected ? true : undefined} aria-describedby={rejected ? 'console-input-error' : undefined}
-            className={`h-10 px-3 rounded-lg border bg-sheet mono text-[14px] outline-none disabled:opacity-60 ${rejected ? 'border-correction ring-2 ring-correction/20' : waiting ? 'border-control ring-2 ring-control/20' : 'border-rule-2'}`} />
+            className={`h-10 px-3 rounded-lg border bg-sheet mono text-[14px] disabled:opacity-60 ${rejected ? 'border-correction ring-2 ring-correction/20' : waiting ? 'border-control ring-2 ring-control/20' : 'border-edge'}`} />
           {rejected && <span id="console-input-error" role="alert" className="text-[12.5px] text-correction">{sim?.error}</span>}
         </label>
         <button type="submit" disabled={!waiting} className="h-10 px-4 inline-flex items-center gap-2 rounded-lg bg-plate text-plate-ink font-semibold text-[13px] disabled:opacity-40">

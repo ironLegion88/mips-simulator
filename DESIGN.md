@@ -9,6 +9,7 @@ colors:
   ink-3: "#656C77"
   rule: "#DCE0E5"
   rule-2: "#C3CAD3"
+  edge: "#7C8490"
   figure: "#E6EAEF"
   figure-ink: "#656C77"
   wire-idle: "#BEC5CE"
@@ -31,6 +32,7 @@ colors:
   night-ink-3: "#8C94A1"
   night-rule: "#2A3038"
   night-rule-2: "#3A424D"
+  night-edge: "#68717E"
   night-figure: "#20252D"
   night-figure-ink: "#8C94A1"
   night-wire-idle: "#3E4652"
@@ -244,7 +246,7 @@ A cool paper-and-ink page with one structural blue and three reserved signal col
 - **Plate Blue** (plate / night-plate): the binding. The mode rail, the primary action (Run, Continue, Pause, Open in Code, Submit input) and the active inspector tab's 2px underline. Hover deepens to **Plate Blue Deep** (plate-2). Text on plate is **Plate Ink** (plate-ink), and resting rail items use **Plate Ink Muted** (plate-ink-2).
 
 ### Secondary
-- **Control Blue** (control / night-control): the colour of control signals in the figure, and by extension of selection and live state: the active rail item's label, focus rings, the text caret, links, the running and waiting status dot, the console's waiting input border, a pipeline's current-cycle column wash, and the Control unit of the datapath. **Control Tint** (control-tint) is the wash for a value changed by the last step, the asserted Control unit, text selection and info notices. **Settle Flash** (settle / night-settle) is the stronger control wash a freshly changed row starts from before it settles to the tint.
+- **Control Blue** (control / night-control): the colour of control signals in the figure, and by extension of selection and live state: the active rail item's label, focus rings (except on the rail, where they are plate ink), the text caret, links, the running and waiting status dot, the console's waiting input border, a pipeline's current-cycle column wash, and the Control unit of the datapath. **Control Tint** (control-tint) is the wash for a value changed by the last step, the asserted Control unit, text selection and info notices. **Settle Flash** (settle / night-settle) is the stronger control wash a freshly changed row starts from before it settles to the tint.
 
 ### Tertiary
 - **Highlighter Yellow** (highlight / night-highlight): the PC, and only the PC. The editor's PC line (as **Highlighter Line**, highlight-line), the PC chip above the registers, the PC row in the program-text table and the PC pointer tag in Memory. Text on yellow is always light-theme ink (#1B1F24), in both themes.
@@ -257,7 +259,8 @@ A cool paper-and-ink page with one structural blue and three reserved signal col
 - **Ink Secondary** (ink-2): secondary text, caption text, resting tab labels.
 - **Ink Tertiary** (ink-3): table headings, register numbers, metadata, struck-through old values, zero values.
 - **Rule** (rule): every hairline: table rows, panel dividers, the top-bar bottom border.
-- **Rule Strong** (rule-2): control borders, scrollbar thumbs, read/write shading inside pipeline glyphs.
+- **Rule Strong** (rule-2): scrollbar thumbs, dashed outlines, tag outlines, read/write shading inside pipeline glyphs.
+- **Control Edge** (edge): the border of every button and field, at least 3:1 against paper, sheet and figure grey, so a control shows where it ends.
 - **Figure Grey** (figure): the fill of an active functional unit, the segmented-control track, inline code in Learn prose.
 - **Figure Ink** (figure-ink): idle unit labels and signal names; idleness reads from wire weight, not faded text (it holds 4.9:1).
 - **Idle Wire** (wire-idle): idle wiring, idle control stubs, idle unit outlines.
@@ -325,17 +328,17 @@ Corners are small and consistent. Controls, inputs, the console and cards are ge
 Quiet, squared, and bordered like a key on a calculator; only the primary action is filled.
 - **Shape:** gently rounded (8px), 36px tall in the top bar, 32px for secondary actions, 40px in the console and Learn.
 - **Primary:** plate blue fill, plate ink text, 600 weight, 16px side padding, with a leading icon (Play/Pause at 16px, stroke 2.2). One per view: Run, Continue, Run again or Pause in the transport.
-- **Transport and secondary:** sheet fill, 1px rule-strong border, ink text, 17px icons at stroke 1.8. Hover strengthens the border to ink-3 and drops the fill to paper. Disabled at 40% opacity.
+- **Transport and secondary:** sheet fill, 1px control-edge border, ink text, 17px icons at stroke 1.8. Hover strengthens the border to ink-3 and drops the fill to paper. Disabled at 40% opacity.
 - **Ghost icon buttons:** no border, ink-2 icon; hover fills with figure grey.
-- **Focus:** a 2px control-blue outline at 2px offset, everywhere.
+- **Focus:** a 2px control-blue outline at 2px offset, everywhere but on plate blue, where it is plate ink.
 
 ### Segmented Radiogroups
 - **Style:** a figure-grey track (8px radius, 2px inset) holding options at 28 or 32px. Unselected options are ink-2 text on the track; the selected option is a sheet tile with ink text at 600 weight.
 - **Semantics:** always `role="radiogroup"` with `role="radio"` options and `aria-checked`. Used for number format, precision, word/byte view and conversion direction.
 
 ### Inputs / Fields
-- **Style:** sheet fill, 1px rule-strong border, 8px radius, 36 or 40px tall; mono for addresses and values, sans for search. Selects match.
-- **Focus:** border turns control blue; the console's input while the program waits also carries a 2px control-blue ring at 20%.
+- **Style:** sheet fill, 1px control-edge border, 8px radius, 36 or 40px tall; mono for addresses and values, sans for search. Selects match.
+- **Focus:** the same outline as a button. The console's input while the program waits has a control-blue border and a 2px control-blue ring at 20%, focused or not.
 
 ### Navigation
 - **Rail:** plate blue, 76px. Items are 62px wide, icon (20px, stroke 1.8) over an 11.5px semibold label, 12px radius. Resting items are plate-ink-2, hover lifts to plate ink on plate-2. The current mode is a paper tile with a control-blue label, as if the page shows through the binding. The theme toggle sits at the foot.

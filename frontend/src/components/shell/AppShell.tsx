@@ -69,7 +69,7 @@ function Transport({ compact = false }: { compact?: boolean }) {
   const running = sim?.state === 'running';
   const canBack = (sim?.history_depth ?? (sim && sim.state !== 'idle' && sim.state !== 'loaded' ? 1 : 0)) > 0 && !running;
   const primary = running ? 'Pause' : sim?.state === 'paused' || sim?.state === 'input_wait' ? 'Continue' : sim?.state === 'finished' || sim?.state === 'error' ? 'Run again' : 'Run';
-  const btn = 'h-9 min-w-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-rule-2 bg-sheet text-ink text-[13px] hover:border-ink-3 hover:bg-paper disabled:opacity-40 disabled:hover:border-rule-2 transition-colors';
+  const btn = 'h-9 min-w-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-edge bg-sheet text-ink text-[13px] hover:border-ink-3 hover:bg-paper disabled:opacity-40 disabled:hover:border-edge transition-colors';
   return (
     <div className="flex items-center gap-1.5" role="toolbar" aria-label="Run controls">
       <button className={btn} onClick={() => void stepBack()} disabled={!canBack || busy} title="Step back (Shift+F10)" aria-label="Step back">
@@ -135,7 +135,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="h-dvh grid grid-cols-1 md:grid-cols-[76px_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[auto_minmax(0,1fr)]">
-      <nav aria-label="Modes" className="hidden md:flex row-span-2 flex-col items-center gap-1 bg-plate text-plate-ink py-3">
+      <nav aria-label="Modes" className="hidden md:flex row-span-2 flex-col items-center gap-1 bg-plate text-plate-ink py-3 [--focus:var(--plate-ink)]">
         <Link href="/" className="mb-3 grid place-items-center w-11 h-11 rounded-xl text-plate-ink hover:bg-plate-2" aria-label="Opcodile home">
           <AluMark />
         </Link>
@@ -168,7 +168,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <select
               value={exampleId ?? ''}
               onChange={(e) => e.target.value && useStudio.getState().openExample(e.target.value)}
-              className="appearance-none h-9 pl-3 pr-8 rounded-lg border border-transparent hover:border-rule-2 bg-transparent mono text-[13px] text-ink cursor-pointer max-w-[46vw]"
+              className="appearance-none h-9 pl-3 pr-8 rounded-lg border border-transparent hover:border-edge bg-transparent mono text-[13px] text-ink cursor-pointer max-w-[46vw]"
             >
               {!exampleId && <option value="">{fileName}</option>}
               {EXAMPLES.map((x) => <option key={x.id} value={x.id}>{x.file}  ·  {x.title}</option>)}
@@ -198,7 +198,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <main className="min-h-0 min-w-0 flex flex-col bg-paper">
         {(engineStatus.phase === 'slow' || engineStatus.phase === 'failed') && (
           <Notice kind={engineStatus.phase === 'failed' ? 'error' : 'info'} text={engineStatus.message}>
-            <button onClick={() => useStudio.getState().restartEngine()} className="h-8 px-3 -my-1 shrink-0 rounded-lg border border-rule-2 bg-sheet text-[12.5px] font-semibold hover:border-ink-3 hover:bg-paper">Restart the simulator</button>
+            <button onClick={() => useStudio.getState().restartEngine()} className="h-8 px-3 -my-1 shrink-0 rounded-lg border border-edge bg-sheet text-[12.5px] font-semibold hover:border-ink-3 hover:bg-paper">Restart the simulator</button>
           </Notice>
         )}
         {notice && (
@@ -209,13 +209,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex-1 min-h-0 min-w-0">{children}</div>
       </main>
 
-      <nav aria-label="Modes" className="md:hidden grid grid-cols-6 border-t border-rule bg-plate text-plate-ink">
+      <nav aria-label="Modes" className="md:hidden grid grid-cols-6 border-t border-rule bg-plate text-plate-ink [--focus:var(--plate-ink)]">
         {MODES.map((m) => {
           const on = m.href === '/' ? path === '/' : path.startsWith(m.href);
           const Icon = m.icon;
           return (
             <Link key={m.href} href={m.href} aria-current={on ? 'page' : undefined}
-              className={`min-h-14 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold ${on ? 'bg-paper text-control' : 'text-plate-ink-2'}`}>
+              className={`min-h-14 -outline-offset-4 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold ${on ? 'bg-paper text-control [--focus:var(--control)]' : 'text-plate-ink-2'}`}>
               <Icon size={19} strokeWidth={1.8} />{m.label}
             </Link>
           );
