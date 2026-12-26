@@ -1018,7 +1018,7 @@ The icons that come from Feather are under the [MIT licence](#mit-licence).
 
 ## Fonts
 
-The files are in `frontend/public/fonts/`.
+The files are in `frontend/src/fonts/`.
 
 - Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next)
 - Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next-mono)

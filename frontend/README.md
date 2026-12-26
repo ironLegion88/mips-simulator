@@ -9,7 +9,7 @@ npm install
 npm run dev -- --port 3000     # serves http://localhost:3000
 ```
 
-`npm run dev` and `npm run build` first copy the Monaco editor from `node_modules` into `public/monaco` (`scripts/copy-monaco.mjs`), and Pyodide and the simulator's Python files into `public/engine` (`scripts/copy-engine.mjs`), so everything loads from the app itself rather than a CDN. They also copy the [third-party notices](../THIRD-PARTY-NOTICES.md), which Learn links to. After a change to the Python code in `backend/`, run `npm run engine` and reload the page. Fonts are self-hosted too, in `public/fonts`.
+`npm run dev` and `npm run build` first copy the Monaco editor from `node_modules` into `public/monaco` (`scripts/copy-monaco.mjs`), and Pyodide and the simulator's Python files into `public/engine` (`scripts/copy-engine.mjs`), so everything loads from the app itself rather than a CDN. They also copy the [third-party notices](../THIRD-PARTY-NOTICES.md), which Learn links to. After a change to the Python code in `backend/`, run `npm run engine` and reload the page. Fonts are self-hosted too, in `src/fonts`.
 
 `npm run dev:http` uses the Flask backend instead of the simulator in the browser: start it first (see the root README). It is expected at `http://127.0.0.1:5001` unless `NEXT_PUBLIC_API_URL` is set, and accepts requests only from `localhost:3000` and `127.0.0.1:3000`.
 
