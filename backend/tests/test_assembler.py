@@ -349,6 +349,32 @@ done: li $v0, 10
     }
 
 
+def test_errors_and_addresses_of_several_files_name_the_file(assembler):
+    a = {"filename": "a.s", "content": ".text\nmain:\n    bogus $t0\n    jal f\n"}
+    b = {"filename": "b.s", "content": ".text\nf:\n    bogus $t0\n    li $t0\n"}
+    result = assembler.assemble([a, b])
+    assert [(e["file"], e["line"], e["message"]) for e in result["errors"]] == [
+        ("a.s", 3, "Unknown instruction: 'bogus'"), ("b.s", 3, "Unknown instruction: 'bogus'"),
+        ("b.s", 4, "Invalid operands for pseudo-instruction 'li'")]
+
+    a["content"], b["content"] = ".text\nmain:\n    nop\n    jal f\n", ".text\nf:\n    la $t0, main\n    jr $ra\n"
+    result = assembler.assemble([a, b])
+    assert not result["errors"]
+    places = [(result["file_map"][address], line) for address, line in result["address_map"].items()]
+    assert places == [("a.s", 3), ("a.s", 4), ("b.s", 3), ("b.s", 3), ("b.s", 4)]
+
+    b["content"] = "f:\n    sll $t0, $t0, 40\n"        # found only when the word is encoded
+    assert [(e["file"], e["line"]) for e in assembler.assemble([a, b])["errors"]] == [("b.s", 2)]
+
+
+def test_a_program_given_as_text_has_no_file_names(assembler):
+    assert "file_map" not in assembler.assemble("main: nop")
+    assert assembler.assemble("nop\nbogus $t0")["errors"] == [
+        {"line": 2, "message": "Unknown instruction: 'bogus'", "text": "bogus $t0"}]
+    assert assembler.assemble(".eqv A")["errors"] == [
+        {"line": 1, "message": ".eqv needs a name and a value, as in '.eqv SIZE 10'", "text": ".eqv A"}]
+
+
 def test_reentering_data_continues_its_address_counter(assembler):
     code = """.data
 a: .word 1
