@@ -10,6 +10,7 @@ import { useMachine } from '@/lib/useMachine';
 import WordGrid from '@/components/inspector/WordGrid';
 import Page from '@/components/shell/Page';
 import Segmented from '@/components/ui/Segmented';
+import Sideways from '@/components/ui/Sideways';
 import type { CacheState, SimConfig } from '@/lib/types';
 
 const SEGMENTS = [
@@ -166,21 +167,23 @@ function CachePanel() {
       <div className="flex flex-col gap-1.5">
         <p className="m-0 text-[12.5px] text-ink-2">Sets holding data {cache.sets.length === 0 && '(none yet)'}</p>
         {cache.sets.length > 0 && (
-          <table className="w-full border-collapse border-y border-rule mono text-[12.5px]">
-            <thead><tr className="text-[11px] text-ink-3 text-left border-b border-rule font-sans"><th className="py-1 font-semibold">Set</th>{Array.from({ length: conf.assoc }, (_, i) => <th key={i} className="py-1 font-semibold">Way {i}</th>)}</tr></thead>
-            <tbody>
-              {cache.sets.slice(0, 24).map((set) => (
-                <tr key={set.index} className={`border-b border-rule last:border-b-0 ${cache.last?.set === set.index ? 'bg-control-tint' : ''}`}>
-                  <td className="py-1 pr-2 text-ink-2">{set.index}</td>
-                  {set.ways.map((wy, i) => (
-                    <td key={i} className="py-1 pr-2">
-                      {wy.valid ? <span>{hex(wy.tag, Math.ceil(tagBits / 4)).slice(2)}{wy.dirty && <span className="font-sans text-[10.5px] text-ink-3 ml-1">dirty</span>}</span> : <span className="text-ink-3">empty</span>}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <Sideways label="Cache sets" rest="the ways">
+            <table className="w-full border-collapse border-y border-rule mono text-[12.5px]">
+              <thead><tr className="text-[11px] text-ink-3 text-left border-b border-rule font-sans"><th className="py-1 font-semibold">Set</th>{Array.from({ length: conf.assoc }, (_, i) => <th key={i} className="py-1 font-semibold">Way {i}</th>)}</tr></thead>
+              <tbody>
+                {cache.sets.slice(0, 24).map((set) => (
+                  <tr key={set.index} className={`border-b border-rule last:border-b-0 ${cache.last?.set === set.index ? 'bg-control-tint' : ''}`}>
+                    <td className="py-1 pr-2 text-ink-2">{set.index}</td>
+                    {set.ways.map((wy, i) => (
+                      <td key={i} className="py-1 pr-2">
+                        {wy.valid ? <span>{hex(wy.tag, Math.ceil(tagBits / 4)).slice(2)}{wy.dirty && <span className="font-sans text-[10.5px] text-ink-3 ml-1">dirty</span>}</span> : <span className="text-ink-3">empty</span>}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Sideways>
         )}
       </div>
     </section>

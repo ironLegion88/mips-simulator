@@ -50,7 +50,7 @@ function Stages() {
 }
 
 export default function DatapathPage() {
-  const { decoded, act, changeTick } = useMachine();
+  const { decoded, act, ended, changeTick } = useMachine();
   const sim = useStudio((s) => s.sim);
   const p = sim?.pipeline;
   const cfg = sim?.config;
@@ -63,7 +63,7 @@ export default function DatapathPage() {
           <div className="flex flex-col gap-5 min-w-0">
             <h2 id="sc-h" className="sr-only">Single-cycle datapath</h2>
             <NextInstruction />
-            <DatapathFigure decoded={decoded} act={act} variant="full" inkKey={changeTick} />
+            <DatapathFigure decoded={decoded} act={act} ended={ended} variant="full" inkKey={changeTick} />
           </div>
           <aside aria-label="Control signals" className="flex flex-col gap-3 xl:pt-1">
             <h3 className="m-0 text-[15px] font-bold">Control signals</h3>

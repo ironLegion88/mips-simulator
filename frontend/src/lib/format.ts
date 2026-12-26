@@ -76,3 +76,12 @@ export function segmentOf(addr: number): string {
   if (a >= TEXT_BASE) return '.text';
   return 'reserved';
 }
+
+/** What each kind of read syscall waits for, with an example where one helps. */
+const WANTED: Record<string, [what: string, like?: string]> = {
+  int: ['an integer', '5 or -12'], float: ['a decimal number', '3.75'], double: ['a decimal number', '3.75'], string: ['a line of text'], char: ['a single character'],
+};
+export function wanted(kind: string | null | undefined, example = false): string {
+  const [what, like] = WANTED[kind ?? ''] ?? ['input'];
+  return example && like ? `${what}, like ${like}` : what;
+}

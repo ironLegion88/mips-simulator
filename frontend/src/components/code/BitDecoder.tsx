@@ -26,7 +26,7 @@ export default function BitDecoder({ d, address }: { d: Decoded; address?: numbe
       <Sideways label="Bits of the word" rest="the word">
         <div className="grid gap-[2px] min-w-[700px]" style={{ gridTemplateColumns: 'repeat(32, minmax(0, 1fr))' }}>
           {bits.map((b) => <span key={'i' + b.pos} className="text-center mono text-[10px] text-ink-3">{b.pos}</span>)}
-          {bits.map((b) => <span key={'b' + b.pos} className={`h-9 grid place-items-center rounded mono text-[15px] ${KIND[b.kind].cell} ${b.v ? 'font-bold' : 'opacity-80'}`}>{b.v}</span>)}
+          {bits.map((b) => <span key={'b' + b.pos} className={`h-9 grid place-items-center rounded mono text-[15px] ${KIND[b.kind].cell} ${b.v ? 'font-bold' : ''}`}>{b.v}</span>)}
           {d.fields.map((f) => (
             <span key={f.name} style={{ gridColumn: `span ${f.bits}` }} className={`flex flex-col gap-0.5 pt-1.5 px-1 border-t-2 ${KIND[f.kind].line} min-w-0`}>
               <span className="text-[12.5px] font-semibold truncate">{f.name}</span>

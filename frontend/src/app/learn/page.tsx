@@ -44,10 +44,10 @@ export default function LearnPage() {
   return (
     <Page>
       <div className="max-w-[1200px] mx-auto px-5 md:px-8 py-8 grid grid-cols-1 lg:grid-cols-[200px_minmax(0,1fr)] gap-x-12 gap-y-6">
-        <nav aria-label="On this page" className="hidden lg:block">
-          <ol className="sticky top-6 m-0 p-0 list-none flex flex-col gap-2 text-[14px]">
+        <nav aria-label="On this page">
+          <ol className="lg:sticky lg:top-6 m-0 p-0 list-none flex flex-wrap lg:flex-col gap-x-5 gap-y-2 text-[14px]">
             {[['examples', 'Examples'], ['guides', 'Guides'], ['reference', 'Instruction reference'], ['syscalls', 'Syscalls'], ['mars', 'Differences from MARS'], ['faq', 'Questions']].map(([id, l]) => (
-              <li key={id}><a href={`#${id}`} className="text-ink-2 no-underline hover:text-ink hover:underline">{l}</a></li>
+              <li key={id}><a href={`#${id}`} className="text-control underline lg:text-ink-2 lg:no-underline lg:hover:text-ink lg:hover:underline">{l}</a></li>
             ))}
           </ol>
         </nav>

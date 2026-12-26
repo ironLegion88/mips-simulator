@@ -51,7 +51,7 @@ describe('decoding', () => {
     ['add $t2, $t0, $t1', 0x01095020, 'R-format', 'opcode=SPECIAL rs=$t0 rt=$t1 rd=$t2 shamt=0 funct=add'],
     ['break 3', 0x000000cd, 'R-format', 'opcode=SPECIAL code=3 funct=break'],
     ['break', 0x0000000d, 'R-format', 'opcode=SPECIAL code=0 funct=break'],
-    ['bltz $t0, +1', 0x05000001, 'I-format', 'opcode=bltz rs=$t0 rt=condition immediate=1 words'],
+    ['bltz $t0, +1', 0x05000001, 'I-format', 'opcode=bltz rs=$t0 rt=condition immediate=1 word from PC+4'],
   ])('names the fields of %s', (text, word, format, fields) => {
     const d = decode(word);
     expect(d.text).toBe(text);

@@ -68,7 +68,7 @@ function Stub({ d, on, label, x, y, value }: { d: string; on: boolean; label: st
   );
 }
 
-export default function DatapathFigure({ decoded, act, variant, inkKey, figureNo = 1 }: { decoded: Decoded | null; act: Activation | null; variant: Variant; inkKey: number; figureNo?: number }) {
+export default function DatapathFigure({ decoded, act, ended, variant, inkKey, figureNo = 1 }: { decoded: Decoded | null; act: Activation | null; ended: boolean; variant: Variant; inkKey: number; figureNo?: number }) {
   const on = (u: string) => !!act?.units.has(u);
   const w = (id: string) => !!act?.wires.has(id);
   const full = variant === 'full';
@@ -95,7 +95,7 @@ export default function DatapathFigure({ decoded, act, variant, inkKey, figureNo
           ))}
           {JUNCTIONS.filter(([id]) => w(id)).map(([id, x, y]) => <circle key={id + x} cx={x} cy={y} r={3.2} className="dot" />)}
         </g>
-        <text x={88} y={69} className="sig">4</text>
+        <text x={98} y={59} className="sig">4</text>
 
         <Unit id="pc" on={on('pc')}><rect x={30} y={200} width={40} height={90} rx={2} /></Unit>
         <Label x={50} y={250} on={on('pc')}>PC</Label>
@@ -155,7 +155,7 @@ export default function DatapathFigure({ decoded, act, variant, inkKey, figureNo
         {/* control signals into each unit (blue when asserted) */}
         {full && c && (
           <g>
-            <Stub d="M297 262 V274" on={asserted('RegDst')} label="RegDst" value={sig('RegDst')} x={297} y={256} />
+            <Stub d="M297 262 V274" on={asserted('RegDst')} label="RegDst" value={sig('RegDst')} x={302} y={256} />
             <Stub d="M395 166 V180" on={asserted('RegWrite')} label="RegWrite" value={sig('RegWrite')} x={402} y={162} />
             <Stub d="M507 278 V290" on={asserted('ALUSrc')} label="ALUSrc" value={sig('ALUSrc')} x={512} y={272} />
             <Stub d="M576 180 V199" on={c.ALUOp !== 'X'} label="ALUOp" value={sig('ALUOp')} x={590} y={176} />
@@ -182,7 +182,7 @@ export default function DatapathFigure({ decoded, act, variant, inkKey, figureNo
       </Sideways>
       <figcaption className="caption max-w-[78ch]">
         <b>Figure {figureNo}.</b>{' '}
-        {act && decoded ? act.caption : 'The single-cycle datapath. Load a program and step to see which units and wires carry each instruction.'}
+        {act && decoded ? act.caption : `The single-cycle datapath. ${ended ? 'The program has ended. Step back to see its instructions here again.' : 'Load a program and step to see which units and wires carry each instruction.'}`}
         {full && <span className="block mt-1 text-[13px] text-ink-3">Heavy wires carry this instruction; thin grey ones idle. Control lines are blue when asserted.</span>}
       </figcaption>
     </figure>

@@ -30,12 +30,16 @@ export const test = base.extend<{ page: Page }, { warm: BrowserContext }>({
   },
 });
 
+/** Makes a program the draft that the next page opened in this tab starts with. */
+export const draft = (page: Page, source: string) => page.addInitScript((text) =>
+  localStorage.setItem('mips-studio.source.v1', JSON.stringify({ fileName: 'mine.s', source: text, exampleId: null, breakpoints: [] })), source);
+
 /** Opens an address and waits until the simulator has the program, assembled or where the link steps to, and the page shows it. */
 export async function open(page: Page, address: string) {
   const { pathname, searchParams: link } = new URL(address, 'http://page');
   await page.goto(address);
   // With input in the link, the program waits for it for a moment on its way to the step
-  const there = link.has('input') ? new RegExp(` · step ${link.get('step')}$`) : link.has('step') ? /^(Paused|Finished|Waiting for \w+ in|Stopped)/ : /^(Ready|Loaded) · /;
+  const there = link.has('input') ? new RegExp(` · step ${link.get('step')}$`) : link.has('step') ? /^(Paused|Finished|Waiting for .+ in the console|Stopped)/ : /^(Ready|Loaded) · /;
   await expect(page.locator('header [role=status]')).toHaveText(there, { timeout: 60_000 });
   if (pathname === '/convert') await expect(page.getByRole('radio', { name: /^Read the bits of/ }).first()).toBeAttached(); // assembled on its own
 }

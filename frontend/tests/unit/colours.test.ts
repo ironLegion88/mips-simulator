@@ -32,7 +32,7 @@ const TEXT: Record<string, string[]> = {
   'ink-2': ['paper', 'sheet', 'figure', 'control-tint/paper', 'correction-tint/paper'],
   'ink-3': ['paper', 'sheet', 'figure', 'control-tint/paper', 'control-tint/sheet', 'correction-tint/paper'],
   'figure-ink': ['paper'],
-  control: ['paper', 'sheet', 'control-tint/paper'],
+  control: ['paper', 'sheet', 'control-tint/paper', 'correction-tint/paper'],
   correction: ['paper', 'sheet', 'control-tint/paper', 'correction-tint/paper'],
   'plate-ink': ['plate', 'plate-2'],
   'plate-ink-2': ['plate', 'plate-2'],
