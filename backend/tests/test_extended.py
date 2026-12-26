@@ -6,6 +6,7 @@ import re
 
 import pytest
 
+from backend import mips_simulator, timing_model
 from backend.mips_assembler import MipsAssembler
 from backend.mips_disassembler import MipsDisassembler
 from backend.mips_simulator import LoadError, MipsSimulator, TEXT_START, DATA_START
@@ -990,6 +991,57 @@ def test_step_backward_restores_stats_cache_fpu_exactly(config):
     # ...and forward again reproduces the same states
     for expected in snapshots[1:]:
         assert sim.step() == expected
+
+
+PRINTS_A_LOT = """
+.data
+text: .asciiz "0123456789abcdefghi\\n"
+.text
+      li $s0, 40
+loop: la $a0, text
+      li $v0, 4
+      syscall
+      addi $s0, $s0, -1
+      bnez $s0, loop
+      li $v0, 10
+      syscall
+"""
+
+
+def test_the_console_keeps_the_end_of_a_long_output(monkeypatch):
+    monkeypatch.setattr(mips_simulator, "CONSOLE_LIMIT", 200)
+    sim = build(PRINTS_A_LOT)
+    snapshots, printed = [sim.get_state()], ""
+    while sim.state not in ("finished", "error"):
+        snapshots.append(sim.step())
+        printed += (sim.retired.env or {}).get("out", "")
+    text = "0123456789abcdefghi\n" * 40
+    assert printed == text          # the trace has all of it
+    for state in snapshots:
+        shown, dropped = state["output"], state["output_dropped"]
+        assert len(shown) <= 200 and text[dropped:].startswith(shown) and (dropped == 0 or len(shown) >= 180)
+    assert (len(shown), dropped) == (200, 600)
+    for expected in reversed(snapshots[:-1]):
+        assert sim.step_backward() == expected
+
+
+def test_one_text_longer_than_the_console_leaves_its_end(monkeypatch):
+    monkeypatch.setattr(mips_simulator, "CONSOLE_LIMIT", 10)
+    sim = build(PRINTS_A_LOT)
+    states = [sim.step() for _ in range(5)]
+    assert (states[-1]["output"], states[-1]["output_dropped"]) == ("bcdefghi\n", 11)
+    assert sim.step_backward()["output"] == "" and sim.get_state()["output_dropped"] == 0
+    assert sim.step() == states[-1]
+
+
+def test_caches_of_decoded_words_are_bounded(monkeypatch):
+    for module, cache in ((mips_simulator, mips_simulator._SEMANTIC_CACHE), (timing_model, timing_model._ANALYZE_CACHE)):
+        monkeypatch.setattr(module, "CACHE_LIMIT", 8)
+        cache.clear()
+    sim = build("\n".join(f"addiu $t0, $t0, {n}" for n in range(50)))
+    state = sim.run()
+    assert state["registers"][8] == sum(range(50))
+    assert 0 < len(mips_simulator._SEMANTIC_CACHE) <= 8 and 0 < len(timing_model._ANALYZE_CACHE) <= 8
 
 
 def test_config_change_replays_trace_and_keeps_undo_consistent():
