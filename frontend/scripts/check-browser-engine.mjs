@@ -20,6 +20,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 /** Addresses that serve the engine with something wrong: a file missing the first time, or other Python code. */
 const MISSING_ONCE = { 'no-core': 'core.json', 'no-python': 'pyodide.asm.wasm', 'no-worker': 'worker.mjs', 'no-loader': 'pyodide.mjs' };
 const CHANGED = {
+  'endless-assembly': ['    def _assemble(self, data):\n', '    def _assemble(self, data):\n        while "# hang" in str(data):\n            pass\n'],
   'slow-memory': ['    def _memory(self, data):\n', '    def _memory(self, data):\n        import time\n        time.sleep(11)\n        return self._real_memory(data)\n\n    def _real_memory(self, data):\n'],
   'broken-run': ['    def advance_json(self, run):\n', '    def advance_json(self, run):\n        if self.simulator.steps_executed > 500:\n            raise RuntimeError("the run broke")\n'],
 };

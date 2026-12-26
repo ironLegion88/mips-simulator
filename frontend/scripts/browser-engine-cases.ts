@@ -6,9 +6,6 @@ import assert from 'assert/strict';
 import { BrowserEngine, type EngineFiles } from '../src/lib/engine/browser';
 import { Client, contract, limited, PROGRAMS, refusal } from './engine-contract';
 
-/** 24 macros that each use the one before twice: the assembler expands them for minutes. */
-const ENDLESS_TEXT = `${Array.from({ length: 24 }, (_, i) => `%macro m${i}()\n${i ? `m${i - 1}()\nm${i - 1}()` : 'nop\nnop'}\n%end_macro\n`).join('')}.text\nmain: m23()\n`;
-
 const phases = (client: Client) => client.statuses.map((s) => s.phase).filter((p, i, all) => p !== all[i - 1]);
 
 const cases: { name: string; check: (at: (base: string) => BrowserEngine) => Promise<void> }[] = [
@@ -29,10 +26,10 @@ const cases: { name: string; check: (at: (base: string) => BrowserEngine) => Pro
   {
     name: 'a program that hangs the assembler, and a restart',
     check: async (at) => {
-      const client = new Client(at('/engine/'));
+      const client = new Client(at('/endless-assembly/'));
       const { engine } = client;
       await client.phase('ready', 60_000);
-      const waiting = [refusal(engine.assemble(ENDLESS_TEXT), 'stopped'), refusal(engine.memory(0x10010000, 4), 'stopped')];
+      const waiting = [refusal(engine.assemble('# hang'), 'stopped'), refusal(engine.memory(0x10010000, 4), 'stopped')];
       await client.phase('slow', 15_000);
       engine.restart();
       // Only the first was being worked on; the second is safe to ask again
