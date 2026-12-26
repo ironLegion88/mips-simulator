@@ -375,9 +375,11 @@ export const useStudio = create<Store>((set, get) => {
       const ex = EXAMPLES.find((e) => e.id === p.get('example'));
       if (!ex) return;
       set({ fileName: ex.file, source: ex.source, exampleId: ex.id, breakpoints: ex.breakpoints ?? [], loadedFor: null });
-      const r = await get().assemble();
-      if (!r) { lostLink = p; return; }
+      set({ busy: true }); // the run controls wait until the program is in place
       try {
+        const r = await get().assemble();
+        if (!r) { lostLink = p; return; }
+        if (get().source !== ex.source) return;
         if (!(await loadProgram(r, ex.source))) return;
         const s = get().sim as SimState;
         const inputs = (p.get('input') ?? '').split(',').filter((v) => v.length);
@@ -393,6 +395,7 @@ export const useStudio = create<Store>((set, get) => {
             cur = await engine.step(target - (cur.steps ?? 0));
             if (cur.steps === before.steps) break;
           }
+          if (!isLive(get()) || get().source !== ex.source) return; // edited, or another program was opened
           set({ prev: before, sim: cur, changeTick: get().changeTick + 1 });
         }
         const tab = p.get('tab') as InspectorTab | null;
@@ -400,7 +403,9 @@ export const useStudio = create<Store>((set, get) => {
         if (cur.state === 'input_wait') set({ inspector: 'console' });
       } catch (e) {
         if (e instanceof EngineError && e.kind !== 'refused') lostLink = p;
-        fail(e);
+        report(e);
+      } finally {
+        set({ busy: false });
       }
     },
   };

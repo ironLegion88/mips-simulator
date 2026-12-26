@@ -425,6 +425,33 @@ describe('links', () => {
     expect(app()).toMatchObject({ inspector: 'console', sim: { steps: 2, state: 'input_wait' } });
   });
 
+  it('keep the run controls waiting until the program is in place', async () => {
+    const { app, engine } = await open({ ready: false });
+    const slow = later<ReturnType<typeof machine>>();
+    engine.step.mockReturnValueOnce(slow.promise);
+    const done = app().openLink(new URLSearchParams(`example=${example.id}&step=6`));
+    await settled();
+    expect(app().busy).toBe(true);
+    await app().step();
+    expect(engine.step).toHaveBeenCalledTimes(1);
+    slow.resolve({ ...engine.current, steps: 6, state: 'paused' });
+    await done;
+    expect(app()).toMatchObject({ busy: false, sim: { steps: 6 } });
+  });
+
+  it('give way to another program', async () => {
+    const { app, engine } = await open({ ready: false });
+    const slow = later<ReturnType<typeof machine>>();
+    engine.step.mockReturnValueOnce(slow.promise);
+    const done = app().openLink(new URLSearchParams(`example=${example.id}&step=6&tab=stack`));
+    await settled();
+    app().openExample(EXAMPLES[2].id);
+    await settled();
+    slow.resolve({ ...engine.current, steps: 6, state: 'paused' });
+    await done;
+    expect(app()).toMatchObject({ busy: false, inspector: 'registers', loadedFor: EXAMPLES[2].source, sim: { steps: 0, state: 'loaded' } });
+  });
+
   it('go no further than 5,000 steps, and ignore steps, tabs and examples that make no sense', async () => {
     const far = await open({ search: `?example=${example.id}&step=9999999` });
     expect(far.engine.step.mock.calls[0]).toEqual([5000]);
