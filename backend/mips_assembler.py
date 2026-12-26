@@ -8,7 +8,7 @@ from backend.mips_consts import (
     DATA_SEGMENT_LIMIT, FP_REGISTER_MAP, parse_int, split_operands, address_value,
 )
 from backend.isa import codec
-from backend.isa.mips32._table import FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
+from backend.isa.mips32._table import ENVIRONMENT, FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
 import struct
 
 # jalr reads both of its operands before giving up, so `jalr $foo, $bar` reports both bad names
@@ -55,8 +55,8 @@ class MipsAssembler:
         self.symbol_table = {}
         self.data_segment = bytearray() # Store data segment contents
         self.current_address = 0
-        self.base_text_address = 0x00400000
-        self.base_data_address = 0x10010000
+        self.base_text_address = ENVIRONMENT["start"]["text"]
+        self.base_data_address = ENVIRONMENT["start"]["data"]
         self.parsed_lines = [] # Store detailed parsed info from first pass
         self.machine_code = [] # Stores generated integer machine code words
         self.errors = []

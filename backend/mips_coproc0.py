@@ -1,29 +1,25 @@
+from backend.isa.mips32._table import REGISTERS
+
+_CP0 = REGISTERS["cp0"]
+_NUMBERS = {name: number for number, name in _CP0["names"].items()}
+
+
 class MipsCoproc0:
     """
     Simulates MIPS Coprocessor 0 (System Control Coprocessor).
     Handles exception routing and core system registers.
     """
-    BADVADDR = 8
-    COUNT = 9
-    COMPARE = 11
-    STATUS = 12
-    CAUSE = 13
-    EPC = 14
+    BADVADDR = _NUMBERS["BadVAddr"]
+    COUNT = _NUMBERS["Count"]
+    COMPARE = _NUMBERS["Compare"]
+    STATUS = _NUMBERS["Status"]
+    CAUSE = _NUMBERS["Cause"]
+    EPC = _NUMBERS["EPC"]
 
     STATUS_EXL = 1 << 1
-    STATUS_RESET = 0x0000FF11   # as in MARS: every interrupt enabled, user mode
 
     def __init__(self):
-        # Register mappings based on standard MIPS architecture:
-        # 8: BadVAddr, 9: Count, 11: Compare, 12: Status, 13: Cause, 14: EPC
-        self.registers = {
-            8: 0,
-            9: 0,
-            11: 0,
-            12: self.STATUS_RESET,
-            13: 0,
-            14: 0,
-        }
+        self.registers = {number: _CP0["at_reset"].get(number, 0) for number in _CP0["names"]}
         # Registers written since the simulator last cleared this, Count's own ticking left out
         self.written = set()
 
@@ -65,21 +61,21 @@ class MipsCoproc0:
         bad_vaddr: The offending address for address errors (0 included); None leaves BadVAddr alone.
         """
         # Save Program Counter
-        self.registers[14] = epc_val & 0xFFFFFFFF
+        self.registers[self.EPC] = epc_val & 0xFFFFFFFF
 
         # Save Bad Virtual Address if applicable (e.g. unaligned access)
         if bad_vaddr is not None:
-            self.registers[8] = bad_vaddr & 0xFFFFFFFF
-            self.written.add(8)
+            self.registers[self.BADVADDR] = bad_vaddr & 0xFFFFFFFF
+            self.written.add(self.BADVADDR)
 
         # Update Cause register (ExcCode is in bits 2-6)
-        current_cause = self.registers[13]
+        current_cause = self.registers[self.CAUSE]
         # Clear bits 2-6
         current_cause &= 0xFFFFFF83
         # Set new ExcCode
         current_cause |= ((exc_code & 0x1F) << 2)
-        self.registers[13] = current_cause
+        self.registers[self.CAUSE] = current_cause
 
         # Enter exception level
-        self.registers[12] |= self.STATUS_EXL
-        self.written.update((12, 13, 14))
+        self.registers[self.STATUS] |= self.STATUS_EXL
+        self.written.update((self.STATUS, self.CAUSE, self.EPC))

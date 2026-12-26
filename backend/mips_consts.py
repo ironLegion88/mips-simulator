@@ -1,51 +1,10 @@
 # backend/mips_consts.py
 
-# MIPS Register Map (Name to Number)
-REGISTER_MAP = {
-    "$zero": 0, "$0": 0,
-    "$at": 1, "$1": 1,
-    "$v0": 2, "$2": 2,
-    "$v1": 3, "$3": 3,
-    "$a0": 4, "$4": 4,
-    "$a1": 5, "$5": 5,
-    "$a2": 6, "$6": 6,
-    "$a3": 7, "$7": 7,
-    "$t0": 8, "$8": 8,
-    "$t1": 9, "$9": 9,
-    "$t2": 10, "$10": 10,
-    "$t3": 11, "$11": 11,
-    "$t4": 12, "$12": 12,
-    "$t5": 13, "$13": 13,
-    "$t6": 14, "$14": 14,
-    "$t7": 15, "$15": 15,
-    "$s0": 16, "$16": 16,
-    "$s1": 17, "$17": 17,
-    "$s2": 18, "$18": 18,
-    "$s3": 19, "$19": 19,
-    "$s4": 20, "$20": 20,
-    "$s5": 21, "$21": 21,
-    "$s6": 22, "$22": 22,
-    "$s7": 23, "$23": 23,
-    "$t8": 24, "$24": 24,
-    "$t9": 25, "$25": 25,
-    "$k0": 26, "$26": 26,
-    "$k1": 27, "$27": 27,
-    "$gp": 28, "$28": 28,
-    "$sp": 29, "$29": 29,
-    "$fp": 30, "$30": 30,
-    "$ra": 31, "$31": 31,
-}
+from backend.isa.mips32._table import ENVIRONMENT, REGISTERS
 
-# Reverse map for disassembler (Number to Preferred Name)
-REGISTER_MAP_REV = {v: k for k, v in REGISTER_MAP.items() if k.startswith('$') and k not in ['$0', '$1', '$2', '$3', # etc - choose one canonical name per number
-                                                                                                 '$4', '$5', '$6', '$7',
-                                                                                                 '$8', '$9', '$10','$11',
-                                                                                                 '$12','$13','$14','$15',
-                                                                                                 '$16','$17','$18','$19',
-                                                                                                 '$20','$21','$22','$23',
-                                                                                                 '$24','$25','$26','$27',
-                                                                                                 '$28','$29','$30','$31']}
-REGISTER_MAP_REV[0] = '$zero' # Ensure $zero is preferred name for 0
+# The number of each general register, by the names that assembly accepts: $t0 or $8
+REGISTER_MAP = {name: number for number, name in REGISTERS["gpr"]["names"].items()}
+REGISTER_MAP.update({f"{REGISTERS['gpr']['numeric']}{number}": number for number in REGISTERS["gpr"]["names"]})
 
 # --- Pseudo Instructions and Handlers ---
 # Map pseudo instruction name to a handler function in MipsAssembler
@@ -358,10 +317,10 @@ _UNARY_FORMS = {
 # div/divu/rem/remu rd, rs, rt: the divide instruction, and where the result is read from
 _DIVIDE_FORMS = {"div": ("div", "mflo"), "divu": ("divu", "mflo"), "rem": ("div", "mfhi"), "remu": ("divu", "mfhi")}
 
-# The first address sbrk hands out, as in MARS
-HEAP_START = 0x10040000
-# The first address after the 4 MiB that static data and the heap share
-DATA_SEGMENT_LIMIT = 0x10400000
+# The first address sbrk hands out
+HEAP_START = ENVIRONMENT["start"]["heap"]
+# The first address after the segment that static data and the heap share
+DATA_SEGMENT_LIMIT = next(s["last"] + 1 for s in ENVIRONMENT["segments"] if s["first"] <= HEAP_START <= s["last"])
 
 # --- Directives Set ---
 DIRECTIVES = {
@@ -429,7 +388,7 @@ def split_operands(text):
     parts.append(''.join(current))
     return [p.strip() for p in parts if p.strip()]
 
-FP_REGISTER_MAP = {f"$f{i}": i for i in range(32)}
+FP_REGISTER_MAP = {name: number for number, name in REGISTERS["fpr"]["names"].items()}
 
 def float_to_bits32(value):
     """IEEE-754 single bit pattern of a Python float (overflow rounds to +/-inf). A NaN is always the

@@ -20,9 +20,8 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from backend.isa import codec  # noqa: E402
-from backend.isa.mips32._table import FORMATS, INSTRUCTIONS, OPERAND_TYPES  # noqa: E402
+from backend.isa.mips32._table import FORMATS, INSTRUCTIONS, OPERAND_TYPES, REGISTERS  # noqa: E402
 from backend.mips_assembler import MipsAssembler  # noqa: E402
-from backend.mips_consts import REGISTER_MAP_REV  # noqa: E402
 
 TEXT = 0x00400000
 GNU = os.environ.get("GNU_PREFIX", "mips-linux-gnu-")
@@ -47,7 +46,7 @@ def operand_text(type_name, position):
     kind = spec["kind"]
     if kind == "register":
         number = 2 * position + 6
-        return {"gpr": REGISTER_MAP_REV[number], "fpr": f"$f{number}", "cp0": f"${number}"}[spec["file"]]
+        return {"gpr": REGISTERS["gpr"]["names"][number], "fpr": f"$f{number}", "cp0": f"${number}"}[spec["file"]]
     if kind in ("pcrel", "pseudodirect"):
         return "target"
     if spec.get("signed") in (True, "either"):
