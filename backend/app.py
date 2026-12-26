@@ -2,6 +2,7 @@
 """The HTTP and Socket.IO server around one Session (session.py), which holds all the behaviour."""
 import logging
 import os
+import threading
 
 from flask import Flask, jsonify, request
 from flask_cors import CORS
@@ -18,6 +19,9 @@ logger = logging.getLogger(__name__)
 # One session for the whole process: every client drives the same machine
 session = Session()
 simulator = session.simulator
+# Held while a run's state is taken and sent, so that no request is answered in between: the state would arrive
+# after the answer, although it is older
+sending = threading.Lock()
 
 # The pages that may use this server: the frontend's development server
 ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
@@ -36,9 +40,14 @@ def refuse_other_websites():
         return jsonify({"error": f"This server takes requests from {' and '.join(ORIGINS)} only."}), 403
 
 
-def reply(answer):
-    status, body = answer
+def reply(status, body):
     return jsonify(body), status
+
+
+def answer(op, data=None):
+    with sending:
+        status, body = session.request(op, data)
+    return reply(status, body)
 
 
 @app.errorhandler(RequestEntityTooLarge)
@@ -54,13 +63,13 @@ def answer_body(op):
     except RequestEntityTooLarge:
         raise
     except HTTPException:
-        return reply(session.refusal(op, "The request's body must be JSON, sent as application/json."))
-    return reply(session.request(op, data))
+        return reply(*session.refusal(op, "The request's body must be JSON, sent as application/json."))
+    return answer(op, data)
 
 
 def answer_optional_body(op):
     """Answers op with the request's JSON body, or None if it has none that can be read."""
-    return reply(session.request(op, request.get_json(silent=True)))
+    return answer(op, request.get_json(silent=True))
 
 
 @app.route('/')
@@ -101,37 +110,41 @@ def handle_simulate_step():
 @app.route('/api/simulate/step_backward', methods=['POST'])
 def handle_simulate_step_backward():
     """Undoes one step."""
-    return reply(session.request("step_back"))
+    return answer("step_back")
 
 
 @app.route('/api/simulate/run', methods=['POST'])
 def handle_simulate_run():
     """Runs until pause, finish, error, input needed, breakpoint or {steps}. The request returns at
     once; the states follow as state_update events, the last one always."""
-    status, body = session.request("run", request.get_json(silent=True))
+    data = request.get_json(silent=True)
+    with sending:
+        status, body = session.request("run", data)
     if status == 200:
         socketio.start_background_task(stream, body["run"])
-    return reply((status, body))
+    return reply(status, body)
 
 
 def stream(run):
     """Drives one run, giving way after every slice so that other requests are served."""
     try:
         while session.is_running(run):
-            state = session.advance(run)
-            if state is not None:
-                socketio.emit('state_update', state)
+            with sending:
+                state = session.advance(run)
+                if state is not None:
+                    socketio.emit('state_update', state)
             socketio.sleep(0.001)     # long enough for a waiting request to get the session
     except Exception as e:
-        session.fail_run(run, e)
-        if session.is_running(run):
-            socketio.emit('state_update', session.advance(run))
+        with sending:
+            session.fail_run(run, e)
+            if session.is_running(run):
+                socketio.emit('state_update', session.advance(run))
 
 
 @app.route('/api/simulate/pause', methods=['POST'])
 def handle_simulate_pause():
     """Ends the run in progress and returns the paused state."""
-    return reply(session.request("pause"))
+    return answer("pause")
 
 
 @app.route('/api/simulate/provide_input', methods=['POST'])
@@ -143,25 +156,25 @@ def handle_simulate_provide_input():
 @app.route('/api/simulate/reset', methods=['POST'])
 def handle_simulate_reset():
     """Empties the simulator. Ends a run in progress."""
-    return reply(session.request("reset"))
+    return answer("reset")
 
 
 @app.route('/api/simulate/state', methods=['GET'])
 def handle_simulate_get_state():
-    return reply(session.request("state"))
+    return answer("state")
 
 
 @app.route('/api/simulate/memory', methods=['GET'])
 def handle_simulate_memory():
     """?addr=&words= -> `words` aligned 32-bit words starting at `addr` rounded down to a multiple of 4."""
-    return reply(session.request("memory", request.args))
+    return answer("memory", request.args)
 
 
 @app.route('/api/simulate/config', methods=['GET', 'POST'])
 def handle_simulate_config():
     """GET: the timing model's config. POST: apply any subset of it and replay the executed instructions."""
     if request.method == 'GET':
-        return reply(session.request("get_config"))
+        return answer("get_config")
     return answer_optional_body("config")
 
 
