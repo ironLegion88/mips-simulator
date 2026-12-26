@@ -374,7 +374,10 @@ class MipsAssembler:
                      increment = DATA_VALUE_SIZE[directive] * sum(_repeated(a)[1] for a in args)
                  elif directive == ".space":
                      if len(args) == 1:
-                         try: increment = int(args[0])
+                         try:
+                             size = parse_int(args[0])
+                             if size < 0: raise ValueError
+                             increment = size
                          except ValueError: self._add_error(line_num, f"Invalid size for .space: {args[0]}", original_text)
                      else: self._add_error(line_num, ".space expects one argument (size in bytes)", original_text)
                  elif directive in (".asciiz", ".ascii"):
@@ -385,7 +388,7 @@ class MipsAssembler:
                  elif directive == ".align":
                      if len(args) == 1:
                          try:
-                             n = int(args[0])
+                             n = parse_int(args[0])
                              if n < 0 or (1 << n) > 16384: raise ValueError("Alignment must be power of 2 (0-14)")
                              if n == 0:
                                  # .align 0 turns off automatic alignment until the next .data, as in MARS
@@ -542,17 +545,7 @@ class MipsAssembler:
                          if directive == ".asciiz":
                              self.data_segment.append(0) # Each string gets its own terminator
 
-                 elif directive == ".space": # Already handled by address increment in Pass 1, just ensure padding
-                      try:
-                          size = int(args[0]) if args else 0
-                          if size < 0: raise ValueError
-                          # Padding added above based on address difference
-                          logger.debug(f"Pass 2a: .space directive reserved {size} bytes implicitly.")
-                      except ValueError: pass # Error handled in Pass 1
-
-                 elif directive == ".align": # Also handled by address increment, ensure padding
-                      # Padding added above based on address difference
-                      logger.debug(f"Pass 2a: .align directive handled by address calculation.")
+                 # .space and .align only moved the address in pass 1; the next datum is padded up to its own
 
                  # Update current_address based on actual data appended (redundant if padding logic is correct)
                  # self.current_address = self.base_data_address + len(self.data_segment)
