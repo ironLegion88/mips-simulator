@@ -194,7 +194,7 @@ npx tsc -p scripts/tsconfig.engine-web.json && node scripts/check-browser-engine
 npm run lint
 npm run build                       # fails on type or lint errors too
 node --no-warnings scripts/check-site.mjs   # the built site, in Chrome: every example against CPython
-npm run test:pages                  # its pages, in Chrome: keyboard use, axe's accessibility rules, appearance (on Linux)
+npm run test:pages                  # its pages, in Chrome: keyboard use, axe's accessibility rules, texts, appearance (on Linux)
 ```
 
 Besides unit tests, the backend suite runs the complete programs in [`backend/tests/mars_programs/`](backend/tests/mars_programs/) (strings, arithmetic, sorting and searching, recursion, procedures and the stack, jump tables, linked data, bit operations and console input) and checks that each prints exactly what MARS 4.5 printed for it. To add a program, put `NN_name.asm` (and `NN_name.in` if it reads input) in that folder and capture its output with `python backend/tests/mars_programs/regenerate.py path/to/Mars4_5.jar NN_name`, then record its trace as below.

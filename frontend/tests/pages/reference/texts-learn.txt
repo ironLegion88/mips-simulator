@@ -1,0 +1,312 @@
+Examples
+Guides
+Instruction reference
+Syscalls
+Differences from MARS
+Questions
+Learn MIPS by watching it run
+Every example opens in Code with breakpoints set where the interesting thing happens. Step through it, rewind when you lose the thread, and check the guides when something surprises you.
+Examples
+All
+Procedures & stack
+Basics
+Console I/O
+Memory & cache
+Pipeline
+Floating point
+Factorial, recursive
+Procedures & stack
+Core
+factorial.s
+Each call to fact pushes an 8-byte frame holding $ra and n, then pops it on the way back up.
+Watch: Stop at the breakpoint on every call and watch $sp walk down in the Stack tab, then back up as the calls return.
+Open in Code
+then look in Code
+Factorial, with a loop
+Basics
+Start here
+factorial_loop.s
+The same answer with no calls and no stack: one register accumulates the product.
+Watch: Run both factorial versions for the same n and compare cycles and flushes in Profile.
+Open in Code
+then look in Profile
+Bubble sort
+Memory & cache
+Core
+bubble_sort.s
+Eight words in .data are compared in pairs and swapped in place until they are in order.
+Watch: Open Memory at .data: each swap rewrites two neighbouring words, with the old values struck through.
+Open in Code
+then look in Memory
+Reverse a line of text
+Console I/O
+Start here
+reverse.s
+Reads a line with read_string, finds its end, then swaps bytes from both ends toward the middle.
+Watch: Type a word when the console asks, then step through the swap loop and watch lb and sb move single bytes.
+Open in Code
+then look in Code
+Matrix walk: rows, then columns
+Memory & cache
+Deeper
+matrix_walk.s
+Fills a 16 × 16 matrix row by row, then sums it column by column. Same data, very different locality.
+Watch: Run it, then compare the L1 data cache: the row-order fill hits on every block it touches, the column walk does not.
+Open in Code
+then look in Memory
+Load-use hazard lab
+Pipeline
+Deeper
+load_use.s
+A loop whose add needs a value the line before it is still loading: one stall per pass.
+Watch: Note the stalls in Profile, move the addi on line 11 up between the lw and the add, and run again.
+Open in Code
+then look in Datapath
+Average of four floats
+Floating point
+Core
+average.s
+Loads four single-precision values into Coprocessor 1, adds them and divides by four.
+Watch: Open the FPU tab: $f0 accumulates the sum, and print_float reads the result from $f12.
+Open in Code
+then look in Code
+Console: every kind of input and output
+Console I/O
+Start here
+console.s
+Asks for an integer and a word, then prints a string, an integer and a character back.
+Watch: The console shows which syscall printed each line and what kind of input it is waiting for.
+Open in Code
+then look in Code
+Guides
+Procedure calls and the stack
+jal fact does two things at once: it saves the address of the next instruction in $ra and jumps. The called procedure returns with jr $ra. If it calls anything itself, that second jal would overwrite $ra, so it first saves $ra on the stack.
+The stack grows toward lower addresses. Pushing a frame is addi $sp, $sp, -8 followed by stores into the space just made; popping is the loads followed by addi $sp, $sp, 8. Every push needs exactly one matching pop on every path out of the procedure, or the caller comes back to the wrong $sp.
+Open the recursive factorial, keep the Stack tab visible, and press Run: it stops at the push on every call. Each stop adds two words, and the Stack tab labels the saved $ra with the line it will return to.
+Step, run, and step back
+Step (F10) runs one instruction and stops. The editor highlights the next line, the figure redraws the path that instruction will take, and every register or memory word it changed shows its old value struck through beside the new one.
+Run (F5) keeps going until the program ends, waits for input, or reaches a breakpoint. Click a line number to set one.
+Step back (Shift+F10) undoes one instruction exactly, up to a thousand of them. When you are lost, step back until things make sense again, then step forward slowly.
+Console input and output
+Programs talk to the console through syscall: put a service number in $v0, arguments in $a0 (or $f12 for floating point), and execute syscall. Integers print with service 1, floats with 2, doubles with 3, strings with 4 and single characters with 11.
+Reading works the same way: services 5, 6, 7, 8 and 12 read an integer, float, double, string or character. The program pauses, the Console tab opens and says what kind of value it expects; type it and press Send. Integers come back in $v0, floats and doubles in $f0, strings land in the buffer at $a0.
+Reading the datapath figure
+The figure is the single-cycle datapath from the textbook, redrawn for the instruction at the PC. Heavy wires and outlined units carry that instruction; thin grey ones sit idle. Blue lines are control signals, drawn solid when asserted.
+Follow a load: the PC addresses instruction memory, the register file reads the base register, the sign-extended offset joins it in the ALU, the sum addresses data memory, and the word read comes back along the bottom into the register file. A store takes the same road to memory and stops there; a branch sends the ALU’s comparison to the adder that picks the next PC.
+Instruction reference
+Search
+Syntax Does Format
+add rd, rs, rt rd ← rs + rt
+Traps on signed overflow; addu does not. rt can be a constant: the assembler uses addi, or builds the constant in $at.
+R
+addu rd, rs, rt rd ← rs + rt, no overflow trap R
+addi rt, rs, imm rt ← rs + sign-extended imm
+Traps on signed overflow; addiu does not.
+I
+addiu rt, rs, imm rt ← rs + sign-extended imm, no overflow trap
+li uses this for small constants.
+I
+sub rd, rs, rt rd ← rs − rt
+Traps on signed overflow.
+R
+subu rd, rs, rt rd ← rs − rt, no overflow trap R
+and rd, rs, rt rd ← rs AND rt R
+andi rt, rs, imm rt ← rs AND zero-extended imm I
+or rd, rs, rt rd ← rs OR rt R
+ori rt, rs, imm rt ← rs OR zero-extended imm
+la pairs it with lui to build a 32-bit address.
+I
+xor rd, rs, rt rd ← rs XOR rt R
+xori rt, rs, imm rt ← rs XOR zero-extended imm I
+nor rd, rs, rt rd ← NOT (rs OR rt)
+nor rd, rs, $zero is bitwise NOT.
+R
+sll rd, rt, shamt rd ← rt shifted left by shamt
+sll $zero, $zero, 0 is the word 0x00000000, nop.
+R
+srl rd, rt, shamt rd ← rt shifted right by shamt, zeros in R
+sra rd, rt, shamt rd ← rt shifted right by shamt, sign bit copied in R
+sllv rd, rt, rs rd ← rt << (rs mod 32) R
+lui rt, imm rt ← imm in the upper 16 bits, zeros below I
+clz rd, rs rd ← the number of 0 bits above the highest 1 in rs
+32 when rs is 0. A MIPS32 instruction.
+R
+clo rd, rs rd ← the number of 1 bits above the highest 0 in rs
+32 when rs is −1. A MIPS32 instruction.
+R
+slt rd, rs, rt rd ← 1 if rs < rt (signed), else 0 R
+sltu rd, rs, rt rd ← 1 if rs < rt (unsigned), else 0 R
+slti rt, rs, imm rt ← 1 if rs < sign-extended imm, else 0 I
+lw rt, offset(rs) rt ← the word at rs + offset
+The address must be a multiple of 4. Every load and store also takes a label, label+N or label(rs); the assembler then forms the address in $at.
+I
+lh rt, offset(rs) rt ← the sign-extended halfword at rs + offset
+The address must be a multiple of 2.
+I
+lb rt, offset(rs) rt ← the sign-extended byte at rs + offset I
+lbu rt, offset(rs) rt ← the zero-extended byte at rs + offset I
+sw rt, offset(rs) The word at rs + offset ← rt
+The address must be a multiple of 4.
+I
+sh rt, offset(rs) The halfword at rs + offset ← low 16 bits of rt I
+sb rt, offset(rs) The byte at rs + offset ← low 8 bits of rt I
+beq rs, rt, label Branch to label if rs = rt
+The offset counts words from PC + 4.
+I
+bne rs, rt, label Branch to label if rs ≠ rt I
+blez rs, label Branch if rs ≤ 0 I
+bgtz rs, label Branch if rs > 0 I
+bltz rs, label Branch if rs < 0 I
+bgez rs, label Branch if rs ≥ 0 I
+j label PC ← label
+The 26-bit target is shifted left 2 and joined to the top 4 bits of PC + 4.
+J
+jal label $ra ← PC + 4, then PC ← label
+How procedures are called.
+J
+jr rs PC ← rs
+jr $ra returns from a procedure.
+R
+jalr rd, rs rd ← PC + 4, then PC ← rs R
+mult rs, rt HI:LO ← rs × rt (64-bit signed product) R
+multu rs, rt HI:LO ← rs × rt (unsigned) R
+div rs, rt LO ← rs ÷ rt, HI ← rs mod rt
+Dividing by zero does not trap; HI and LO keep their old values. The pseudo-instruction div rd, rs, rt runs break when rt is zero, then copies LO to rd.
+R
+mul rd, rs, rt rd ← low 32 bits of rs × rt
+A MIPS32 instruction. As in MARS, HI and LO also receive the high and low words of the 64-bit product.
+R
+mfhi rd rd ← HI R
+mflo rd rd ← LO R
+lwc1 ft, offset(rs) ft ← the word at rs + offset, into Coprocessor 1 FI
+swc1 ft, offset(rs) The word at rs + offset ← ft FI
+add.s fd, fs, ft fd ← fs + ft, single precision FR
+sub.s fd, fs, ft fd ← fs − ft, single precision FR
+mul.s fd, fs, ft fd ← fs × ft, single precision FR
+div.s fd, fs, ft fd ← fs ÷ ft, single precision FR
+add.d fd, fs, ft fd ← fs + ft, double precision
+Doubles use an even–odd register pair.
+FR
+c.lt.s fs, ft FCC ← fs < ft FR
+bc1t label Branch if the FP condition flag is set FI
+mtc1 rt, fs fs ← rt, bits copied unchanged FR
+cvt.s.w fd, fs fd ← fs converted from integer to single FR
+cvt.w.s fd, fs fd ← fs converted from single to integer, rounded to nearest
+A half goes to the even neighbour: 2.5 gives 2 and 3.5 gives 4. MARS cuts the fraction off instead, so 3.5 gives 3 there.
+FR
+cvt.w.d fd, fs fd ← fs converted from double to integer, rounded to nearest
+A half goes to the even neighbour: 2.5 gives 2 and 3.5 gives 4. MARS cuts the fraction off instead, so 3.5 gives 3 there.
+FR
+syscall Ask the environment for the service numbered in $v0
+Arguments go in $a0–$a3 or $f12; results come back in $v0 or $f0.
+R
+li rt, imm rt ← imm
+Becomes addiu, or lui + ori for constants that need more than 16 bits.
+pseudo
+la rt, label rt ← the address of label
+Becomes lui + ori. la rt, label(rs) adds rs as well.
+pseudo
+move rd, rs rd ← rs
+Becomes addu rd, $zero, rs.
+pseudo
+blt rs, rt, label Branch if rs < rt
+Becomes slt $at, rs, rt then bne $at, $zero, label. rt can also be a constant, in this and the other compare branches.
+pseudo
+bgt rs, rt, label Branch if rs > rt pseudo
+ble rs, rt, label Branch if rs ≤ rt pseudo
+bge rs, rt, label Branch if rs ≥ rt pseudo
+bltu rs, rt, label Branch if rs < rt (unsigned)
+Becomes sltu $at, rs, rt then bne $at, $zero, label.
+pseudo
+bgtu rs, rt, label Branch if rs > rt (unsigned) pseudo
+bleu rs, rt, label Branch if rs ≤ rt (unsigned) pseudo
+bgeu rs, rt, label Branch if rs ≥ rt (unsigned) pseudo
+b label Branch to label
+Becomes bgez $zero, label.
+pseudo
+beqz rs, label Branch if rs = 0
+Becomes beq rs, $zero, label.
+pseudo
+bnez rs, label Branch if rs ≠ 0
+Becomes bne rs, $zero, label.
+pseudo
+neg rd, rs rd ← −rs
+Becomes sub rd, $zero, rs, so it traps on overflow.
+pseudo
+negu rd, rs rd ← −rs, no overflow trap
+Becomes subu rd, $zero, rs.
+pseudo
+abs rd, rs rd ← |rs|
+Becomes sra, xor and subu through $at, so it never traps.
+pseudo
+not rd, rs rd ← NOT rs
+Becomes nor rd, rs, $zero.
+pseudo
+seq rd, rs, rt rd ← 1 if rs = rt, else 0
+sne, sge, sgt and sle (and sgeu, sgtu, sleu, unsigned) set rd the same way; rt can be a constant.
+pseudo
+sne rd, rs, rt rd ← 1 if rs ≠ rt, else 0 pseudo
+sge rd, rs, rt rd ← 1 if rs ≥ rt, else 0 pseudo
+sgt rd, rs, rt rd ← 1 if rs > rt, else 0
+Becomes slt rd, rt, rs.
+pseudo
+sle rd, rs, rt rd ← 1 if rs ≤ rt, else 0 pseudo
+rol rd, rs, rt rd ← rs rotated left by rt bits
+ror rotates right. rt can be a constant from 0 to 31.
+pseudo
+ror rd, rs, rt rd ← rs rotated right by rt bits pseudo
+mulu rd, rs, rt rd ← low 32 bits of rs × rt (unsigned)
+Becomes multu rs, rt then mflo rd.
+pseudo
+rem rd, rs, rt rd ← rs mod rt, with the sign of rs
+Runs break when rt is zero, then copies HI to rd. remu is the unsigned form.
+pseudo
+remu rd, rs, rt rd ← rs mod rt (unsigned) pseudo
+nop Do nothing for one instruction
+The all-zero word, sll $zero, $zero, 0.
+pseudo
+Syscalls
+$v0 Service Arguments Result
+1 print_int $a0 = integer —
+2 print_float $f12 = float —
+3 print_double $f12 = double —
+4 print_string $a0 = address of a null-terminated string —
+5 read_int — $v0 = integer read
+6 read_float — $f0 = float read
+7 read_double — $f0 = double read
+8 read_string $a0 = buffer, $a1 = length up to length − 1 characters, then a newline if there is room, then a NUL
+9 sbrk $a0 = bytes $v0 = address of new heap memory
+10 exit — —
+11 print_char $a0 = character —
+12 read_char — $v0 = character read
+13 open $a0 = file name, $a1 = 0 read, 1 write, 9 append $v0 = file descriptor, or -1
+14 read $a0 = fd, $a1 = buffer, $a2 = length $v0 = bytes read, 0 at the end, or -1
+15 write $a0 = fd, $a1 = buffer, $a2 = length $v0 = bytes written, or -1
+16 close $a0 = fd —
+17 exit2 $a0 = exit code —
+Differences from MARS
+Opcodile aims to run a program the way MARS 4.5 does, down to the addresses and the error messages. In three places it does something else on purpose. If the two disagree about your program, look here first.
+When Opcodile MARS 4.5 Why
+You type something the program cannot read, such as 12abc for an integer The console says what is wrong and asks again. The program stops with a runtime exception. A typing slip should not cost you the run. No instruction executes until the input is accepted.
+cvt.w.s and cvt.w.d turn a fraction into an integer They round to the nearest integer, and a half goes to the even one: 2.5 gives 2, 3.5 gives 4. NaN and values that do not fit give 2147483647. They cut the fraction off: 3.5 gives 3. NaN gives 0, and a value that does not fit gives the nearest integer that does. MIPS32 processors start in round-to-nearest mode, and cvt.w follows the mode.
+A program reads Count, Coprocessor 0 register $9 It goes up by 1 for each instruction executed. There is no Count, and mfc0 reads 0. MIPS32 has the register, and it lets a program measure itself: read it before and after a loop and subtract.
+Questions
+Why does li show up as addiu in the machine code?
+li is a pseudo-instruction: the assembler rewrites it into real ones. A constant that fits in 16 bits becomes one addiu; a larger one becomes lui followed by ori. Convert marks every rewritten line as pseudo so you can see the expansion.
+What is the difference between Step and Run?
+Step executes exactly one instruction and stops, so you can read what changed. Run keeps executing until the program ends, asks for input, or reaches a breakpoint. Press Run again to continue from where it stopped.
+How far back can I step?
+Up to the last 1,000 instructions. Each step back undoes the registers, memory, pipeline timing and cache state of one instruction exactly. Older history is dropped so long loops stay fast.
+My program stopped with an address error. Why?
+lw and sw need an address that is a multiple of 4, and lh and sh a multiple of 2, and nothing below 0x00400000 can be read or written, so a null pointer fails. The processor raises an exception instead of guessing: Coprocessor 0 records the cause, BadVAddr holds the address that failed, and with no exception handler loaded the program stops there. Check the base register and the offset.
+Why does the console say it is waiting?
+A read syscall (read_int, read_float, read_string, read_char) is paused until you type a value and press Send. The prompt says which kind of value the program expects.
+Which syscalls can my program use?
+The SPIM and MARS set, numbers 1 to 17, listed in the reference below. File syscalls 13 to 16 work on files in memory, never on your real disk; the files are gone when the program is loaded or reset.
+Is the five-stage pipeline the same machine that runs my program?
+The program runs instruction by instruction; the pipeline view replays the same instructions through a timing model of the classic five stages, with forwarding, stalls and branch prediction you can switch on and off. The results are identical; only the cycle count changes.
+Why is memory shown backwards in the ASCII column?
+It is not: MIPS here stores words little-endian, as MARS does, so the lowest-addressed byte is the least significant one. The ASCII column reads bytes in memory order, which is the order a string is stored in.
+Opcodile is open source under the MIT licence. The guides, examples and reference text are under CC BY 4.0: use and change them freely, with credit. The app includes software and fonts by others, each under its own licence.
+[On this page]
+[Filter examples by topic]

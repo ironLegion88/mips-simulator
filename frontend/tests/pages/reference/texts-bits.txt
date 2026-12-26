@@ -1,0 +1,305 @@
+Convert
+Assembly to machine code and back. Select any word to read its bits.
+Assemble
+Disassemble
+Assembly
+Use mine.s
+.s
+Assembly source
+Machine code
+Hex
+Binary
+Decimal
+.hex
+.bin
+Address Word From
+0x00400000 0x012A4020 add $t0, $t1, $t2
+0x00400004 0x000940C0 sll $t0, $t1, 3
+0x00400008 0x8FA8FFFC lw $t0, -4($sp)
+0x0040000C 0x1109FFFC beq $t0, $t1, main
+0x00400010 0x0501FFFB bgez $t0, main
+0x00400014 0x0C100000 jal main
+0x00400018 0x46262080 add.d $f2, $f4, $f6
+0x0040001C 0x4601003C c.lt.s $f0, $f1
+0x00400020 0x4501FFF7 bc1t main
+0x00400024 0x44081000 mfc1 $t0, $f2
+0x00400028 0x40087000 mfc0 $t0, $14
+0x0040002C 0x42000018 eret
+0x00400030 0x0000000C syscall
+add $t0, $t1, $t2
+R-format
+0x012A4020 at 0x00400000
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 0 0 0 0 0 0 0 1 0 0 1 0 1 0 1 0 0 1 0 0 0 0 0 0 0 0 1 0 0 0 0 0
+opcode
+SPECIAL
+rs $t1 rt $t2 rd $t0
+shamt
+0
+funct
+add 0 1 2 A 4 0 2 0
+Meaning. $t0 ← $t1 + $t2
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[Direction]
+[Assembly source]
+[Machine code output]
+[Number format]
+[Read the bits of add $t0, $t1, $t2]
+[Read the bits of sll $t0, $t1, 3]
+[Read the bits of lw $t0, -4($sp)]
+[Read the bits of beq $t0, $t1, -4]
+[Read the bits of bgez $t0, -5]
+[Read the bits of jal 0x00400000]
+[Read the bits of add.d $f2, $f4, $f6]
+[Read the bits of c.lt.s $f0, $f1]
+[Read the bits of bc1t -9]
+[Read the bits of mfc1 $t0, $f2]
+[Read the bits of mfc0 $t0, $14]
+[Read the bits of eret]
+[Read the bits of syscall]
+[Bit fields of the selected word]
+[SPECIAL]
+[$t1]
+[$t2]
+[$t0]
+[0]
+[add]
+
+sll $t0, $t1, 3
+R-format
+0x000940C0 at 0x00400004
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 1 0 1 0 0 0 0 0 0 1 1 0 0 0 0 0 0
+opcode
+SPECIAL
+rs
+$zero
+rt $t1 rd $t0
+shamt
+3
+funct
+sll 0 0 0 9 4 0 C 0
+Meaning. $t0 ← $t1 << 3
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[SPECIAL]
+[$zero]
+[$t1]
+[$t0]
+[3]
+[sll]
+
+lw $t0, -4($sp)
+I-format
+0x8FA8FFFC at 0x00400008
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 1 0 0 0 1 1 1 1 1 0 1 0 1 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0
+opcode
+lw rs $sp rt $t0
+immediate
+offset -4
+8 F A 8 F F F C
+Meaning. $t0 ← Mem[$sp + -4]
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[lw]
+[$sp]
+[$t0]
+[offset -4]
+
+beq $t0, $t1, -4
+I-format
+0x1109FFFC at 0x0040000C
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 0 0 0 1 0 0 0 1 0 0 0 0 1 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0
+opcode
+beq rs $t0 rt $t1
+immediate
+-4 words from PC+4
+1 1 0 9 F F F C
+Meaning. if $t0 = $t1: PC ← PC + 4 + -4 × 4
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[beq]
+[$t0]
+[$t1]
+[-4 words from PC+4]
+
+bgez $t0, -5
+I-format
+0x0501FFFB at 0x00400010
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 0 0 0 0 0 1 0 1 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1
+opcode
+bgez
+rs $t0 rt
+condition
+immediate
+-5 words from PC+4
+0 5 0 1 F F F B
+Meaning. if $t0 ≥ 0: PC ← PC + 4 + -5 × 4
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[bgez]
+[$t0]
+[condition]
+[-5 words from PC+4]
+
+jal 0x00400000
+J-format
+0x0C100000 at 0x00400014
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 0 0 0 0 1 1 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+opcode
+jal
+target
+0x0100000 × 4 = 0x00400000
+0 C 1 0 0 0 0 0
+Meaning. $ra ← PC + 4; PC ← 0x00400000
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[jal]
+[0x0100000 × 4 = 0x00400000]
+
+add.d $f2, $f4, $f6
+Coprocessor 1 format
+0x46262080 at 0x00400018
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 0 1 0 0 0 1 1 0 0 0 1 0 0 1 1 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 0
+opcode
+COP1
+fmt
+double
+ft $f6 fs $f4 fd $f2
+funct
+add 4 6 2 6 2 0 8 0
+Meaning. Coprocessor 1: add.d $f2, $f4, $f6
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[COP1]
+[double]
+[$f6]
+[$f4]
+[$f2]
+[add]
+
+c.lt.s $f0, $f1
+Coprocessor 1 format
+0x4601003C at 0x0040001C
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 0 1 0 0 0 1 1 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 1 1 1 1 0 0
+opcode
+COP1
+fmt
+single
+ft $f1 fs $f0 fd $f0
+funct
+c.lt
+4 6 0 1 0 0 3 C
+Meaning. Coprocessor 1: c.lt.s $f0, $f1
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[COP1]
+[single]
+[$f1]
+[$f0]
+[$f0]
+[c.lt]
+
+bc1t -9
+Coprocessor 1 format
+0x4501FFF7 at 0x00400020
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 0 1 0 0 0 1 0 1 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 0 1 1 1
+opcode
+COP1
+fmt
+BC, branch
+cc
+flag 0
+nd
+0: not a "likely" branch
+tf
+1: if the flag is set
+immediate
+-9 words from PC+4
+4 5 0 1 F F F 7
+Meaning. if FCC: PC ← PC + 4 + -9 × 4
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[COP1]
+[BC, branch]
+[flag 0]
+[0: not a "likely" branch]
+[1: if the flag is set]
+[-9 words from PC+4]
+
+mfc1 $t0, $f2
+Coprocessor 1 format
+0x44081000 at 0x00400024
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 0 1 0 0 0 1 0 0 0 0 0 0 1 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0
+opcode
+COP1
+fmt
+mfc1
+rt $t0 fs $f2 0
+unused
+4 4 0 8 1 0 0 0
+Meaning. Coprocessor 1: mfc1 $t0, $f2
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[COP1]
+[mfc1]
+[$t0]
+[$f2]
+[unused]
+
+mfc0 $t0, $14
+Coprocessor 0 format
+0x40087000 at 0x00400028
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 0 1 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0
+opcode
+COP0
+rs
+mfc0
+rt $t0 rd
+EPC ($14)
+0
+unused
+sel 0 4 0 0 8 7 0 0 0
+Meaning. Coprocessor 0: mfc0 $t0, $14
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[COP0]
+[mfc0]
+[$t0]
+[EPC ($14)]
+[unused]
+[0]
+
+eret
+Coprocessor 0 format
+0x42000018 at 0x0040002C
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0
+opcode
+COP0
+CO
+1: funct picks the operation
+0
+unused
+funct
+eret
+4 2 0 0 0 0 1 8
+Meaning. Coprocessor 0: eret
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[COP0]
+[1: funct picks the operation]
+[unused]
+[eret]
+
+syscall
+R-format
+0x0000000C at 0x00400030
+31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0
+opcode
+SPECIAL
+rs
+$zero
+rt
+$zero
+rd
+$zero
+shamt
+0
+funct
+syscall
+0 0 0 0 0 0 0 C
+Meaning. Service chosen by $v0 runs
+Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.
+[SPECIAL]
+[$zero]
+[$zero]
+[$zero]
+[0]
+[syscall]

@@ -1,0 +1,532 @@
+== Status
+Stopped with an error at line 8
+
+== Code: the instruction
+Stopped at:
+lw $t2, 2($t0)
+Runtime exception at 0x00400010: fetch address not aligned on word boundary 0x10010002
+line 8
+0x00400010
+I-format
+0x8D0A0002
+4 PC +
+Instr.
+memory
+Control
+Registers
+Sign-ext.
+≪ 2 + ALU
+Data
+memory
+HI LO
+Figure 1. lw computes the address $t0 + 2 in the ALU, reads data memory there, and writes the word into $t2.
+Open the full datapath →
+[Single-cycle datapath for lw $t2, 2($t0). lw computes the address $t0 + 2 in the ALU, reads data memory there, and writes the word into $t2.]
+
+== Code: Registers
+PC
+0x00400010
+HI
+0x00000000
+LO
+0x00000031
+Hex
+Signed
+Unsigned
+Registers 0 to 15
+0 $zero always zero 0x00000000
+1 $at assembler temporary 0x10010000
+2 $v0 result 0x00000000
+3 $v1 result 0x00000000
+4 $a0 argument 0x00000000
+5 $a1 argument 0x00000000
+6 $a2 argument 0x00000000
+7 $a3 argument 0x00000000
+8 $t0 temporary 0x10010000
+9 $t1 temporary 0x00000007
+10 $t2 temporary 0x00000000
+11 $t3 temporary 0x00000000
+12 $t4 temporary 0x00000000
+13 $t5 temporary 0x00000000
+14 $t6 temporary 0x00000000
+15 $t7 temporary 0x00000000
+Registers 16 to 31
+16 $s0 saved 0x00000000
+17 $s1 saved 0x00000000
+18 $s2 saved 0x00000000
+19 $s3 saved 0x00000000
+20 $s4 saved 0x00000000
+21 $s5 saved 0x00000000
+22 $s6 saved 0x00000000
+23 $s7 saved 0x00000000
+24 $t8 temporary 0x00000000
+25 $t9 temporary 0x00000000
+26 $k0 kernel 0x00000000
+27 $k1 kernel 0x00000000
+28 $gp global pointer 0x10008000
+29 $sp stack pointer 0x7FFFEFFC
+30 $fp frame pointer 0x00000000
+31 $ra return address 0x00000000
+[Number format]
+
+== Code: Stack
+$sp = 0x7FFFEFFC · 0 bytes in use · the stack grows downward.
+Stack words from the top of the stack down to just below $sp
+Address Value Reads as Pointer
+0x7FFFEFFC 0x00000000
+$sp
+0x7FFFEFF8 0x00000000
+0x7FFFEFF4 0x00000000
+0x7FFFEFF0 0x00000000
+0x7FFFEFEC 0x00000000
+
+== Code: Data
+Address +0 +4 +8 +C ASCII, in memory order
+0x10010000
+00000007
+00000000
+00000000
+00000000
+················
+0x10010010
+00000000
+00000000
+00000000
+00000000
+················
+0x10010020
+00000000
+00000000
+00000000
+00000000
+················
+0x10010030
+00000000
+00000000
+00000000
+00000000
+················
+0x10010040
+00000000
+00000000
+00000000
+00000000
+················
+0x10010050
+00000000
+00000000
+00000000
+00000000
+················
+0x10010060
+00000000
+00000000
+00000000
+00000000
+················
+0x10010070
+00000000
+00000000
+00000000
+00000000
+················
+0x10010080
+00000000
+········
+········
+········
+················
+Words are shown as hex; ASCII reads the bytes in memory order (little-endian). Open Memory to go to any address.
+
+== Code: Console
+Nothing printed yet. Text from print_int, print_string, print_char and print_float appears here.
+Runtime exception at 0x00400010: fetch address not aligned on word boundary 0x10010002
+Input opens when the program calls a read syscall
+Send
+[Program output]
+
+== Code: FPU
+Condition flag FCC = 0
+Single
+Double
+$f0 0.0 0x00000000
+$f1 0.0 0x00000000
+$f2 0.0 0x00000000
+$f3 0.0 0x00000000
+$f4 0.0 0x00000000
+$f5 0.0 0x00000000
+$f6 0.0 0x00000000
+$f7 0.0 0x00000000
+$f8 0.0 0x00000000
+$f9 0.0 0x00000000
+$f10 0.0 0x00000000
+$f11 0.0 0x00000000
+$f12 0.0 0x00000000
+$f13 0.0 0x00000000
+$f14 0.0 0x00000000
+$f15 0.0 0x00000000
+$f16 0.0 0x00000000
+$f17 0.0 0x00000000
+$f18 0.0 0x00000000
+$f19 0.0 0x00000000
+$f20 0.0 0x00000000
+$f21 0.0 0x00000000
+$f22 0.0 0x00000000
+$f23 0.0 0x00000000
+$f24 0.0 0x00000000
+$f25 0.0 0x00000000
+$f26 0.0 0x00000000
+$f27 0.0 0x00000000
+$f28 0.0 0x00000000
+$f29 0.0 0x00000000
+$f30 0.0 0x00000000
+$f31 0.0 0x00000000
+[Precision]
+
+== Code: CP0
+Coprocessor 0 registers
+$12 Status 0x0000FF13 interrupts enabled · exception level
+$13 Cause 0x00000010 exception code 4: address error on load or fetch
+$14 EPC 0x00400010 where execution resumes after eret
+$8 BadVAddr 0x10010002 the address that caused the last address error
+$9 Count 5 counts up once per instruction; MARS has no Count and reads 0
+$11 Compare 0x00000000 holds what mtc0 writes; no timer interrupt is raised
+
+== Datapath
+Runtime exception at 0x00400010: fetch address not aligned on word boundary 0x10010002
+Single-cycle datapath
+Stopped at:
+lw $t2, 2($t0)
+Runtime exception at 0x00400010: fetch address not aligned on word boundary 0x10010002
+line 8
+0x00400010
+I-format
+0x8D0A0002
+4 PC Add
+Instruction
+memory
+Control
+Registers
+rs rt
+write reg
+write data
+data 1
+data 2
+Sign-extend
+≪ 2 Add ALU
+Data
+memory
+HI LO
+RegDst 0
+RegWrite 1
+ALUSrc 1
+ALUOp 00
+MemWrite 0
+MemRead 1
+MemtoReg 1
+Branch 0
+0x10010000
+2
+0x10010002
+next 0x00400014
+Figure 1. lw computes the address $t0 + 2 in the ALU, reads data memory there, and writes the word into $t2.
+Heavy wires carry this instruction; thin grey ones idle. Control lines are blue when asserted.
+Control signals
+Set by the Control unit from the opcode of lw.
+RegDst 0 write rd (1) or rt (0)
+ALUSrc 1 ALU input B is the immediate (1) or a register (0)
+MemtoReg 1 write back memory data (1) or the ALU result (0)
+RegWrite 1 the register file is written
+MemRead 1 data memory is read
+MemWrite 0 data memory is written
+Branch 0 a taken branch may replace PC + 4
+Jump 0 the jump target replaces PC + 4
+ALUOp 00 tells ALU control which operation family
+Five-stage pipeline
+The same program, timed as if the five stages overlap. Each step adds the instruction just executed; the column marks the cycle it was fetched.
+Forwarding
+Branch predictor
+Always not taken
+Always taken
+1-bit history
+2-bit saturating
+IF
+lw $t2, 2($t0)
+ID
+mult $t1, $t1
+EX
+lw $t1, 0($t0)
+MEM
+ori $t0, $at, 0x0000
+WB
+lui $at, 0x1001
+Load-use hazard: load-use: mult needs $t1 from lw at 0x00400008; stalls 1 cycle(s)
+Forwarding: $t0 goes from the EX/MEM latch straight to ALU input A, so nothing waits for write-back.
+cycle
+lui $at, 0x1001
+ori $t0, $at, 0x0000
+lw $t1, 0($t0)
+mult $t1, $t1
+lw $t2, 2($t0)
+1 2 3 4 5 6 7 8 9 10 IM Reg ALU DM Reg IM Reg ALU DM Reg IM Reg ALU DM Reg IM Reg
+held 1
+ALU DM Reg IM Reg ALU DM Reg
+Figure 2. The last 5 instructions through the five-stage pipeline, one column per clock cycle; the highlighted column is cycle 5. A shaded half of Reg means read (right) or write (left), a shaded DM means memory is used, and a stall stretches as long as it lasts.
+[Dismiss]
+[Single-cycle datapath for lw $t2, 2($t0). lw computes the address $t0 + 2 in the ALU, reads data memory there, and writes the word into $t2.]
+[Control signals]
+[Pipeline occupancy at cycle 5]
+[lw $t2, 2($t0)]
+[mult $t1, $t1]
+[lw $t1, 0($t0)]
+[ori $t0, $at, 0x0000]
+[lui $at, 0x1001]
+[Instructions in the pipeline diagram]
+[lui $at, 0x1001]
+[ori $t0, $at, 0x0000]
+[lw $t1, 0($t0)]
+[mult $t1, $t1]
+[lw $t2, 2($t0)]
+[Multi-cycle pipeline diagram ending at cycle 5]
+
+== Memory
+Runtime exception at 0x00400010: fetch address not aligned on word boundary 0x10010002
+Memory
+Address space
+High addresses at the top. Choose a region to show it.
+Memory-mapped I/O
+0xFFFF0000
+for devices; none is attached
+Kernel
+0x80000000
+exception handler at 0x80000180
+Stack
+$sp
+0x7FFFEFFC
+grows down from here
+Heap
+0x10040000
+grows up as sbrk asks for memory
+Static data (.data)
+$gp
+0x10010000
+variables and strings
+Program text (.text)
+PC
+0x00400000
+your instructions
+0x10010000 in .data
+Go to address
+Show
+Words
+Bytes
+Follow $sp
+Lower addresses
+Higher addresses
+Address +0 +4 +8 +C ASCII, in memory order
+0x10010000
+00000007
+00000000
+00000000
+00000000
+················
+0x10010010
+00000000
+00000000
+00000000
+00000000
+················
+0x10010020
+00000000
+00000000
+00000000
+00000000
+················
+0x10010030
+00000000
+00000000
+00000000
+00000000
+················
+0x10010040
+00000000
+00000000
+00000000
+00000000
+················
+0x10010050
+00000000
+00000000
+00000000
+00000000
+················
+0x10010060
+00000000
+00000000
+00000000
+00000000
+················
+0x10010070
+00000000
+00000000
+00000000
+00000000
+················
+0x10010080
+00000000
+00000000
+00000000
+00000000
+················
+0x10010090
+00000000
+00000000
+00000000
+00000000
+················
+0x100100A0
+00000000
+00000000
+00000000
+00000000
+················
+0x100100B0
+00000000
+00000000
+00000000
+00000000
+················
+0x100100C0
+00000000
+00000000
+00000000
+00000000
+················
+0x100100D0
+00000000
+00000000
+00000000
+00000000
+················
+0x100100E0
+00000000
+00000000
+00000000
+00000000
+················
+0x100100F0
+00000000
+00000000
+00000000
+00000000
+················
+Cache
+L1 data
+L1 instruction
+Size
+1 KiB
+2 KiB
+4 KiB
+8 KiB
+16 KiB
+Block
+4 B 8 B
+16 B
+32 B
+64 B
+Ways
+direct-mapped
+2-way
+4-way
+8-way
+Write policy
+write-back
+write-through
+Cache statistics
+Accesses 1 Hit rate 0%
+Hits 0 Misses 1
+Evictions 0 Sets 128
+Last 1 accesses, oldest first: ● hit, × miss
+×
+Last access: read 0x10010000 · miss
+0x020020
+tag · 21 bits
+0
+set · 7
+0
+offset · 4
+Sets holding data
+Set Way 0 Way 1
+0 020020 empty
+[Dismiss]
+[Address space]
+[Show as]
+[Cache]
+[Address split: tag 21 bits, set 7 bits, offset 4 bits]
+
+== Profile
+Runtime exception at 0x00400010: fetch address not aligned on word boundary 0x10010002
+Run profile
+5 instructions in 10 cycles on the five-stage pipeline. Change a setting, run again and compare.
+Forwarding
+Predictor
+Always not taken
+Always taken
+1-bit history
+2-bit saturating
+Table 1. Where the cycles went. One instruction finishes per cycle when nothing gets in the way; every other cycle is lost to a stall, a flush or filling the pipeline.
+Cycles spent on Cycles Share
+Finishing an instruction
+5 50%
+Stalls, waiting for a value 1 10%
+Flushes after jumps and mispredicted branches 0 0%
+Filling the pipeline 4 40%
+Total · cycles per instruction 10 CPI 2.00
+Table 2. Instruction mix.
+ALU and immediate
+2
+Loads
+2
+Multiply and divide
+1
+Table 3. Branches.
+Branches executed
+0
+Taken
+0
+Mispredicted
+0
+Prediction accuracy
+—
+Table 4. L1 data cache.
+Accesses
+1
+Misses
+1
+Evictions
+0
+Hit rate
+0%
+Table 5. L1 instruction cache.
+Accesses
+5
+Misses
+2
+Evictions
+0
+Hit rate
+60%
+Table 6. Hot spots: the lines that cost the most cycles, and how many of these went to stalls and flushes. Open Code to step through them.
+Line Source Runs Cycles Lost Share of all cycles
+7 mult $t1, $t1 1 2 1
+20%
+5 la $t0, value 1 1 0
+10%
+5 la $t0, value 1 1 0
+10%
+6 lw $t1, 0($t0) 1 1 0
+10%
+8 lw $t2, 2($t0) 1 1 0
+10%
+[Dismiss]
+[5 useful cycles and 5 lost cycles]

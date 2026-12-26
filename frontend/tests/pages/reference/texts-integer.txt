@@ -1,0 +1,564 @@
+== Status
+Paused at line 23 · step 25
+
+== Code: the instruction
+Next instruction:
+slti $t0, $a0, 2
+$t0 ← ($a0 < 2) ? 1 : 0
+line 23
+0x00400040
+I-format
+0x28880002
+4 PC +
+Instr.
+memory
+Control
+Registers
+Sign-ext.
+≪ 2 + ALU
+Data
+memory
+HI LO
+Figure 1. slti on the single-cycle datapath. The register file reads $a0, the ALU combines it with the sign-extended immediate, and the result is written back to $t0; data memory sits idle.
+Open the full datapath →
+[Single-cycle datapath for slti $t0, $a0, 2. slti on the single-cycle datapath. The register file reads $a0, the ALU combines it with the sign-extended immediate, and the result is written back to $t0; data memory sits idle.]
+
+== Code: Registers
+PC
+0x00400040
+HI
+0x00000000
+LO
+0x00000000
+Hex
+Signed
+Unsigned
+Registers 0 to 15
+0 $zero always zero 0x00000000
+1 $at assembler temporary 0x10010000
+2 $v0 result 0x00000005
+3 $v1 result 0x00000000
+4 $a0 argument 0x00000003
+5 $a1 argument 0x00000000
+6 $a2 argument 0x00000000
+7 $a3 argument 0x00000000
+8 $t0 temporary 0x00000000
+9 $t1 temporary 0x00000000
+10 $t2 temporary 0x00000000
+11 $t3 temporary 0x00000000
+12 $t4 temporary 0x00000000
+13 $t5 temporary 0x00000000
+14 $t6 temporary 0x00000000
+15 $t7 temporary 0x00000000
+Registers 16 to 31
+16 $s0 saved 0x00000000
+17 $s1 saved 0x00000000
+18 $s2 saved 0x00000000
+19 $s3 saved 0x00000000
+20 $s4 saved 0x00000000
+21 $s5 saved 0x00000000
+22 $s6 saved 0x00000000
+23 $s7 saved 0x00000000
+24 $t8 temporary 0x00000000
+25 $t9 temporary 0x00000000
+26 $k0 kernel 0x00000000
+27 $k1 kernel 0x00000000
+28 $gp global pointer 0x10008000
+29 $sp stack pointer 0x7FFFEFE4
+30 $fp frame pointer 0x00000000
+31 $ra return address 0x0040005C
+[Number format]
+
+== Code: Stack
+$sp = 0x7FFFEFE4 · 24 bytes in use · the stack grows downward.
+Stack words from the top of the stack down to just below $sp
+Address Value Reads as Pointer
+0x7FFFEFFC 0x00000000
+0x7FFFEFF8 0x00400020 return address → line 13 move $a0, $v0
+0x7FFFEFF4 0x00000005 5
+0x7FFFEFF0 0x0040005C return address → line 31 lw $a0, 0($sp)
+0x7FFFEFEC 0x00000004 4
+0x7FFFEFE8 0x0040005C return address → line 31 lw $a0, 0($sp)
+0x7FFFEFE4 0x000000030x00000000 3
+$sp
+0x7FFFEFE0 0x00000000
+0x7FFFEFDC 0x00000000
+0x7FFFEFD8 0x00000000
+0x7FFFEFD4 0x00000000
+
+== Code: Data
+Address +0 +4 +8 +C ASCII, in memory order
+0x10010000
+203D206E
+00000000
+00000000
+00000000
+n = ············
+0x10010010
+00000000
+00000000
+00000000
+00000000
+················
+0x10010020
+00000000
+00000000
+00000000
+00000000
+················
+0x10010030
+00000000
+00000000
+00000000
+00000000
+················
+0x10010040
+00000000
+00000000
+00000000
+00000000
+················
+0x10010050
+00000000
+00000000
+00000000
+00000000
+················
+0x10010060
+00000000
+00000000
+00000000
+00000000
+················
+0x10010070
+00000000
+00000000
+00000000
+00000000
+················
+0x10010080
+00000000
+00000000
+········
+········
+················
+Words are shown as hex; ASCII reads the bytes in memory order (little-endian). Open Memory to go to any address.
+
+== Code: Console
+n = 5
+Input opens when the program calls a read syscall
+Send
+[Program output]
+
+== Code: FPU
+Condition flag FCC = 0
+Single
+Double
+$f0 0.0 0x00000000
+$f1 0.0 0x00000000
+$f2 0.0 0x00000000
+$f3 0.0 0x00000000
+$f4 0.0 0x00000000
+$f5 0.0 0x00000000
+$f6 0.0 0x00000000
+$f7 0.0 0x00000000
+$f8 0.0 0x00000000
+$f9 0.0 0x00000000
+$f10 0.0 0x00000000
+$f11 0.0 0x00000000
+$f12 0.0 0x00000000
+$f13 0.0 0x00000000
+$f14 0.0 0x00000000
+$f15 0.0 0x00000000
+$f16 0.0 0x00000000
+$f17 0.0 0x00000000
+$f18 0.0 0x00000000
+$f19 0.0 0x00000000
+$f20 0.0 0x00000000
+$f21 0.0 0x00000000
+$f22 0.0 0x00000000
+$f23 0.0 0x00000000
+$f24 0.0 0x00000000
+$f25 0.0 0x00000000
+$f26 0.0 0x00000000
+$f27 0.0 0x00000000
+$f28 0.0 0x00000000
+$f29 0.0 0x00000000
+$f30 0.0 0x00000000
+$f31 0.0 0x00000000
+[Precision]
+
+== Code: CP0
+Coprocessor 0 registers
+$12 Status 0x0000FF11 interrupts enabled · user level
+$13 Cause 0x00000000 no exception pending
+$14 EPC 0x00000000 where execution resumes after eret
+$8 BadVAddr 0x00000000 the address that caused the last address error
+$9 Count 25 counts up once per instruction; MARS has no Count and reads 0
+$11 Compare 0x00000000 holds what mtc0 writes; no timer interrupt is raised
+
+== Datapath
+Single-cycle datapath
+Next instruction:
+slti $t0, $a0, 2
+$t0 ← ($a0 < 2) ? 1 : 0
+line 23
+0x00400040
+I-format
+0x28880002
+4 PC Add
+Instruction
+memory
+Control
+Registers
+rs rt
+write reg
+write data
+data 1
+data 2
+Sign-extend
+≪ 2 Add ALU
+Data
+memory
+HI LO
+RegDst 0
+RegWrite 1
+ALUSrc 1
+ALUOp 11
+MemWrite 0
+MemRead 0
+MemtoReg 0
+Branch 0
+0x00000003
+2
+0x00000000
+next 0x00400044
+Figure 1. slti on the single-cycle datapath. The register file reads $a0, the ALU combines it with the sign-extended immediate, and the result is written back to $t0; data memory sits idle.
+Heavy wires carry this instruction; thin grey ones idle. Control lines are blue when asserted.
+Control signals
+Set by the Control unit from the opcode of slti.
+RegDst 0 write rd (1) or rt (0)
+ALUSrc 1 ALU input B is the immediate (1) or a register (0)
+MemtoReg 0 write back memory data (1) or the ALU result (0)
+RegWrite 1 the register file is written
+MemRead 0 data memory is read
+MemWrite 0 data memory is written
+Branch 0 a taken branch may replace PC + 4
+Jump 0 the jump target replaces PC + 4
+ALUOp 11 tells ALU control which operation family
+Five-stage pipeline
+The same program, timed as if the five stages overlap. Each step adds the instruction just executed; the column marks the cycle it was fetched.
+Forwarding
+Branch predictor
+Always not taken
+Always taken
+1-bit history
+2-bit saturating
+IF
+sw $a0, 0($sp)
+ID
+sw $ra, 4($sp)
+EX
+addi $sp, $sp, -8
+MEM
+bubble (flush)
+WB
+jal 0x00400034
+cycle
+addi $sp, $sp, -8
+sw $ra, 4($sp)
+sw $a0, 0($sp)
+slti $t0, $a0, 2
+beq $t0, $zero, +3
+addiu $v0, $zero, 1
+addi $a0, $a0, -1
+jal 0x00400034
+lw $a0, 0($sp)
+addi $sp, $sp, -8
+sw $ra, 4($sp)
+sw $a0, 0($sp)
+20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 IM Reg ALU DM Reg IM Reg ALU DM Reg IM Reg ALU DM Reg IM Reg ALU DM Reg IM Reg
+held 1
+ALU DM Reg IM
+flushed
+IM Reg ALU DM Reg IM Reg ALU DM Reg IM
+flushed
+IM Reg ALU DM Reg IM Reg ALU DM Reg IM Reg ALU DM Reg
+Scroll sideways for the rest of the pipeline.
+Figure 2. The last 12 instructions through the five-stage pipeline, one column per clock cycle; the highlighted column is cycle 32. A shaded half of Reg means read (right) or write (left), a shaded DM means memory is used, and a stall stretches as long as it lasts.
+[Single-cycle datapath for slti $t0, $a0, 2. slti on the single-cycle datapath. The register file reads $a0, the ALU combines it with the sign-extended immediate, and the result is written back to $t0; data memory sits idle.]
+[Control signals]
+[Pipeline occupancy at cycle 32]
+[sw $a0, 0($sp)]
+[sw $ra, 4($sp)]
+[addi $sp, $sp, -8]
+[bubble (flush)]
+[jal 0x00400034]
+[Instructions in the pipeline diagram]
+[addi $sp, $sp, -8]
+[sw $ra, 4($sp)]
+[sw $a0, 0($sp)]
+[slti $t0, $a0, 2]
+[beq $t0, $zero, +3]
+[addiu $v0, $zero, 1]
+[addi $a0, $a0, -1]
+[jal 0x00400034]
+[lw $a0, 0($sp)]
+[addi $sp, $sp, -8]
+[sw $ra, 4($sp)]
+[sw $a0, 0($sp)]
+[Pipeline diagram, scrolls sideways]
+[Multi-cycle pipeline diagram ending at cycle 32]
+
+== Memory
+Memory
+Address space
+High addresses at the top. Choose a region to show it.
+Memory-mapped I/O
+0xFFFF0000
+for devices; none is attached
+Kernel
+0x80000000
+exception handler at 0x80000180
+Stack
+$sp
+0x7FFFEFFC
+grows down from here
+Heap
+0x10040000
+grows up as sbrk asks for memory
+Static data (.data)
+$gp
+0x10010000
+variables and strings
+Program text (.text)
+PC
+0x00400000
+your instructions
+0x10010000 in .data
+Go to address
+Show
+Words
+Bytes
+Follow $sp
+Lower addresses
+Higher addresses
+Address +0 +4 +8 +C ASCII, in memory order
+0x10010000
+203D206E
+00000000
+00000000
+00000000
+n = ············
+0x10010010
+00000000
+00000000
+00000000
+00000000
+················
+0x10010020
+00000000
+00000000
+00000000
+00000000
+················
+0x10010030
+00000000
+00000000
+00000000
+00000000
+················
+0x10010040
+00000000
+00000000
+00000000
+00000000
+················
+0x10010050
+00000000
+00000000
+00000000
+00000000
+················
+0x10010060
+00000000
+00000000
+00000000
+00000000
+················
+0x10010070
+00000000
+00000000
+00000000
+00000000
+················
+0x10010080
+00000000
+00000000
+00000000
+00000000
+················
+0x10010090
+00000000
+00000000
+00000000
+00000000
+················
+0x100100A0
+00000000
+00000000
+00000000
+00000000
+················
+0x100100B0
+00000000
+00000000
+00000000
+00000000
+················
+0x100100C0
+00000000
+00000000
+00000000
+00000000
+················
+0x100100D0
+00000000
+00000000
+00000000
+00000000
+················
+0x100100E0
+00000000
+00000000
+00000000
+00000000
+················
+0x100100F0
+00000000
+00000000
+00000000
+00000000
+················
+Cache
+L1 data
+L1 instruction
+Size
+1 KiB
+2 KiB
+4 KiB
+8 KiB
+16 KiB
+Block
+4 B 8 B
+16 B
+32 B
+64 B
+Ways
+direct-mapped
+2-way
+4-way
+8-way
+Write policy
+write-back
+write-through
+Cache statistics
+Accesses 6 Hit rate 66.7%
+Hits 4 Misses 2
+Evictions 0 Sets 128
+Last 6 accesses, oldest first: ● hit, × miss
+× ×
+Last access: write 0x7FFFEFE4 · hit
+0x0FFFFD
+tag · 21 bits
+126
+set · 7
+4
+offset · 4
+Sets holding data
+Set Way 0 Way 1
+126 0FFFFDdirty empty
+127 0FFFFDdirty empty
+[Address space]
+[Show as]
+[Cache]
+[Address split: tag 21 bits, set 7 bits, offset 4 bits]
+
+== Profile
+Run profile
+25 instructions in 36 cycles on the five-stage pipeline. Change a setting, run again and compare.
+Forwarding
+Predictor
+Always not taken
+Always taken
+1-bit history
+2-bit saturating
+Table 1. Where the cycles went. One instruction finishes per cycle when nothing gets in the way; every other cycle is lost to a stall, a flush or filling the pipeline.
+Cycles spent on Cycles Share
+Finishing an instruction
+25 69.4%
+Stalls, waiting for a value 2 5.6%
+Flushes after jumps and mispredicted branches 5 13.9%
+Filling the pipeline 4 11.1%
+Total · cycles per instruction 36 CPI 1.44
+Table 2. Instruction mix.
+ALU and immediate
+12
+Stores
+6
+Jumps and calls
+3
+Branches
+2
+System calls
+2
+Table 3. Branches.
+Branches executed
+2
+Taken
+2
+Mispredicted
+2
+Prediction accuracy
+0%
+Table 4. L1 data cache.
+Accesses
+6
+Misses
+2
+Evictions
+0
+Hit rate
+66.7%
+Table 5. L1 instruction cache.
+Accesses
+30
+Misses
+6
+Evictions
+0
+Hit rate
+80%
+Table 6. Hot spots: the lines that cost the most cycles, and how many of these went to stalls and flushes. Open Code to step through them.
+Line Source Runs Cycles Lost Share of all cycles
+24 beq $t0, $zero, recurse 2 6 4
+16.7%
+30 jal fact 2 4 2
+11.1%
+20 addi $sp, $sp, -8 3 3 0
+8.3%
+21 sw $ra, 4($sp) 3 3 0
+8.3%
+22 sw $a0, 0($sp) 3 3 0
+8.3%
+12 jal fact 1 2 1
+5.6%
+23 slti $t0, $a0, 2 2 2 0
+5.6%
+29 addi $a0, $a0, -1 2 2 0
+5.6%
+6 li $v0, 4 1 1 0
+2.8%
+7 la $a0, prompt 1 1 0
+2.8%
+[25 useful cycles and 11 lost cycles]

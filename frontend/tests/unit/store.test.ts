@@ -3,7 +3,7 @@ import { EXAMPLES } from '@/lib/examples';
 import type { AssembleResult } from '@/lib/types';
 import { FakeEngine, machine } from './fake-engine';
 
-const DRAFT = 'mips-studio.source.v1', CONFIG = 'mips-studio.config.v1';
+const DRAFT = 'mips-studio.source.v1', REPLACED = 'mips-studio.replaced.v1', CONFIG = 'mips-studio.config.v1';
 const THREE = 'first\nsecond\nthird';
 
 let storage: Map<string, string>;
@@ -133,6 +133,80 @@ describe('editing', () => {
     await settled();
     expect(app()).toMatchObject({ source: example.source, loadedFor: example.source, breakpoints: example.breakpoints, sim: { state: 'loaded' } });
     expect(engine.setBreakpoints.mock.lastCall?.[0]).toHaveLength(example.breakpoints.length);
+  });
+});
+
+describe('a program of the user that another one replaces', () => {
+  const mine = { fileName: 'test.s', source: THREE, exampleId: null, breakpoints: [2] };
+  const kept = () => JSON.parse(storage.get(REPLACED) || 'null');
+
+  it('comes back with its name and breakpoints, after an example and after an empty program', async () => {
+    const { app } = await openWith(THREE, [2]);
+    for (const replace of [() => app().openExample(EXAMPLES[1].id), () => app().newFile()]) {
+      replace();
+      await settled();
+      expect(app().replaced).toEqual(mine);
+      expect(app().source).not.toBe(THREE);
+      app().undoReplace();
+      await settled();
+      expect(app()).toMatchObject({ ...mine, replaced: null, assembledFor: THREE, loadedFor: null });
+      expect(JSON.parse(storage.get(DRAFT)!)).toEqual(mine);
+      expect(kept()).toBeNull();
+    }
+  });
+
+  it('is kept while examples are only looked at, and gives way to a newer one', async () => {
+    const { app } = await openWith(THREE, [2]);
+    app().openExample(EXAMPLES[1].id);
+    app().openExample(EXAMPLES[2].id);
+    app().newFile();
+    expect(app().replaced).toEqual(mine);
+    app().openExample(EXAMPLES[1].id);
+    app().setSource('first');
+    app().openExample(EXAMPLES[2].id);
+    expect(app().replaced).toMatchObject({ fileName: EXAMPLES[1].file, source: 'first', exampleId: EXAMPLES[1].id });
+  });
+
+  it('changes places with a program written since', async () => {
+    const { app } = await openWith(THREE, [2]);
+    app().newFile();
+    app().setSource('first');
+    app().undoReplace();
+    expect(app()).toMatchObject({ ...mine, replaced: { fileName: 'untitled.s', source: 'first' } });
+    app().undoReplace();
+    expect(app()).toMatchObject({ source: 'first', replaced: mine });
+  });
+
+  it('is still there after the page is opened again, until it is let go', async () => {
+    const first = await openWith(THREE, [2]);
+    first.app().openExample(EXAMPLES[1].id);
+    const second = await open();
+    expect(second.app()).toMatchObject({ exampleId: EXAMPLES[1].id, replaced: mine });
+    second.app().forgetReplaced();
+    expect((await open()).app().replaced).toBeNull();
+  });
+
+  it('is kept when a link opens an example, and is no longer replaced without the link', async () => {
+    const linked = await open({ draft: mine, search: `?example=${EXAMPLES[1].id}` });
+    expect(linked.app()).toMatchObject({ exampleId: EXAMPLES[1].id, replaced: mine });
+    expect((await open()).app()).toMatchObject({ ...mine, replaced: null });
+  });
+
+  it('is not an unchanged example, an empty program or nothing at all', async () => {
+    const { app } = await open();
+    app().openExample(EXAMPLES[1].id);
+    app().newFile();
+    app().openExample(EXAMPLES[2].id);
+    app().setSource(' \n');
+    app().newFile();
+    expect(app().replaced).toBeNull();
+  });
+
+  it('does not stop the app when what was kept cannot be read', async () => {
+    for (const damaged of ['{"source": ', '5', '{"fileName": "test.s"}', 'null']) {
+      storage.set(REPLACED, damaged);
+      expect((await open()).app()).toMatchObject({ replaced: null, exampleId: EXAMPLES[0].id });
+    }
   });
 });
 
