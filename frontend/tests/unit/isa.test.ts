@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isaOf } from '@/isa';
 import { firstRegisters, nameOf, referenceOf, regionOf, registerName, stackPointers, statement, uncommented } from '@/isa/derive';
 import type { InstrSpec, RegionSpec, RegisterFileSpec } from '@/isa/table';
+import { machine } from './fake-engine';
 
 const mips = isaOf('mips32');
 
@@ -10,6 +11,12 @@ describe('the instruction sets', () => {
     expect(mips).toMatchObject({ id: 'mips32', name: 'MIPS32' });
     expect(isaOf(undefined)).toBe(mips); // a simulator that does not say
     expect(() => isaOf('z80')).toThrow('does not know the instruction set "z80"');
+  });
+
+  it('show their other registers with or without a state', () => {
+    expect(mips.extraRegisters(null)).toEqual([{ name: 'HI', value: 0, changed: false }, { name: 'LO', value: 0, changed: false }]);
+    const last_change = { pc_from: 0, registers: [], fpu: [], hi: true, lo: false, memory: [] };
+    expect(mips.extraRegisters(machine({ hi: 7, lo: 9, last_change }))).toEqual([{ name: 'HI', value: 7, changed: true }, { name: 'LO', value: 9, changed: false }]);
   });
 });
 

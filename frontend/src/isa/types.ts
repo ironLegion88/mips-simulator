@@ -1,5 +1,6 @@
 import type { languages } from 'monaco-editor';
 import type { ComponentType } from 'react';
+import type { SimState } from '@/lib/types';
 import type { Environment, IsaTable, RegisterFileSpec } from './table';
 
 export type FieldKind = 'ctl' | 'reg' | 'imm';
@@ -73,6 +74,15 @@ export interface Example {
   breakpoints: number[];
 }
 
+/** A tab of the inspector. */
+export interface Panel {
+  /** In links to it: ?tab=fpu. */
+  id: string;
+  label: string;
+  /** It gets the state instead of asking the store, which imports the modules and so cannot be imported by them. */
+  Component: ComponentType<{ sim: SimState | null }>;
+}
+
 /** Everything the pages know about one instruction set. */
 export interface IsaModule {
   /** As the simulator's state gives it. */
@@ -99,6 +109,11 @@ export interface IsaModule {
     signals: readonly { name: string; does: string }[];
     activate(d: Decoded, pc: number, regs: number[], readMem?: (addr: number) => number | undefined): Activation;
   };
+
+  /** Registers that the Registers tab shows beside the PC; without a state they are 0. */
+  extraRegisters(sim: SimState | null): { name: string; value: number; changed: boolean }[];
+  /** The inspector's tabs for what only this machine has. */
+  panels: readonly Panel[];
 
   language: Language;
   /** The first one is the program of a first visit. */

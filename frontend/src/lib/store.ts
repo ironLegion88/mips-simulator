@@ -6,7 +6,13 @@ import { isaOf } from '@/isa';
 import type { Example } from '@/isa/types';
 import type { AsmProblem, AssembleResult, SimConfig, SimState } from './types';
 
-export type InspectorTab = 'registers' | 'stack' | 'memory' | 'console' | 'fpu' | 'cp0';
+/** The inspector's tabs for what every machine has. The instruction set adds its own: IsaModule.panels. */
+export const TABS = [
+  { id: 'registers', label: 'Registers' },
+  { id: 'stack', label: 'Stack' },
+  { id: 'memory', label: 'Data' },
+  { id: 'console', label: 'Console' },
+] as const;
 export type Theme = 'light' | 'dark';
 
 /** A program as the browser keeps it. */
@@ -40,7 +46,8 @@ interface Store {
   consoleUnread: boolean;
 
   theme: Theme;
-  inspector: InspectorTab;
+  /** The id of the inspector's tab: one of `TABS`, or of a panel of the instruction set. */
+  inspector: string;
 
   init: () => void;
   /** `breakpoints` are the lines they are on now, if the edit may have moved them. */
@@ -62,7 +69,7 @@ interface Store {
   setConfig: (c: Partial<SimConfig>) => Promise<void>;
   restartEngine: () => void;
   setTheme: (t: Theme) => void;
-  setInspector: (t: InspectorTab) => void;
+  setInspector: (t: string) => void;
   dismissNotice: () => void;
   openLink: (p: URLSearchParams) => Promise<void>;
 }
@@ -442,8 +449,8 @@ export const useStudio = create<Store>((set, get) => {
           if (!isLive(get()) || get().source !== ex.source) return; // edited, or another program was opened
           set({ prev: before, ...machineOf(cur), changeTick: get().changeTick + 1 });
         }
-        const tab = p.get('tab') as InspectorTab | null;
-        if (tab && ['registers', 'stack', 'memory', 'console', 'fpu', 'cp0'].includes(tab)) set({ inspector: tab });
+        const tab = p.get('tab');
+        if (tab && [...TABS, ...isaOf(get().isa).panels].some((t) => t.id === tab)) set({ inspector: tab });
         if (cur.state === 'input_wait') set({ inspector: 'console' });
       } catch (e) {
         if (e instanceof EngineError && e.kind !== 'refused') lostLink = p;
