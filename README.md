@@ -139,7 +139,7 @@ flowchart LR
   Flask --> Session
   Session --> Asm["Preprocessor<br/>+ assembler"]
   Session --> Dis["Disassembler"]
-  Session --> Sim["Functional simulator<br/>MMU · FPU · CP0 · file system"]
+  Session --> Sim["Functional simulator<br/>memory · FPU · CP0 · file system"]
   Sim --> Timing["Timing model<br/>pipeline + L1 caches"]
 ```
 
@@ -163,7 +163,7 @@ backend/
   timing_model.py         pipeline and cache timing
   cache_simulator.py      cache levels used by the timing model
   trace.py  tracer.py     execution traces: read, write, check, compare; run a program and record one
-  mips_fpu.py  mips_coproc0.py  mips_mmu.py  vfs.py
+  mips_fpu.py  mips_coproc0.py  vfs.py
   tests/                  pytest suite; mars_programs/ holds whole programs checked against MARS
 frontend/src/
   isa/mips32/             generated table and the decoder built on it

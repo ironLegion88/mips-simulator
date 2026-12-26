@@ -186,12 +186,10 @@ class MipsSimulator:
 
     def reset(self):
         """Resets the simulator to its initial state before loading a program."""
-        from backend.mips_mmu import MipsMMU
         self.history = deque(maxlen=HISTORY_DEPTH)
         self.current_delta = None
 
         self.vfs = VirtualFileSystem()
-        self.mmu = MipsMMU(self)
         self.coproc0 = MipsCoproc0()
         self.fpu = MipsFPU()
         # General Purpose Registers (GPRs) initialized to 0
@@ -274,7 +272,8 @@ class MipsSimulator:
 
     def _check_address(self, address, num_bytes, is_read=True):
         """Raises AddressError for an access MARS rejects: not aligned to its size, to a text segment,
-        or outside every segment (a null pointer, say). Messages follow MARS."""
+        or outside every segment (a null pointer, say). Messages follow MARS. The device registers from
+        0xffff0000 are plain memory, as in MARS with no device tool connected."""
         addr = address & MASK32
         if num_bytes in (2, 4) and addr % num_bytes:
             unit = "word" if num_bytes == 4 else "halfword"
@@ -286,15 +285,6 @@ class MipsSimulator:
             raise AddressError(addr, is_read, f"Cannot {'read directly from' if is_read else 'write directly to'} text segment! 0x{addr:08x}")
         raise AddressError(addr, is_read, f"address out of range 0x{addr:08x}")
 
-    def read_memory(self, address, num_bytes):
-        return self.mmu.read_memory(address, num_bytes)
-
-    def read_memory_unsigned(self, address, num_bytes):
-        return self.mmu.read_memory_unsigned(address, num_bytes)
-
-    def write_memory(self, address, value, num_bytes):
-        return self.mmu.write_memory(address, value, num_bytes)
-
     def read_memory_window(self, address, words):
         """Reads `words` aligned 32-bit words starting at address rounded down to 4 (no side effects)."""
         base = address & ~3 & MASK32
@@ -305,7 +295,7 @@ class MipsSimulator:
                                       'little'))
         return base, out
 
-    def _read_memory_raw(self, address, num_bytes):
+    def read_memory(self, address, num_bytes):
         """
         Reads 1, 2, or 4 bytes from memory as a SIGNED value.
         Raises AddressError for an address MARS rejects. Returns integer value or 0 on error.
@@ -331,7 +321,7 @@ class MipsSimulator:
              logger.error(self.error_message, exc_info=True)
              return 0
 
-    def _read_memory_unsigned_raw(self, address, num_bytes):
+    def read_memory_unsigned(self, address, num_bytes):
          """
          Reads 1, 2, or 4 bytes from memory as an UNSIGNED value.
          Raises AddressError for an address MARS rejects. Returns integer value or 0 on error.
@@ -355,7 +345,7 @@ class MipsSimulator:
              logger.error(self.error_message, exc_info=True)
              return 0
 
-    def _write_memory_raw(self, address, value, num_bytes):
+    def write_memory(self, address, value, num_bytes):
         """
         Writes 1, 2, or 4 bytes to memory. Raises AddressError for an address MARS rejects.
         The provided 'value' is treated according to the size specifier (b, h, i).
