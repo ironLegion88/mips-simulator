@@ -64,6 +64,7 @@ function TextView({ base }: { base: number }) {
   const words = assembled?.machine_code ?? [];
   const start = Math.max(0, Math.floor((base - TEXT_BASE) / 4));
   const rows = words.slice(start, start + WORDS);
+  if (words.length && !rows.length) return <p className="caption">There are no instructions here: the last one of this program is at {hex(TEXT_BASE + (words.length - 1) * 4)}.</p>;
   if (!rows.length) return <p className="caption">No program text yet. Assemble a program in Code and its instructions appear here, one word per line.</p>;
   return (
     <table className="w-full border-collapse border-y border-rule text-[13px]">

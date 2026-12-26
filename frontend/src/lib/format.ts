@@ -1,4 +1,5 @@
 export const TEXT_BASE = 0x00400000;
+export const DATA_SEGMENT = 0x10000000; // $gp points into the part of it below DATA_BASE
 export const DATA_BASE = 0x10010000;
 export const HEAP_BASE = 0x10040000;
 export const STACK_TOP = 0x7fffeffc; // initial $sp in this simulator (backend STACK_START)
@@ -72,7 +73,7 @@ export function segmentOf(addr: number): string {
   if (a >= KERNEL_BASE) return 'kernel';
   if (a >= 0x7f000000) return 'stack';
   if (a >= HEAP_BASE) return 'heap';
-  if (a >= DATA_BASE) return '.data';
+  if (a >= DATA_SEGMENT) return '.data';
   if (a >= TEXT_BASE) return '.text';
   return 'reserved';
 }
