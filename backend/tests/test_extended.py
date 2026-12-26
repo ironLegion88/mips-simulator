@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from backend import timing_model
+from backend import machine as run_loop, timing_model
 from backend.isa.base import LoadError
 from backend.isa.mips32 import MODULE, machine
 from backend.isa.mips32.assembler import MipsAssembler
@@ -1013,7 +1013,7 @@ loop: la $a0, text
 
 
 def test_the_console_keeps_the_end_of_a_long_output(monkeypatch):
-    monkeypatch.setattr(machine, "CONSOLE_LIMIT", 200)
+    monkeypatch.setattr(run_loop, "CONSOLE_LIMIT", 200)
     sim = build(PRINTS_A_LOT)
     snapshots, printed = [sim.get_state()], ""
     while sim.state not in ("finished", "error"):
@@ -1030,7 +1030,7 @@ def test_the_console_keeps_the_end_of_a_long_output(monkeypatch):
 
 
 def test_one_text_longer_than_the_console_leaves_its_end(monkeypatch):
-    monkeypatch.setattr(machine, "CONSOLE_LIMIT", 10)
+    monkeypatch.setattr(run_loop, "CONSOLE_LIMIT", 10)
     sim = build(PRINTS_A_LOT)
     states = [sim.step() for _ in range(5)]
     assert (states[-1]["output"], states[-1]["output_dropped"]) == ("bcdefghi\n", 11)

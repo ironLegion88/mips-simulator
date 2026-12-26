@@ -10,9 +10,10 @@ import pytest
 import backend
 from backend import isa, trace, tracer
 from backend.isa import base
+from backend.machine import MachineBase
 from backend.session import Session
 from backend.tests.rv32i import Rv32i
-from backend.timing_model import TimingModel, decoder, replay
+from backend.timing_model import TimingModel, decoder, default_config, replay
 from backend.trace import RetireRecord, TraceError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -143,6 +144,59 @@ def test_the_pipeline_of_rv32i():
     model.record(RetireRecord(0x00400008, program[2], 0x0040000c, gpr=((3, 0),)))
     hazards = [e["hz"] for e in model.events if e["type"] == "instr" and e["hz"]]
     assert [(h["kind"], h["reg"], h["prod_mn"]) for h in hazards] == [("load-use", 5, "lw")]
+
+
+# --- The run loop runs any machine -----------------------------------------------------------------
+
+class Adder(MachineBase):
+    """A machine of RV32I that has one instruction in all its memory: add x3, x1, x2."""
+    isa = RV32I
+    ADD = 0x002081b3
+
+    def __init__(self):
+        self.pc, self.state, self.error_message = 0x00400000, "loaded", None
+        self.breakpoints, self.watchpoints, self.memory = set(), set(), dict(enumerate(b"\x01\x02\x03\x04", 0x1000))
+        self.history, self.exec_trace, self.exec_trace_truncated = [], [], False
+        self.config = default_config()
+        self.timing = TimingModel(self.isa, self.config, peek_word=self._peek_word)
+
+    def _peek_word(self, pc):
+        return self.ADD
+
+    def retire_next(self):
+        record = RetireRecord(self.pc, self.ADD, self.pc + 4, gpr=((3, 0),))
+        self.exec_trace.append(record)
+        self.history.append({"registers_modified": {3: 0}, "memory_modified": {}, "blocks": [],
+                             "timing": self.timing.record(record)})
+        self.pc += 4
+        self.state = "running" if self.state == "running" else "paused"
+        return True
+
+    def get_state(self):
+        return {"pc": self.pc, "state": self.state, "error": self.error_message, "stats": self.timing.stats_view()}
+
+
+def test_the_run_loop_runs_any_machine():
+    machine = Adder()
+    assert machine.step(3)["pc"] == 0x0040000c
+    machine.breakpoints.add(0x00400020)
+    state = machine.run()
+    assert (state["pc"], state["state"], state["error"]) == (0x00400020, "paused", None)
+    machine.watchpoints.add(3)          # a register's number
+    assert machine.run()["pc"] == 0x00400024
+    machine.watchpoints.clear()
+    assert "Maximum simulation steps (10) exceeded" in machine.run(step_limit=10)["error"]
+    assert machine.read_memory_window(0x1001, 2) == (0x1000, [0x04030201, 0])
+
+
+def test_a_machine_is_replayed_with_a_new_configuration():
+    machine = Adder()
+    machine.step(5)
+    before = machine.timing
+    assert machine.apply_config({"forwarding": False})["replayed"]
+    assert machine.timing is not before and machine.get_state()["stats"]["mix"]["alu"] == 5
+    machine.timing.undo(machine.history.pop()["timing"])
+    assert machine.get_state()["stats"]["instructions"] == 4
 
 
 # --- Traces of any instruction set can be read; replaying one needs it ------------------------------

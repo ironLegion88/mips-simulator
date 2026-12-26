@@ -162,6 +162,7 @@ backend/
     semantics.py          one function per instruction
   app.py                  Flask REST + Socket.IO API, a thin layer over session.py
   session.py              one user's machine: checks and answers requests, runs programs in slices
+  machine.py              the run loop, breakpoints and console that every instruction set's machine has
   timing_model.py         pipeline and cache timing
   cache_simulator.py      cache levels used by the timing model
   trace.py  tracer.py     execution traces: read, write, check, compare; run a program and record one

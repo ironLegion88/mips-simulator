@@ -1,12 +1,12 @@
-"""The functional simulator: the machine's state, what each step does to it, syscalls, exceptions and step-back."""
+"""The functional simulator: the machine's state, what each step does to it, syscalls, exceptions and step-back.
+Running, pausing and the rest that any instruction set needs is in backend/machine.py."""
 import copy
 import logging
 import struct # For packing/unpacking bytes to/from byte representations
-import time # For run loop timing/throttling
 from collections import defaultdict, deque # defaultdict for efficient sparse memory representation
 
 from backend.isa import codec
-from backend.isa.base import MAX_STEPS, LoadError
+from backend.isa.base import LoadError
 from backend.isa.mips32 import MODULE
 from backend.isa.mips32._table import DECODE, ENVIRONMENT, REGISTERS
 from backend.isa.mips32.console import INPUT_EXPECTED, TRIMMED, format_double, format_float32, parse_float_input, parse_int_input
@@ -16,7 +16,8 @@ from backend.isa.mips32.fpu import MipsFPU, bits_to_double, bits_to_float32, dou
 from backend.isa.mips32.semantics import (
     DISPATCH, AddressError, EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_RI, to_signed_32, unimplemented,
 )
-from backend.timing_model import CACHE_LIMIT, TimingModel, default_config, merge_config
+from backend.machine import MASK32, MAX_RETAINED_TRACE, MachineBase
+from backend.timing_model import CACHE_LIMIT, TimingModel, default_config
 from backend.trace import RetireRecord
 from backend.vfs import STDERR, STDIN, STDOUT, VirtualFileSystem
 
@@ -36,11 +37,7 @@ EXCEPTION_VECTOR = ENVIRONMENT["exception_vector"]
 LOADABLE, STORABLE, FETCHABLE = (
     tuple((s["first"], s["last"]) for s in ENVIRONMENT["segments"] if access in s["access"])
     for access in ("load", "store", "fetch"))
-MASK32 = 0xFFFFFFFF
-# Executed-instruction records retained (since load) so a config change can be replayed.
-MAX_RETAINED_TRACE = 200000
 HISTORY_DEPTH = 1000
-CONSOLE_LIMIT = 100_000     # characters of output kept, because every state carries them
 # Memory writes of the last step that get_state lists, for the "what changed" highlight
 SHOWN_WRITES = 64
 
@@ -67,7 +64,7 @@ def _word_align(address):
 _SEMANTIC_CACHE = {}
 
 
-class MipsSimulator:
+class MipsSimulator(MachineBase):
     """
     Runs MIPS32 programs one instruction at a time, without branch delay slots, as MARS does by default.
     Holds the machine's state (registers, memory, coprocessors, files, console) and can step back.
@@ -180,16 +177,6 @@ class MipsSimulator:
         if _within(FETCHABLE, addr):
             raise AddressError(addr, is_read, f"Cannot {'read directly from' if is_read else 'write directly to'} text segment! 0x{addr:08x}")
         raise AddressError(addr, is_read, f"address out of range 0x{addr:08x}")
-
-    def read_memory_window(self, address, words):
-        """Reads `words` aligned 32-bit words starting at address rounded down to 4 (no side effects)."""
-        base = address & ~3 & MASK32
-        out = []
-        for i in range(words):
-            a = (base + 4 * i) & MASK32
-            out.append(int.from_bytes(bytes(self.memory.get((a + j) & MASK32, 0) & 0xFF for j in range(4)),
-                                      'little'))
-        return base, out
 
     def read_memory(self, address, num_bytes):
         """
@@ -334,49 +321,7 @@ class MipsSimulator:
                  "cp0": sorted(self.coproc0.registers.items())}
         return {file: [(number, value) for number, value in registers if value] for file, registers in files.items()}
 
-    # --- Configuration (timing model) ---
-
-    def apply_config(self, patch):
-        """Validates and applies a (partial) config. Rebuilds the timing model and replays the
-        retained instruction trace when possible. Raises ConfigError on invalid input."""
-        new_cfg = merge_config(self.config, patch)
-        self.config = new_cfg
-        if self.exec_trace_truncated:
-            self.config_pending = True
-            return {"replayed": False, "pending": True,
-                    "message": (f"Config saved, but this run has executed more than {MAX_RETAINED_TRACE} "
-                                f"instructions so it cannot be replayed; the new settings apply from the next "
-                                f"load or reset.")}
-        model = TimingModel(self.isa, new_cfg, peek_word=self._peek_word)
-        timing_deltas = [d for d in self.history if d.get("timing") is not None]
-        n = len(self.exec_trace)
-        start = max(0, n - len(timing_deltas))
-        tokens = []
-        for i, rec in enumerate(self.exec_trace):
-            tok = model.record(rec, want_undo=i >= start)
-            if i >= start:
-                tokens.append(tok)
-        for delta, tok in zip(timing_deltas[len(timing_deltas) - len(tokens):], tokens):
-            delta["timing"] = tok
-        self.timing = model
-        self.config_pending = False
-        return {"replayed": True, "pending": False,
-                "message": f"Config applied; replayed {n} executed instruction(s) through the new model."}
-
     # --- Simulation Control ---
-
-    def step(self, count=1):
-        """
-        Executes the MIPS instruction located at the current PC, or up to count instructions:
-        fewer if the program needs input, ends or fails first. Breakpoints do not stop it.
-        Updates simulator state (PC, registers, memory, status).
-        Returns the updated state dictionary.
-        """
-        self.retire_next()
-        while count > 1 and self.state == "paused":
-            self.retire_next()
-            count -= 1
-        return self.get_state()
 
     def retire_next(self):
         """Executes one instruction without building the state dictionary. Returns True if a
@@ -818,18 +763,6 @@ class MipsSimulator:
 
         return pc_next # Return the calculated next PC value
 
-    def _print(self, text):
-        """Adds text to the console. When that has more than CONSOLE_LIMIT characters, the oldest go until
-        nine tenths are left, as in MARS, which keeps ten times as many."""
-        shown = self.persistent_output + text
-        extra = len(shown) - CONSOLE_LIMIT * 9 // 10 if len(shown) > CONSOLE_LIMIT else 0
-        self.persistent_output = shown[extra:]
-        self.output_dropped += extra
-        delta = self.current_delta
-        if delta is not None:
-            delta["printed"] += text
-            delta["dropped"] += shown[:extra]
-
     def provide_input(self, input_data):
         """Provides input data to the simulator when it's waiting.
         Effects are recorded into the pending syscall's history entry so step_backward undoes them."""
@@ -931,110 +864,6 @@ class MipsSimulator:
             return False # Indicate input processing failed
 
         return False
-
-    # --- Run loop ---
-
-    def prepare_run(self):
-        """Switches to 'running' if the program can run. Returns False otherwise."""
-        if self.state not in ["loaded", "paused"]:
-            logger.warning(f"Cannot run, simulator state is '{self.state}'")
-            return False
-        self.state = "running"
-        self.pause_requested = False
-        return True
-
-    def _watch_or_break_hit(self):
-        if self.history and self.watchpoints:
-            last_delta = self.history[-1]
-            for addr in last_delta["memory_modified"]:
-                if addr in self.watchpoints:
-                    logger.info(f"Watchpoint hit at memory address 0x{addr:08x}")
-                    return True
-            for start, old in last_delta["blocks"]:
-                if any(start <= addr < start + len(old) for addr in self.watchpoints):
-                    logger.info(f"Watchpoint hit in the block stored at 0x{start:08x}")
-                    return True
-            for reg in last_delta["registers_modified"]:
-                if reg in self.watchpoints:
-                    logger.info(f"Watchpoint hit at register ${reg}")
-                    return True
-        if self.pc in self.breakpoints:
-            logger.info(f"Breakpoint hit at PC 0x{self.pc:08x}")
-            return True
-        return False
-
-    def yield_state(self, step_limit=MAX_STEPS, min_interval=None, clock=time.monotonic,
-                    idle_interval=None, prepared=False):
-        """Generator that runs the program and yields simulator states.
-
-        min_interval=None: yield after every instruction.
-        min_interval=<seconds>: yield at most once per interval while running, and always
-        yield the final state (paused / finished / error / input_wait / breakpoint).
-        idle_interval=<seconds>: also yield None about that often, so the caller can serve
-        other requests (e.g. a pause request) during a long run.
-        prepared=True: prepare_run() was already called by the caller."""
-        if not prepared:
-            if not self.prepare_run():
-                yield self.get_state()
-                return
-        elif self.state != "running":
-            yield self.get_state()
-            return
-
-        throttled = min_interval is not None
-        steps_taken_this_run = 0
-        last_emit = last_idle = clock()
-
-        while steps_taken_this_run < step_limit:
-            if self.state != "running":
-                if throttled:
-                    yield self.get_state()
-                return
-            if self.pause_requested:
-                self.state = "paused"
-                self.pause_requested = False
-                yield self.get_state()
-                return
-
-            self.retire_next()
-            steps_taken_this_run += 1
-
-            if self.state == "running" and self._watch_or_break_hit():
-                self.state = "paused"
-
-            if self.state != "running":
-                yield self.get_state()
-                return
-
-            if not throttled:
-                yield self.get_state()
-            else:
-                now = clock()
-                if now - last_emit >= min_interval:
-                    last_emit = now
-                    yield self.get_state()
-                if idle_interval is not None and now - last_idle >= idle_interval:
-                    yield None
-                    last_idle = clock()
-
-        if steps_taken_this_run >= step_limit and self.state == "running":
-            self.state = "paused"
-            self.error_message = f"Run stopped: Maximum simulation steps ({step_limit}) exceeded."
-            logger.warning(self.error_message)
-            yield self.get_state()
-
-    def run(self, step_limit=MAX_STEPS):
-        """Runs the simulation continuously until pause, finish, error, etc."""
-        last_state = None
-        for state in self.yield_state(step_limit, min_interval=float('inf')):
-            last_state = state
-        return last_state if last_state is not None else self.get_state()
-
-    def request_pause(self):
-        """Signals the run loop to pause at the next convenient point."""
-        if self.state == "running":
-            self.pause_requested = True
-            logger.info("Pause requested for running simulation.")
 
     # --- State ---
 
