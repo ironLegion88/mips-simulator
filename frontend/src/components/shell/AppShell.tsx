@@ -135,6 +135,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="h-dvh grid grid-cols-1 md:grid-cols-[76px_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[auto_minmax(0,1fr)]">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:top-2 focus:left-2 focus:px-4 focus:py-2.5 focus:rounded-lg focus:border focus:border-edge focus:bg-sheet text-[13.5px] font-semibold">Skip to the content</a>
       <nav aria-label="Modes" className="hidden md:flex row-span-2 flex-col items-center gap-1 bg-plate text-plate-ink py-3 [--focus:var(--plate-ink)]">
         <Link href="/" className="mb-3 grid place-items-center w-11 h-11 rounded-xl text-plate-ink hover:bg-plate-2" aria-label="Opcodile home">
           <AluMark />
@@ -195,7 +196,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       </header>
 
-      <main className="min-h-0 min-w-0 flex flex-col bg-paper">
+      <main id="main" tabIndex={-1} className="min-h-0 min-w-0 flex flex-col bg-paper outline-none">
         {(engineStatus.phase === 'slow' || engineStatus.phase === 'failed') && (
           <Notice kind={engineStatus.phase === 'failed' ? 'error' : 'info'} text={engineStatus.message}>
             <button onClick={() => useStudio.getState().restartEngine()} className="h-8 px-3 -my-1 shrink-0 rounded-lg border border-edge bg-sheet text-[12.5px] font-semibold hover:border-ink-3 hover:bg-paper">Restart the simulator</button>

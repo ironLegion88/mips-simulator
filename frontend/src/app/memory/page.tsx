@@ -224,6 +224,7 @@ export default function MemoryPage() {
 
   return (
     <div className="h-full overflow-auto">
+      <h1 className="sr-only">Memory</h1>
       <div className="max-w-[1600px] mx-auto px-5 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_340px] gap-x-8 gap-y-8">
         <AddressMap target={base} go={(a) => { setFollow(false); setTarget(a); }} />
 
