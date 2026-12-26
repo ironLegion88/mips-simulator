@@ -54,9 +54,26 @@ test('the arrow keys change the inspector tab', async ({ page }) => {
   await expect(tab('Registers')).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(tab('CP0')).toBeFocused();
+  await page.keyboard.press('Alt+ArrowLeft'); // the browser's own
+  await expect(tab('CP0')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Home');
   await page.keyboard.press('Tab'); // one stop for all tabs
   await expect(page.getByRole('tabpanel', { name: 'Registers' })).toBeFocused();
+});
+
+test('the arrow keys go past the console while a program waits for input', async ({ page }) => {
+  await open(page, '/?example=factorial&step=6');
+  await expect(page.locator('header [role=status]')).toHaveText(/^Waiting/);
+  const input = page.getByLabel(/^The program is waiting for/);
+  await expect(input).toBeFocused();
+  await page.getByRole('tab', { name: 'Console' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await expect(input).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'FPU' })).toBeFocused();
+  await page.getByRole('tab', { name: 'Console' }).click();
+  await expect(input).toBeFocused();
 });
 
 test('a choice is one stop, and the arrow keys change it', async ({ page }) => {

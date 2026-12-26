@@ -38,6 +38,7 @@ function DataSegment() {
 
 /** The arrow keys, Home and End go from tab to tab; Tab goes on to the panel. */
 function onTabKey(e: React.KeyboardEvent) {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return; // Alt+Left is the browser's Back
   const at = TABS.findIndex((t) => t.id === useStudio.getState().inspector);
   const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1 }[e.key];
   if (to === undefined) return;
