@@ -57,7 +57,7 @@ class MipsPreprocessor:
     def _add_error(self, message, line_obj=None):
         error = {"message": message}
         if line_obj:
-            error.update(line=line_obj['line_num'], text=line_obj['text'])
+            error.update(line=line_obj['line_num'], text=line_obj['text'], file=line_obj['filename'])
         self.errors.append(error)
         logger.error(f"Preprocessor error: {message}")
 
@@ -127,6 +127,7 @@ class MipsPreprocessor:
         processed_lines = []
         in_macro_def = False
         current_macro_name = ""
+        current_macro_line = None
         current_macro_args = []
         current_macro_body = []
         
@@ -141,6 +142,7 @@ class MipsPreprocessor:
                 if match:
                     in_macro_def = True
                     current_macro_name = match.group(1)
+                    current_macro_line = line_obj
                     args_str = match.group(2)
                     if args_str:
                         current_macro_args = [arg.strip() for arg in args_str.split(',')]
@@ -160,7 +162,7 @@ class MipsPreprocessor:
                     current_macro_body.append(line_text)
                     
         if in_macro_def:
-            self._add_error(f"Unclosed macro definition for '{current_macro_name}'")
+            self._add_error(f"Unclosed macro definition for '{current_macro_name}'", current_macro_line)
             
         if self.errors:
             return []
@@ -170,7 +172,7 @@ class MipsPreprocessor:
 
     def _expand_lines(self, lines: list[dict], depth: int) -> list[dict]:
         if depth > 100:
-            self._add_error("Maximum macro recursion depth exceeded.")
+            self._add_error("Maximum macro recursion depth exceeded.", lines[0] if lines else None)
             return []
             
         expanded = []
@@ -213,7 +215,7 @@ class MipsPreprocessor:
                     call_args = []
                 
                 if len(call_args) != len(macro_def["args"]):
-                    self._add_error(f"Macro '{macro_name}' expects {len(macro_def['args'])} arguments, got {len(call_args)} at {line_obj['filename']}:{line_obj['line_num']}")
+                    self._add_error(f"Macro '{macro_name}' expects {len(macro_def['args'])} arguments, got {len(call_args)}", line_obj)
                     expanded.append(line_obj)
                     continue
                     
