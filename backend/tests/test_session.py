@@ -115,19 +115,19 @@ def test_a_run_that_was_replaced_cannot_step_the_new_program(session):
     assert ask(session, "pause")["state"] == "paused"
 
 
-def test_a_failed_load_ends_the_run_too(session):
+@pytest.mark.parametrize("program, message", [
+    ({"machine_code": []}, "Missing 'machine_code' or 'data_segment' in request."),
+    ({"machine_code": [{"hex": "0x0"}, {"hex": "0x123456789"}], "data_segment": ""},
+     "Word 2 of the machine code is not a 32-bit hex number: '0x123456789'"),
+])
+def test_a_refused_load_leaves_the_program_and_its_run_alone(session, program, message):
     load(session, INFINITE)
     run = start(session)
     slices(session, run)
-    body = ask(session, "load", {"machine_code": [{"hex": "0xzz"}], "data_segment": ""}, status=400)
-    assert body["state"] == "error" and drain(session, run) == [body]
-
-
-def test_a_refused_load_leaves_the_run_alone(session):
-    load(session, INFINITE)
-    run = start(session)
-    ask(session, "load", {"machine_code": []}, status=400)
-    assert session.is_running(run) and ask(session, "state")["state"] == "running"
+    before = ask(session, "state")
+    assert ask(session, "load", program, status=400) == {"error": message}
+    assert ask(session, "state") == before
+    assert session.is_running(run) and before["state"] == "running"
 
 
 def test_an_error_inside_a_run_is_its_last_state(session, monkeypatch):

@@ -2,12 +2,13 @@
 """Tests for the FPU, CP0, mul, link-address fix, timing model (pipeline + caches),
 step_backward exactness, the state JSON contract and the new REST endpoints."""
 import json
+import re
 
 import pytest
 
 from backend.mips_assembler import MipsAssembler
 from backend.mips_disassembler import MipsDisassembler
-from backend.mips_simulator import MipsSimulator, TEXT_START, DATA_START
+from backend.mips_simulator import LoadError, MipsSimulator, TEXT_START, DATA_START
 from backend.mips_consts import float_to_bits32, double_to_bits64
 from backend.timing_model import ConfigError, default_config
 
@@ -1395,10 +1396,25 @@ def test_execution_starts_at_a_global_main():
     assert state["pc"] == main                                  # back at main, not the first instruction
 
 
-def test_load_rejects_an_entry_point_that_is_not_an_instruction():
+@pytest.mark.parametrize("words, data, entry, message", [
+    (["0x24030007", "0x123456789"], "", None, "Word 2 of the machine code is not a 32-bit hex number: '0x123456789'"),
+    (["zz"], "", None, "Word 1 of the machine code is not a 32-bit hex number: 'zz'"),
+    (["-1"], "", None, "Word 1 of the machine code is not a 32-bit hex number: '-1'"),
+    (["0x24030007"], "abc", None, "The data segment is not a string of hex bytes"),
+    (["0x24030007"], "", TEXT_START + 4, "Entry point 0x00400004 is not the address of a loaded instruction"),
+    (["0x24030007"], "", TEXT_START + 2, "Entry point 0x00400002 is not the address of a loaded instruction"),
+    (["0x24030007"], "", TEXT_START - 4, "Entry point 0x003ffffc is not the address of a loaded instruction"),
+    ([], "", TEXT_START, "Entry point 0x00400000 is not the address of a loaded instruction"),
+])
+def test_a_program_that_cannot_be_loaded_leaves_the_machine_as_it_was(words, data, entry, message):
     sim = MipsSimulator()
-    assert not sim.load_program(["0x00000000"], "", entry_point=TEXT_START + 4)
-    assert sim.state == "error" and "0x00400004" in sim.error_message
+    assert sim.load_program(["0x24020005", "0x24040001"], "2a000000")
+    sim.step()
+    before, memory = sim.get_state(), dict(sim.memory)
+    with pytest.raises(LoadError, match=re.escape(message)):
+        sim.load_program(words, data, entry_point=entry)
+    assert sim.get_state() == before and dict(sim.memory) == memory
+    assert sim.step()["registers"][4] == 1
 
 
 def test_load_route_starts_at_the_entry_point(client):

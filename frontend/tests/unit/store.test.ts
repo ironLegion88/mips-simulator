@@ -260,9 +260,9 @@ describe('running', () => {
     expect(app().consoleUnread).toBe(false);
   });
 
-  it('shows a program the simulator could not load', async () => {
-    const { app, engine } = await openWith(THREE);
-    engine.load.mockResolvedValueOnce(machine({ state: 'error', error: 'The data does not fit' }));
+  it('says why the simulator could not load a program', async () => {
+    const { app, engine, EngineError } = await openWith(THREE);
+    engine.load.mockRejectedValueOnce(new EngineError('refused', 'The data does not fit'));
     await app().run();
     expect(engine.run).not.toHaveBeenCalled();
     expect(app()).toMatchObject({ busy: false, loadedFor: null, notice: { kind: 'error', text: 'The data does not fit' } });
