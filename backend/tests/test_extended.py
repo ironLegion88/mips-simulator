@@ -1494,6 +1494,22 @@ def test_a_body_that_is_not_json_is_refused(client, path, body, content_type):
     assert (resp.status_code, message) == (400, "The request's body must be JSON, sent as application/json.")
 
 
+@pytest.mark.parametrize("path", ["assemble", "disassemble", "simulate/load", "simulate/provide_input", "simulate/step", "simulate/config"])
+def test_a_body_that_is_too_large_is_refused(client, monkeypatch, path):
+    monkeypatch.setitem(client.application.config, "MAX_CONTENT_LENGTH", 1 << 20)
+    resp = client.post(f"/api/{path}", json={"assembly": " " * (1 << 20)})
+    answer = resp.get_json()
+    message = answer["errors"][0]["message"] if path.endswith("assemble") else answer["error"]
+    assert (resp.status_code, message) == (413, "The request is larger than 1 MB.")
+
+
+def test_zeros_of_the_data_segment_take_no_memory():
+    sim = MipsSimulator()
+    sim.load_program(["0x00000000"], "00" * 100_000 + "2a")
+    assert len(sim.memory) < 100
+    assert sim.read_memory(DATA_START + 99_999, 1) == 0 and sim.read_memory(DATA_START + 100_000, 1) == 42
+
+
 def test_load_route_starts_at_the_entry_point(client):
     asm = client.post("/api/assemble", json={"assembly": HELPER_ABOVE_MAIN}).get_json()
     assert asm["entry_point"] == TEXT_START + 12

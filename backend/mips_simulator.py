@@ -9,7 +9,7 @@ import time # For run loop timing/throttling
 from collections import defaultdict, deque # defaultdict for efficient sparse memory representation
 from backend.mips_coproc0 import MipsCoproc0
 from backend.mips_fpu import MipsFPU
-from backend.mips_consts import HEAP_START, float_to_bits32, double_to_bits64
+from backend.mips_consts import DATA_SEGMENT_LIMIT, HEAP_START, float_to_bits32, double_to_bits64
 from backend.isa import codec
 from backend.isa.mips32._table import DECODE
 from backend.isa.mips32.semantics import (  # noqa: F401 (AddressError and to_signed_32 are re-exported)
@@ -36,7 +36,7 @@ STACK_START = 0x7fffeffc # Initial $sp, as in MARS; the stack grows downwards fr
 # A PC inside a text segment with no instruction there means the program ran off its end.
 SEGMENT_SIZE = 4 << 20
 TEXT_LIMIT = TEXT_START + SEGMENT_SIZE
-DATA_SEGMENT_START, DATA_SEGMENT_LIMIT = 0x10000000, 0x10000000 + SEGMENT_SIZE
+DATA_SEGMENT_START = DATA_SEGMENT_LIMIT - SEGMENT_SIZE
 STACK_TOP = 0x7ffffffc                      # the highest stack address that can be accessed
 STACK_LIMIT = STACK_TOP - SEGMENT_SIZE      # the stack segment lies above this address
 KTEXT_START, KTEXT_LIMIT = 0x80000000, 0x80000000 + SEGMENT_SIZE
@@ -437,7 +437,8 @@ class MipsSimulator:
         self.text_segment = bytearray(b"".join(word.to_bytes(4, "little") for word in words))
         self.data_segment = bytearray(data)
         self.memory.update(enumerate(self.text_segment, base_text))
-        self.memory.update(enumerate(self.data_segment, base_data))
+        # Memory that was never written reads as zero, so a large .space costs nothing
+        self.memory.update((base_data + i, byte) for i, byte in enumerate(self.data_segment) if byte)
         self.registers[28] = GLOBAL_POINTER # $gp
         self.registers[29] = STACK_START # $sp
         self.state = "loaded" # Ready to run/step

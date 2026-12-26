@@ -105,6 +105,9 @@ def test_comments_after_macro_lines_are_not_part_of_them():
     ("nop\n%macro inc(r)\n addi r, r, 1\n%end_macro\ninc($t0, 5)", 5, "Macro 'inc' expects 1 arguments, got 2"),
     ("nop\n%macro inc(r)\n addi r, r, 1\n", 2, "Unclosed macro definition for 'inc'"),
     ("%macro again()\n again()\n%end_macro\nnop\nagain()", 5, "Maximum macro recursion depth exceeded."),
+    ("%macro twice()\n nop\n twice()\n twice()\n%end_macro\ntwice()", 6, "Maximum macro recursion depth exceeded."),
+    ("%macro big()\n" + "nop\n" * 1000 + "%end_macro\nnop\n" + "big()\n" * 60, 1054, "The macros of this program expand to more than 50000 lines"),
+    ("%macro grow(a)\n grow(a a)\n%end_macro\ngrow($t0)", 4, "The arguments of macro 'grow' grow to more than 100000 characters"),
 ])
 def test_macro_errors_have_their_line_and_file(content, line, message):
     errors = MipsAssembler().assemble([{"filename": "a.s", "content": "nop"}, {"filename": "b.s", "content": content}])["errors"]
@@ -180,6 +183,8 @@ def test_macro_arguments_may_have_the_names_of_parameters():
     (".eqv a.b 5", 1, "'a.b' cannot be a name in .eqv: use letters, digits and _"),
     (".eqv $r 5", 1, "'$r' cannot be a name in .eqv: use letters, digits and _"),
     (".eqv 5 6", 1, "'5' cannot be a name in .eqv: use letters, digits and _"),
+    (".eqv A0 1\n" + "".join(f".eqv A{i} A{i - 1}+A{i - 1}\n" for i in range(1, 31)) + "li $t0, A30", 32,
+     "The .eqv names on this line stand for more than 100000 characters"),
     (".eqv P Q\n.eqv Q P\nli $t0, P", 3, "The .eqv names on this line refer to each other without end"),
 ])
 def test_eqv_errors_point_at_their_line(content, line, message):

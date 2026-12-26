@@ -11,6 +11,13 @@ _EQV_OPERANDS_RE = re.compile(r'^([^\s,]+)\s*,?\s*(.*)$')
 _EQV_NAME_RE = re.compile(r'[A-Za-z_]\w*')
 _MNEMONICS = {entry["name"] for entry in INSTRUCTIONS}
 _MAX_EQV_ROUNDS = 32
+# Far more than a program needs. Names that stand for others twice, or a macro that calls itself twice, grow without end
+MAX_MACRO_LINES = 50_000        # that the macro calls of a program put in
+MAX_SUBSTITUTED = 100_000       # characters of a line with names or macro arguments put in
+
+
+class _ExpansionError(Exception):
+    """Ends the expansion of a program's macros. Its arguments are those of _add_error."""
 
 
 def _identifiers(line):
@@ -108,8 +115,14 @@ class MipsPreprocessor:
             spans = [(s, e) for s, e in _identifiers(text) if text[s:e] in symbols]
             if not spans:
                 return text
-            for s, e in reversed(spans):
-                text = text[:s] + symbols[text[s:e]] + text[e:]
+            if len(text) + sum(len(symbols[text[s:e]]) for s, e in spans) > MAX_SUBSTITUTED:
+                self._add_error(f"The .eqv names on this line stand for more than {MAX_SUBSTITUTED} characters", line_obj)
+                return text
+            pieces, end = [], 0
+            for s, e in spans:
+                pieces += text[end:s], symbols[text[s:e]]
+                end = e
+            text = "".join(pieces) + text[end:]
         self._add_error("The .eqv names on this line refer to each other without end", line_obj)
         return text
 
@@ -178,14 +191,17 @@ class MipsPreprocessor:
         if self.errors:
             return []
 
-        expanded_lines = self._expand_lines(processed_lines, depth=0)
-        return expanded_lines
+        self._macro_lines = 0
+        try:
+            return self._expand_lines(processed_lines, depth=0)
+        except _ExpansionError as e:
+            self._add_error(*e.args)
+            return []
 
     def _expand_lines(self, lines: list[dict], depth: int) -> list[dict]:
         if depth > 100:
-            self._add_error("Maximum macro recursion depth exceeded.", lines[0] if lines else None)
-            return []
-            
+            raise _ExpansionError("Maximum macro recursion depth exceeded.", lines[0] if lines else None)
+
         expanded = []
         
         for line_obj in lines:
@@ -230,9 +246,15 @@ class MipsPreprocessor:
                 arg_map = dict(zip(macro_def["args"], call_args))
                 names = re.compile(r'\b(?:' + '|'.join(map(re.escape, arg_map)) + r')\b') if arg_map else None
                 
+                self._macro_lines += len(macro_def["body"])
+                if self._macro_lines > MAX_MACRO_LINES:
+                    raise _ExpansionError(f"The macros of this program expand to more than {MAX_MACRO_LINES} lines", line_obj)
+
                 substituted_body = []
                 for b_line in macro_def["body"]:
                     sub_line = names.sub(lambda m: arg_map[m.group()], b_line) if names else b_line
+                    if len(sub_line) > MAX_SUBSTITUTED:
+                        raise _ExpansionError(f"The arguments of macro '{macro_name}' grow to more than {MAX_SUBSTITUTED} characters", line_obj)
                     # Use the line_num and filename from the macro CALL site
                     # so that errors in macro expansion point to the invocation.
                     substituted_body.append({
