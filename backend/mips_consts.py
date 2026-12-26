@@ -377,15 +377,31 @@ from backend.isa.mips32._table import INSTRUCTIONS as _ISA_INSTRUCTIONS, REAL as
 _CHAR_ESCAPES = {'n': 10, 't': 9, 'r': 13, '0': 0, '\\': 92, "'": 39, '"': 34}
 
 
+_NUMBER = _re.compile(r"([+-]?)(0[xX][0-9a-fA-F]+|[0-9]+)")
+
+
 def parse_int(text):
-    """An integer literal as MARS accepts it: decimal, 0x-hex, or a character such as 'a' or '\\n'.
-    Raises ValueError otherwise."""
+    """An integer literal as MARS accepts it: decimal, 0x-hex, octal with a leading zero, or a character
+    such as 'a' or '\\n'. 08 cannot be octal and is decimal, though not after a sign. Raises
+    ValueError otherwise."""
     t = text.strip()
     m = _re.fullmatch(r"'(\\[ntr0\\'\"]|[^\\'])'", t)
     if m:
         c = m.group(1)
         return _CHAR_ESCAPES[c[1]] if len(c) == 2 else ord(c)
-    return int(t, 0)
+    m = _NUMBER.fullmatch(t)
+    if not m:
+        raise ValueError(f"'{t}' is not a number")
+    sign, digits = m.groups()
+    if digits[:2].lower() == "0x":
+        base = 16
+    elif digits[0] == "0" and set(digits) <= set("01234567"):
+        base = 8
+    elif digits[0] == "0" and sign:
+        raise ValueError(f"'{t}' is not a number")
+    else:
+        base = 10
+    return int(sign + digits, base)
 
 
 def split_operands(text):
@@ -431,21 +447,21 @@ def double_to_bits64(value):
 def _resolve_address_operand(target, symbol_table):
     """Resolves 'label', 'label+N', 'label-N' or an absolute integer address. Returns int or None."""
     target = target.strip()
-    m = _re.match(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:([+-])\s*(0x[0-9a-fA-F]+|\d+))?$', target)
+    m = _re.match(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:([+-])\s*(0x[0-9a-fA-F]+|[0-9]+))?$', target)
     if m and m.group(1) in symbol_table:
         addr = symbol_table[m.group(1)]
         if m.group(2):
-            off = int(m.group(3), 0)
+            off = parse_int(m.group(3))
             addr = addr + off if m.group(2) == '+' else addr - off
         return addr & 0xFFFFFFFF
     try:
-        return int(target, 0) & 0xFFFFFFFF
+        return parse_int(target) & 0xFFFFFFFF
     except ValueError:
         return None
 
 
 _ADDRESS_OPERAND = _re.compile(r'^(.*?)\s*\(\s*(\$\w+)\s*\)$')
-_LABEL_EXPRESSION = _re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:[+-]\s*(?:0x[0-9a-fA-F]+|\d+))?$')
+_LABEL_EXPRESSION = _re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:[+-]\s*(?:0x[0-9a-fA-F]+|[0-9]+))?$')
 
 
 def _split_address(text):
