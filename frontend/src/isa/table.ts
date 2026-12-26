@@ -44,6 +44,8 @@ export interface InstrSpec {
   readonly writes: readonly string[];
   readonly class: string | null;
   readonly path: string | null;
+  /** The unit whose cycles in EX the pipeline model can be told: "multiply" or "divide". */
+  readonly unit: string | null;
   readonly traps: readonly string[];
   readonly memory: { readonly size: number; readonly signed?: boolean } | null;
   readonly group: string | null;
