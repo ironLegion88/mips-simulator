@@ -61,7 +61,7 @@ Planned in `docs/requirements_specifications.md` and not built yet:
 
 - A clock-stepped, cycle-accurate pipeline with latch contents.
 - Multi-file projects with `.globl` / `.extern` resolution (multi-file assembly exists only as concatenation through the API).
-- Interrupt-driven memory-mapped I/O at `0xFFFF0000` with keyboard and display devices, and a virtual file system that keeps written data.
+- Interrupt-driven memory-mapped I/O at `0xFFFF0000` with keyboard and display devices.
 - Data watchpoints, a time limit on runs, and request size limits.
 
 Terminology: GPR, FPU (Coprocessor 1), CP0, PC, HI/LO, IF/ID/EX/MEM/WB, latch, stall, flush, forwarding, pseudo-instruction, syscall.
