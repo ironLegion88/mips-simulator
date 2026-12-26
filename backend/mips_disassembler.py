@@ -1,10 +1,9 @@
 # backend/mips_disassembler.py
-from backend.mips_consts import REGISTER_MAP_REV
 from backend.isa import codec
-from backend.isa.mips32._table import DECODE, FORMATS, INSTRUCTIONS, OPERAND_TYPES
+from backend.isa.mips32._table import DECODE, ENVIRONMENT, FORMATS, INSTRUCTIONS, OPERAND_TYPES, REGISTERS
 import re
 
-TEXT_BASE = 0x00400000
+TEXT_BASE = ENVIRONMENT["start"]["text"]
 _OPERAND_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _HEX_DIGITS = re.compile(r"[0-9a-f]+")
 
@@ -19,20 +18,14 @@ _UNKNOWN = {
 
 
 class MipsDisassembler:
-    def _get_reg_name(self, reg_num):
-        """Gets the canonical register name ($zero, $t0, etc.) from number."""
-        return REGISTER_MAP_REV.get(reg_num, f"$?{reg_num}") # Fallback for unknown
-
     def _operand_text(self, type_name, value):
         """How an operand of the given type, holding the field value value, is written."""
         spec = OPERAND_TYPES[type_name]
         kind = spec["kind"]
         if kind == "register":
-            if spec["file"] == "fpr":
-                return f"$f{value}"
-            if spec["file"] == "cp0":
-                return f"${value}"
-            return self._get_reg_name(value)
+            file = REGISTERS[spec["file"]]
+            # CP0 registers are written by number, because their names are not accepted in assembly
+            return f"{file['numeric']}{value}" if spec["file"] == "cp0" else file["names"][value]
         if kind == "immediate":
             if spec["signed"] is False:
                 # Logical and lui immediates in hex; shift amounts and break's code in decimal
@@ -61,7 +54,7 @@ class MipsDisassembler:
         targets = {self._target(type_name, codec.extract(word, fields[field]), pc) for _, type_name, field in entry["operands"]}
         return targets - {None}
 
-    def disassemble_instruction(self, machine_code_int, pc=0x00400000, labels=None):
+    def disassemble_instruction(self, machine_code_int, pc=TEXT_BASE, labels=None):
         """The text of one instruction word at pc. A branch or jump names its target's label, if labels
         (address -> name) has one, or else its address."""
         index = codec.lookup(DECODE, machine_code_int)
