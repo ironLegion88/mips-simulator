@@ -34,9 +34,16 @@ function useStatus() {
   const source = useStudio((s) => s.source);
   const engineStatus = useStudio((s) => s.engineStatus);
   const problems = useStudio((s) => s.problems);
-  return useMemo(() => {
+  const applying = useStudio((s) => s.applying);
+  return useMemo((): { tone: 'quiet' | 'live' | 'now' | 'error'; text: string; progress?: string } => {
     if (engineStatus.phase === 'offline') return { tone: 'error' as const, text: 'Simulator offline' };
-    if (engineStatus.phase === 'starting') return { tone: 'quiet' as const, text: 'Starting the simulator…' };
+    if (engineStatus.phase === 'failed') return { tone: 'error' as const, text: 'Simulator stopped' };
+    if (engineStatus.phase === 'slow') return { tone: 'live' as const, text: 'Waiting for the simulator…' };
+    if (engineStatus.phase === 'starting') {
+      const { loaded = 0, total = 0 } = engineStatus;
+      return { tone: 'quiet' as const, text: 'Starting the simulator…', progress: loaded < total ? `${Math.floor((100 * loaded) / total)}%` : undefined };
+    }
+    if (applying) return { tone: 'live' as const, text: 'Applying the configuration…' };
     if (problems.length) return { tone: 'error' as const, text: `${problems.length} assembly ${problems.length === 1 ? 'error' : 'errors'}` };
     const words = assembled?.machine_code.length ?? 0;
     if (!sim || sim.state === 'idle' || loadedFor !== source) return { tone: 'quiet' as const, text: words ? `Ready · ${words} instructions` : 'Ready' };
@@ -52,12 +59,12 @@ function useStatus() {
       case 'error': return { tone: 'error' as const, text: `Stopped with an error at ${where}` };
       default: return { tone: 'quiet' as const, text: sim.state };
     }
-  }, [sim, assembled, loadedFor, source, engineStatus, problems]);
+  }, [sim, assembled, loadedFor, source, engineStatus, problems, applying]);
 }
 
 function Transport({ compact = false }: { compact?: boolean }) {
   const sim = useStudio((s) => s.sim);
-  const busy = useStudio((s) => s.busy);
+  const busy = useStudio((s) => s.busy || s.applying || s.engineStatus.phase === 'failed');
   const { step, stepBack, run, pause, reset } = useStudio.getState();
   const running = sim?.state === 'running';
   const canBack = (sim?.history_depth ?? (sim && sim.state !== 'idle' && sim.state !== 'loaded' ? 1 : 0)) > 0 && !running;
@@ -87,12 +94,23 @@ function Transport({ compact = false }: { compact?: boolean }) {
   );
 }
 
+function Notice({ kind, text, children }: { kind: 'error' | 'info'; text: string; children: React.ReactNode }) {
+  return (
+    <div role="alert" className={`flex items-start gap-3 px-5 py-2.5 border-b text-[13.5px] ${kind === 'error' ? 'bg-correction-tint border-correction/30 text-ink' : 'bg-control-tint border-control/25 text-ink'}`}>
+      {kind === 'error' ? <CircleAlert size={17} className="text-correction mt-0.5 shrink-0" /> : <Info size={17} className="text-control mt-0.5 shrink-0" />}
+      <p className="flex-1">{text}</p>
+      {children}
+    </div>
+  );
+}
+
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const started = useRef(false);
   const fileName = useStudio((s) => s.fileName);
   const exampleId = useStudio((s) => s.exampleId);
   const notice = useStudio((s) => s.notice);
+  const engineStatus = useStudio((s) => s.engineStatus);
   const theme = useStudio((s) => s.theme);
   const status = useStatus();
 
@@ -168,6 +186,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           {status.tone === 'live' && <span className="w-2 h-2 rounded-full bg-control motion-safe:animate-pulse" aria-hidden="true" />}
           {status.tone === 'now' && <span className="w-2 h-2 rounded-full bg-ink" aria-hidden="true" />}
           {status.text}
+          {/* Hidden from screen readers, which would read out every change */}
+          {status.progress && <span aria-hidden="true">{status.progress}</span>}
         </p>
         <button onClick={() => useStudio.getState().setTheme(theme === 'light' ? 'dark' : 'light')}
           className="md:hidden h-9 w-9 grid place-items-center rounded-lg text-ink-2" aria-label="Toggle theme">
@@ -176,12 +196,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <main className="min-h-0 min-w-0 flex flex-col bg-paper">
+        {(engineStatus.phase === 'slow' || engineStatus.phase === 'failed') && (
+          <Notice kind={engineStatus.phase === 'failed' ? 'error' : 'info'} text={engineStatus.message}>
+            <button onClick={() => useStudio.getState().restartEngine()} className="h-8 px-3 -my-1 shrink-0 rounded-lg border border-rule-2 bg-sheet text-[12.5px] font-semibold hover:border-ink-3 hover:bg-paper">Restart the simulator</button>
+          </Notice>
+        )}
         {notice && (
-          <div role="alert" className={`flex items-start gap-3 px-5 py-2.5 border-b text-[13.5px] ${notice.kind === 'error' ? 'bg-correction-tint border-correction/30 text-ink' : 'bg-control-tint border-control/25 text-ink'}`}>
-            {notice.kind === 'error' ? <CircleAlert size={17} className="text-correction mt-0.5 shrink-0" /> : <Info size={17} className="text-control mt-0.5 shrink-0" />}
-            <p className="flex-1">{notice.text}</p>
+          <Notice kind={notice.kind} text={notice.text}>
             <button onClick={() => useStudio.getState().dismissNotice()} aria-label="Dismiss" className="text-ink-3 hover:text-ink"><X size={16} /></button>
-          </div>
+          </Notice>
         )}
         <div className="flex-1 min-h-0 min-w-0">{children}</div>
       </main>

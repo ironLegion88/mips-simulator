@@ -111,7 +111,7 @@ export default function DatapathPage() {
             )}
           </div>
           {!p ? (
-            <p className="caption">The connected simulator does not report pipeline timing yet. Update the backend to see the five-stage view.</p>
+            <p className="caption">The five-stage view appears here once the simulator has started.</p>
           ) : (
             <>
               <Stages />

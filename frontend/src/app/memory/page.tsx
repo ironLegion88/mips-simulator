@@ -90,7 +90,7 @@ function CachePanel() {
   const [level, setLevel] = useState<'l1d' | 'l1i'>('l1d');
   const cache: CacheState | undefined = sim?.cache?.[level];
   const cfg = sim?.config;
-  if (!cache || !cfg) return <p className="caption">The connected simulator does not report cache state yet. Update the backend to explore the L1 caches here.</p>;
+  if (!cache || !cfg) return <p className="caption">The L1 caches appear here once the simulator has started.</p>;
   const conf = level === 'l1d' ? cfg.l1d : cfg.l1i;
   const sets = conf.size / conf.block / conf.assoc;
   const offBits = Math.log2(conf.block), idxBits = Math.log2(sets), tagBits = 32 - offBits - idxBits;
@@ -209,7 +209,7 @@ export default function MemoryPage() {
     } catch {
       const mv = sim?.memory_view ?? {};
       setWords(Array.from({ length: WORDS }, (_, i) => mv[String(base + i * 4)]));
-      setFetchErr('Showing only the words the simulator already reported; update the backend to read any address.');
+      setFetchErr('The simulator could not be asked, so only the words it has already reported are shown.');
     }
   }, [base, sim]);
 

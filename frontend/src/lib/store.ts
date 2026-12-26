@@ -26,7 +26,9 @@ interface Store {
   breakpoints: number[];
   engineStatus: EngineStatus;
   busy: boolean;
-  /** `offline` marks the "can't reach the simulator" notice, which only a reply from the simulator clears. */
+  /** A change of configuration is taking long: the whole run so far is timed again. */
+  applying: boolean;
+  /** `offline` marks the "can't reach the simulator" notice, which goes when the simulator is ready again. */
   notice: { kind: 'error' | 'info'; text: string; offline?: boolean } | null;
   consoleUnread: boolean;
 
@@ -47,6 +49,7 @@ interface Store {
   provideInput: (value: string) => Promise<void>;
   toggleBreakpoint: (line: number) => void;
   setConfig: (c: Partial<SimConfig>) => Promise<void>;
+  restartEngine: () => void;
   setTheme: (t: Theme) => void;
   setInspector: (t: InspectorTab) => void;
   dismissNotice: () => void;
@@ -55,6 +58,7 @@ interface Store {
 
 const SOURCE_KEY = 'mips-studio.source.v1';
 const THEME_KEY = 'mips-studio.theme';
+const CONFIG_KEY = 'mips-studio.config.v1';
 const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 
@@ -64,6 +68,12 @@ export const engine = createEngine();
 let assembleTimer: ReturnType<typeof setTimeout> | null = null;
 /** The assembly in progress, shared by everyone who asks for one meanwhile. */
 let assembling: Promise<AssembleResult | null> | null = null;
+/** The last text with an answer from the assembler, whether or not it had errors. */
+let answeredFor: string | null = null;
+/** A text that was being assembled when the engine was stopped: a new engine leaves it alone until asked. */
+let stuckOn: string | null = null;
+/** A deep link that the engine stopped in the middle of. */
+let lostLink: URLSearchParams | null = null;
 const unreachable = (e: unknown) => e instanceof EngineError && e.kind === 'unreachable';
 
 export const lineForAddress = (r: AssembleResult | null, addr: number): number | null => {
@@ -83,11 +93,11 @@ export const wordAt = (r: AssembleResult | null, addr: number): number | null =>
 };
 
 export const useStudio = create<Store>((set, get) => {
-  const report = (e: unknown) => set({
-    notice: { kind: 'error', text: e instanceof Error ? e.message : String(e), offline: unreachable(e) || undefined },
-  });
+  const report = (e: unknown) => {
+    if (e instanceof EngineError && e.kind === 'stopped') return; // the engine's status says so already
+    set({ notice: { kind: 'error', text: e instanceof Error ? e.message : String(e), offline: unreachable(e) || undefined } });
+  };
   const fail = (e: unknown) => { set({ busy: false }); report(e); };
-  const clearOffline = () => { if (get().notice?.offline) set({ notice: null }); };
 
   const accept = (s: SimState) => {
     const before = get().sim;
@@ -113,19 +123,38 @@ export const useStudio = create<Store>((set, get) => {
     try { await engine.setBreakpoints(addrs); } catch { /* reported by the next call */ }
   };
 
+  const restoreConfig = async () => {
+    const saved = safeGet(CONFIG_KEY);
+    if (!saved) return;
+    try { await engine.setConfig(JSON.parse(saved)); } catch (e) {
+      if (e instanceof EngineError && e.kind !== 'refused') throw e;
+      safeSet(CONFIG_KEY, ''); // not a configuration this simulator knows
+    }
+  };
+
   /** Whenever the engine becomes ready: takes its state as it is, since one that restarted holds no program or breakpoints. */
-  const sync = async () => {
+  const sync = async (fresh: boolean) => {
     try {
+      if (fresh) await restoreConfig();
       const s = await engine.state();
       set({ sim: s, prev: null, changeTick: get().changeTick + 1, loadedFor: s.state === 'idle' ? null : get().loadedFor });
-      clearOffline();
-      if (get().assembledFor !== get().source) await get().assemble();
+      const { source, exampleId } = get();
+      if (lostLink && EXAMPLES.some((x) => x.id === lostLink?.get('example') && x.id === exampleId && x.source === source)) { await get().openLink(lostLink); return; }
+      if (source === stuckOn) {
+        set({ notice: { kind: 'info', text: 'The simulator was assembling this program when it was stopped, so it has not tried again. Edit the program, or press Run to try once more.' } });
+      } else if (source !== answeredFor) await get().assemble();
       await syncBreakpoints();
     } catch { /* interrupted again; the next "ready" does this over */ }
   };
 
+  /** The engine stopped or starts anew: the machine and its program are gone. */
+  const forgetMachine = () => {
+    if (get().sim) set({ sim: null, prev: null, loadedFor: null });
+  };
+
   /** Loads an assembled program. A rejected load comes back as a state with `state: 'error'`, not a thrown error. */
   const loadProgram = async (r: AssembleResult, source: string): Promise<boolean> => {
+    lostLink = null;
     const s = await engine.load(r);
     if (s.state === 'error') {
       set({ loadedFor: null, prev: null, sim: s, changeTick: get().changeTick + 1, notice: { kind: 'error', text: s.error ?? 'The simulator could not load the program.' } });
@@ -142,7 +171,7 @@ export const useStudio = create<Store>((set, get) => {
     exampleId: EXAMPLES[0].id,
     assembled: null, assembledFor: null, problems: [], loadedFor: null,
     sim: null, prev: null, changeTick: 0,
-    breakpoints: [], engineStatus: { phase: 'starting' }, busy: false, notice: null, consoleUnread: false,
+    breakpoints: [], engineStatus: { phase: 'starting' }, busy: false, applying: false, notice: null, consoleUnread: false,
     theme: 'light', inspector: 'registers',
 
     init: () => {
@@ -159,7 +188,11 @@ export const useStudio = create<Store>((set, get) => {
         onState: accept,
         onStatus: (status) => {
           set({ engineStatus: status });
-          if (status.phase === 'ready') void sync();
+          if (status.phase === 'ready') {
+            if (get().notice?.offline) set({ notice: null });
+            void sync(status.fresh);
+          }
+          else if (status.phase === 'starting' || status.phase === 'failed') forgetMachine();
           else if (status.phase === 'offline') set({ notice: { kind: 'error', text: status.message, offline: true } });
         },
       });
@@ -192,19 +225,22 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     assemble: () => assembling ??= (async () => {
+      let source = '';
       try {
         for (;;) {
-          const source = get().source;
+          source = get().source;
           const r = await engine.assemble(source);
+          answeredFor = source;
+          stuckOn = null;
           if (get().source !== source) continue; // edited meanwhile: only the newest text counts
           set({ assembled: r.errors.length ? get().assembled : r, assembledFor: r.errors.length ? get().assembledFor : source, problems: r.errors });
-          clearOffline();
           return r.errors.length ? null : r;
         }
       } catch (e) {
-        // Problems of an older text say nothing about this one. A restarted engine assembles again by itself.
+        // Problems of an older text say nothing about this one
         if (!unreachable(e)) set({ problems: [] });
-        if (!(e instanceof EngineError && e.kind === 'stopped')) report(e);
+        if (e instanceof EngineError && e.begun) stuckOn = source;
+        report(e);
         return null;
       } finally {
         assembling = null;
@@ -295,12 +331,18 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     setConfig: async (c) => {
+      const slow = setTimeout(() => set({ applying: true }), 300);
       try {
         const { message, ...s } = await engine.setConfig(c);
         accept(s);
+        if (s.config) safeSet(CONFIG_KEY, JSON.stringify(s.config));
         if (message) set({ notice: { kind: 'info', text: message } });
-      } catch (e) { fail(e); }
+      } catch (e) { report(e); }
+      clearTimeout(slow);
+      set({ applying: false });
     },
+
+    restartEngine: () => engine.restart(),
 
     setTheme: (t) => {
       document.documentElement.dataset.theme = t;
@@ -317,7 +359,7 @@ export const useStudio = create<Store>((set, get) => {
       if (!ex) return;
       set({ fileName: ex.file, source: ex.source, exampleId: ex.id, breakpoints: ex.breakpoints ?? [], loadedFor: null });
       const r = await get().assemble();
-      if (!r) return;
+      if (!r) { lostLink = p; return; }
       try {
         if (!(await loadProgram(r, ex.source))) return;
         const s = get().sim as SimState;
@@ -339,7 +381,10 @@ export const useStudio = create<Store>((set, get) => {
         const tab = p.get('tab') as InspectorTab | null;
         if (tab && ['registers', 'stack', 'memory', 'console', 'fpu', 'cp0'].includes(tab)) set({ inspector: tab });
         if (cur.state === 'input_wait') set({ inspector: 'console' });
-      } catch (e) { fail(e); }
+      } catch (e) {
+        if (e instanceof EngineError && e.kind !== 'refused') lostLink = p;
+        fail(e);
+      }
     },
   };
 });

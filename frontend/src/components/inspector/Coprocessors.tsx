@@ -10,7 +10,7 @@ const EXC: Record<number, string> = {
 };
 
 function Unavailable({ what }: { what: string }) {
-  return <p className="caption py-6">The connected simulator does not report {what} yet. Update the backend to see it here.</p>;
+  return <p className="caption py-6">The simulator has not reported {what} yet.</p>;
 }
 
 export function Fpu() {
