@@ -1,7 +1,7 @@
 # backend/tests/test_assembler.py
 import pytest
 # Import relative to the project root, assuming pytest runs from there
-from backend.mips_assembler import MipsAssembler
+from backend.isa.mips32.assembler import MipsAssembler
 
 @pytest.fixture
 def assembler():

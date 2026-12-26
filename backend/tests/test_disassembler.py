@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from backend.isa.mips32 import _table as ISA
-from backend.mips_assembler import MipsAssembler
-from backend.mips_disassembler import MipsDisassembler
+from backend.isa.mips32.assembler import MipsAssembler
+from backend.isa.mips32.disassembler import MipsDisassembler
 
 # One word per real instruction, disassembled at PC 0x00400010
 EVERY_INSTRUCTION = [

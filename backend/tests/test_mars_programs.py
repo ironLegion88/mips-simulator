@@ -9,8 +9,8 @@ import pathlib
 
 import pytest
 
-from backend.mips_assembler import MipsAssembler
-from backend.mips_simulator import MipsSimulator
+from backend.isa.mips32.assembler import MipsAssembler
+from backend.isa.mips32.machine import MipsSimulator
 
 PROGRAMS = pathlib.Path(__file__).parent / "mars_programs"
 

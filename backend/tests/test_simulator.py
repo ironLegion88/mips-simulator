@@ -1,6 +1,7 @@
 # backend/tests/test_simulator.py
 import pytest
-from backend.mips_simulator import MipsSimulator, TEXT_START, DATA_START, HEAP_START, STACK_START, MAX_STEPS
+from backend.isa.mips32.dialect import HEAP_START
+from backend.isa.mips32.machine import MipsSimulator, TEXT_START, DATA_START, STACK_START
 import struct # Needed for signed conversion helper
 import time # For testing pause potentially
 
@@ -130,7 +131,7 @@ def test_memory_read_write_half(simulator):
 
 def test_memory_alignment_error(simulator):
     """Tests detection of unaligned and out-of-range memory access."""
-    from backend.mips_simulator import AddressError
+    from backend.isa.mips32.semantics import AddressError
     import pytest
     
     assert simulator.write_memory(0x10010040, 123, 4) == True # Aligned OK

@@ -21,7 +21,7 @@ if ROOT not in sys.path:
 
 from backend.isa import codec  # noqa: E402
 from backend.isa.mips32._table import FORMATS, INSTRUCTIONS, OPERAND_TYPES, REGISTERS  # noqa: E402
-from backend.mips_assembler import MipsAssembler  # noqa: E402
+from backend.isa.mips32.assembler import MipsAssembler  # noqa: E402
 
 TEXT = 0x00400000
 GNU = os.environ.get("GNU_PREFIX", "mips-linux-gnu-")

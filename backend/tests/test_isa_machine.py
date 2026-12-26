@@ -8,9 +8,9 @@ import pytest
 
 from backend.isa.mips32 import MODULE
 from backend.isa.mips32._table import ENVIRONMENT, INSTRUCTIONS, OPCODE_NAMES, REGISTERS, UNMATCHED_CLASSES
-from backend.mips_assembler import MipsAssembler
-from backend.mips_disassembler import MipsDisassembler
-from backend.mips_simulator import MipsSimulator
+from backend.isa.mips32.assembler import MipsAssembler
+from backend.isa.mips32.disassembler import MipsDisassembler
+from backend.isa.mips32.machine import MipsSimulator
 from backend.timing_model import decoder
 
 with open(os.path.join(os.path.dirname(__file__), "fixtures", "mips32_machine.json"), encoding="utf-8") as f:

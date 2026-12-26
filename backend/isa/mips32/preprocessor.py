@@ -2,7 +2,7 @@ import re
 import logging
 
 from backend.isa.mips32._table import INSTRUCTIONS
-from backend.mips_consts import split_operands
+from backend.isa.mips32.dialect import split_operands
 
 logger = logging.getLogger(__name__)
 

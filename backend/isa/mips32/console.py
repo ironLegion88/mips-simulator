@@ -3,7 +3,7 @@ import math
 import re
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN
 
-from backend.mips_fpu import bits_to_double, bits_to_float32, float_to_bits32
+from backend.isa.mips32.fpu import bits_to_double, bits_to_float32, float_to_bits32
 
 # What each read syscall accepts, for the message shown when input is rejected
 INPUT_EXPECTED = {5: "an integer", 6: "a number", 7: "a number", 12: "a character"}

@@ -5,8 +5,8 @@ import pytest
 
 from backend.isa.mips32 import _table as ISA
 from backend.isa.mips32.semantics import DISPATCH, SEMANTICS
-from backend.mips_disassembler import MipsDisassembler
-from backend.mips_simulator import MipsSimulator
+from backend.isa.mips32.disassembler import MipsDisassembler
+from backend.isa.mips32.machine import MipsSimulator
 
 DATA = 0x10010000
 

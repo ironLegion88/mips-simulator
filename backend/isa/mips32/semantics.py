@@ -14,7 +14,7 @@ table, so the simulator turns a decoded word straight into a call.
 import math
 
 from backend.isa.mips32._table import ENVIRONMENT, INSTRUCTIONS
-from backend.mips_fpu import float_to_bits32
+from backend.isa.mips32.fpu import float_to_bits32
 
 MASK32 = 0xFFFFFFFF
 

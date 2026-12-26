@@ -2,7 +2,7 @@
 """The generated instruction table describes exactly the instructions the hand-written tables did.
 
 fixtures/legacy_instruction_tables.json holds those tables as they stood before the generated
-table existed: the assembler's and disassembler's maps from mips_consts.py, the timing model's
+table existed: the assembler's and disassembler's maps, the timing model's
 decode maps, and the client's maps and Learn-page reference from mips.ts and reference.ts. Each
 test rebuilds one of them from backend/isa/mips32/_table.py and compares.
 Instructions added to the table since then are listed in ADDED and left out of the comparisons.
@@ -72,7 +72,7 @@ def test_counts():
     assert len({e["name"] for e in REAL} & {e["name"] for e in PSEUDO}) == 29
 
 
-# --- Integer instructions (mips_consts.py) ----------------------------------------------------
+# --- Integer instructions ---------------------------------------------------------------------
 
 def test_r_type():
     assert by_name(SPECIAL, old_operand_names) == PY["R_TYPE_FORMATS"]

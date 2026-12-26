@@ -1,8 +1,9 @@
-# backend/mips_consts.py
+"""What MIPS32 assembly text means beyond the real instructions: registers, numbers, addresses, directives and how
+each pseudo-instruction expands, as in MARS. Only the assembler and the preprocessor read text."""
 import re
 
 from backend.isa.mips32._table import ENVIRONMENT, INSTRUCTIONS, REGISTERS
-from backend.mips_fpu import double_to_bits64, float_to_bits32
+from backend.isa.mips32.fpu import double_to_bits64, float_to_bits32
 
 # The number of each general register, by the names that assembly accepts: $t0 or $8
 REGISTER_MAP = {name: number for number, name in REGISTERS["gpr"]["names"].items()}

@@ -1,24 +1,24 @@
-# backend/mips_simulator.py
+"""The functional simulator: the machine's state, what each step does to it, syscalls, exceptions and step-back."""
 import copy
 import logging
 import struct # For packing/unpacking bytes to/from byte representations
 import time # For run loop timing/throttling
 from collections import defaultdict, deque # defaultdict for efficient sparse memory representation
-from backend.mips_coproc0 import MipsCoproc0
-from backend.mips_fpu import MipsFPU, bits_to_double, bits_to_float32, double_to_bits64, float_to_bits32
-from backend.mips_consts import DATA_SEGMENT_LIMIT, HEAP_START
+
 from backend.isa import codec
 from backend.isa.base import MAX_STEPS, LoadError
 from backend.isa.mips32 import MODULE
 from backend.isa.mips32._table import DECODE, ENVIRONMENT, REGISTERS
 from backend.isa.mips32.console import INPUT_EXPECTED, TRIMMED, format_double, format_float32, parse_float_input, parse_int_input
-from backend.isa.mips32.semantics import (  # noqa: F401 (AddressError and to_signed_32 are re-exported)
-    DISPATCH, AddressError, EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_BREAK, EXC_RI, EXC_OV,
-    _float_to_word, _signed_bits, to_signed_32, unimplemented,
+from backend.isa.mips32.coproc0 import MipsCoproc0
+from backend.isa.mips32.dialect import DATA_SEGMENT_LIMIT, HEAP_START
+from backend.isa.mips32.fpu import MipsFPU, bits_to_double, bits_to_float32, double_to_bits64, float_to_bits32
+from backend.isa.mips32.semantics import (
+    DISPATCH, AddressError, EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_RI, to_signed_32, unimplemented,
 )
-from backend.vfs import STDERR, STDIN, STDOUT, VirtualFileSystem
+from backend.timing_model import CACHE_LIMIT, TimingModel, default_config, merge_config
 from backend.trace import RetireRecord
-from backend.timing_model import CACHE_LIMIT, TimingModel, default_config, merge_config, ConfigError  # noqa: F401 (re-exported)
+from backend.vfs import STDERR, STDIN, STDOUT, VirtualFileSystem
 
 class HardwareException(Exception):
     """Raised internally once an exception has been recorded in CP0; execute() stops at it."""
