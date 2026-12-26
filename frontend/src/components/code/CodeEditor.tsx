@@ -119,6 +119,7 @@ export default function CodeEditor() {
   const edRef = useRef<Ed | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
   const decoRef = useRef<string[]>([]);
+  const marksRef = useRef<string[]>([]); // those of the breakpoints
   // The editor loads after the first render; what is drawn in it has to wait, and then be drawn once
   const [mounted, setMounted] = useState(false);
 
@@ -153,6 +154,12 @@ export default function CodeEditor() {
     m.editor.setTheme('plate');
   }, [theme]);
 
+  // An edit moves the breakpoints with their lines, as it moves their marks
+  const onChange = (text = '') => {
+    const lines = marksRef.current.flatMap((id) => edRef.current?.getModel()?.getDecorationRange(id)?.startLineNumber ?? []);
+    useStudio.getState().setSource(text, [...new Set(lines)].sort((a, b) => a - b));
+  };
+
   // breakpoints + PC decorations
   useEffect(() => {
     const ed = edRef.current, m = monacoRef.current;
@@ -167,6 +174,7 @@ export default function CodeEditor() {
       ed.revealLineInCenterIfOutsideViewport(pcLine);
     }
     decoRef.current = ed.deltaDecorations(decoRef.current, decos);
+    marksRef.current = decoRef.current.slice(0, breakpoints.length);
   }, [breakpoints, pcLine, mounted]);
 
   // assembler errors as squiggles
@@ -185,7 +193,7 @@ export default function CodeEditor() {
       language="mips"
       theme="plate"
       value={source}
-      onChange={(v) => useStudio.getState().setSource(v ?? '')}
+      onChange={onChange}
       beforeMount={(m) => { setupLanguage(m); defineThemes(m); }}
       onMount={onMount}
       loading={<div className="h-full grid place-items-center text-ink-3 text-[13px]">Opening the editor…</div>}
