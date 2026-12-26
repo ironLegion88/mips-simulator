@@ -108,3 +108,11 @@ test('Tab can leave the editor', async ({ page }) => {
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Control+M');
 });
+
+  // The heading stays on top of the words that scroll under it
+  await words.last().focus();
+  const heading = page.getByRole('columnheader', { name: 'Address' });
+  expect(await heading.evaluate((el) => {
+    const box = el.getBoundingClientRect(), above = el.closest('table')!.parentElement!.scrollTop;
+    return above > 100 && el.contains(document.elementFromPoint(box.left + 30, box.top + box.height / 2));
+  })).toBe(true);
