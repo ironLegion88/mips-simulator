@@ -1,8 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { MoveHorizontal } from 'lucide-react';
 import type { Activation, Control, Decoded } from '@/lib/mips';
+import Sideways from './Sideways';
 
 const WIRES: Record<string, string> = {
   pc_im: 'M70 245 H110',
@@ -77,39 +76,13 @@ export default function DatapathFigure({ decoded, act, variant, inkKey, figureNo
   const sig = (k: keyof Control) => (c ? String(c[k]) : '–');
   const asserted = (k: keyof Control) => c?.[k] === 1;
 
-  const scroller = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ left: false, right: false });
-  const measure = useCallback(() => {
-    const el = scroller.current;
-    if (!el) return;
-    setEdges({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
-  }, []);
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [measure]);
-  // On a narrow screen, bring the units this step uses into view.
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el || !act || el.scrollWidth <= el.clientWidth + 4) return;
-    const xs = [...act.units].filter((u) => !ALWAYS.has(u)).flatMap((u) => UNIT_X[u] ?? []);
-    const [lo, hi] = xs.length ? [Math.min(...xs), Math.max(...xs)] : [30, 376];
-    const scale = el.scrollWidth / 940;
-    const target = ((lo + hi) / 2) * scale - el.clientWidth / 2;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollTo({ left: Math.max(0, target), behavior: reduce ? 'auto' : 'smooth' });
-  }, [act, inkKey]);
-  const fade = edges.left && edges.right ? 'linear-gradient(to right, transparent, black 7%, black 93%, transparent)'
-    : edges.right ? 'linear-gradient(to right, black 90%, transparent)' : edges.left ? 'linear-gradient(to right, transparent, black 10%)' : undefined;
+  // On a narrow screen, the units this step uses come into view
+  const xs = act ? [...act.units].filter((u) => !ALWAYS.has(u)).flatMap((u) => UNIT_X[u] ?? []) : [];
+  const part = act ? (xs.length ? [Math.min(...xs) / 940, Math.max(...xs) / 940] as const : [30 / 940, 376 / 940] as const) : null;
 
   return (
     <figure className="m-0 flex flex-col gap-2 min-w-0">
-      <div ref={scroller} onScroll={measure} className="overflow-x-auto -mx-1 px-1" style={fade ? { maskImage: fade, WebkitMaskImage: fade } : undefined}
-        tabIndex={edges.left || edges.right ? 0 : undefined} aria-label={edges.left || edges.right ? 'Datapath figure, scrolls sideways' : undefined}>
+      <Sideways label="Datapath figure" rest="the datapath" part={part} now={inkKey} centre>
       <svg viewBox="0 0 940 440" className={`fig ${full ? 'full min-w-[720px] md:min-w-0' : 'compact min-w-[600px] sm:min-w-0'} w-full h-auto ${full ? '' : 'max-h-[300px]'}`} role="img"
         aria-label={act ? `Single-cycle datapath for ${decoded?.text ?? 'the next instruction'}. ${act.caption}` : 'Single-cycle datapath, idle'}>
         {/* idle wiring first, active wiring painted over it */}
@@ -206,10 +179,7 @@ export default function DatapathFigure({ decoded, act, variant, inkKey, figureNo
           </g>
         )}
       </svg>
-      </div>
-      {(edges.left || edges.right) && (
-        <p className="m-0 flex items-center gap-1.5 text-[12.5px] text-ink-3"><MoveHorizontal size={14} aria-hidden="true" />Swipe the figure sideways for the rest of the datapath.</p>
-      )}
+      </Sideways>
       <figcaption className="caption max-w-[78ch]">
         <b>Figure {figureNo}.</b>{' '}
         {act && decoded ? act.caption : 'The single-cycle datapath. Load a program and step to see which units and wires carry each instruction.'}

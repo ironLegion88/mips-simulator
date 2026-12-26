@@ -2,6 +2,7 @@
 
 import { decode, stageUse } from '@/lib/mips';
 import type { PipelineState } from '@/lib/types';
+import Sideways from './Sideways';
 
 const COL = 62, ROW = 40, LABEL = 236, TOP = 34, GW = 42, GH = 24;
 
@@ -36,7 +37,7 @@ export default function PipelineDiagram({ p, figureNo }: { p: PipelineState; fig
 
   return (
     <figure className="m-0 flex flex-col gap-2 min-w-0">
-      <div className="overflow-x-auto">
+      <Sideways label="Pipeline diagram" rest="the pipeline" part={[cx(p.cycle) / W, (cx(p.cycle) + COL) / W]} now={p.cycle}>
         <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="fig max-w-none" role="img" aria-label={`Multi-cycle pipeline diagram ending at cycle ${p.cycle}`}>
           {Array.from({ length: cols }, (_, i) => {
             const c = start + i;
@@ -79,7 +80,7 @@ export default function PipelineDiagram({ p, figureNo }: { p: PipelineState; fig
             );
           })}
         </svg>
-      </div>
+      </Sideways>
       <figcaption className="caption max-w-[80ch]">
         <b>Figure {figureNo}.</b> The last {entries.length} instructions through the five-stage pipeline, one column per clock cycle; the highlighted column is cycle {p.cycle}.
         A shaded half of <span className="mono not-italic">Reg</span> means read (right) or write (left), a shaded <span className="mono not-italic">DM</span> means memory is used, and a stall stretches as long as it lasts.

@@ -315,7 +315,7 @@ On a narrow screen the datapath figure keeps a minimum width (600px compact, 720
 
 The system is flat. Depth is conveyed by tone and rules only: paper is the ground, sheet is a leaf lying on it, figure grey is a filled unit, and a 1px rule separates everything else. There is no shadow vocabulary.
 
-Two gradients ship, and neither is decoration: the datapath scroller's edge mask (a fade to show the figure continues) and the Profile bars' 135-degree ink hatching for lost cycles, a print device. The Monaco breakpoint-on-PC glyph uses a 2px solid yellow ring drawn with box-shadow; it is a ring, not elevation.
+Two gradients ship, and neither is decoration: the edge mask of a figure that scrolls sideways (a fade to show that it goes on) and the Profile bars' 135-degree ink hatching for lost cycles, a print device. The Monaco breakpoint-on-PC glyph uses a 2px solid yellow ring drawn with box-shadow; it is a ring, not elevation.
 
 ### Named Rules
 **The Printed Page Rule.** If it would not print, it does not ship: no drop shadows, no glows, no blurs, no decorative gradients. A selected thing gets a stronger border or a sheet fill, never a lift.
@@ -376,6 +376,7 @@ The live single-cycle datapath, an SVG on a 940 by 440 plate, in a compact varia
 ### Multi-Cycle Pipeline Diagram
 A textbook multi-cycle pipeline diagram: one row per instruction (mono label), one 62px column per clock cycle, columns divided by rules.
 - **Glyphs:** IM, Reg, ALU, DM and Reg (write-back) drawn as small units (42 by 24px, 2px radius) with the ALU as the notched trapezoid. A shaded right half of Reg means a register read, a shaded left half a write, a fully shaded DM a memory access, all in rule-strong.
+- **Narrow screens:** like the datapath figure it scrolls sideways, and the current cycle comes into view.
 - **Current cycle:** the column takes the control tint, its number turns ink, and an ink rule closes it on the right.
 - **Stalls:** length is duration. A stalled decode stretches from its own column to the one before EX, filled with correction tint and outlined in correction red, with "held n" in mono 11px correction red at 600 weight, right-aligned 7px inside the block's right edge.
 - **Flushes:** the instruction is struck through at 55% opacity with a red "flushed" note.
