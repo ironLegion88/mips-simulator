@@ -1078,7 +1078,7 @@ def test_config_validation():
 
 # --------------------------------------------------------------------------- state JSON contract
 
-TOP_KEYS = {"pc", "registers", "hi", "lo", "state", "error", "exit_code", "output", "input_needed",
+TOP_KEYS = {"isa", "pc", "registers", "hi", "lo", "state", "error", "exit_code", "output", "input_needed",
             "memory_view", "steps", "history_depth", "input_kind", "last_change", "cp0", "fpu",
             "pipeline", "stats", "cache", "config"}
 CACHE_STAT_KEYS = {"accesses", "hits", "misses", "evictions", "read_hits", "read_misses",
@@ -1087,6 +1087,7 @@ CACHE_STAT_KEYS = {"accesses", "hits", "misses", "evictions", "read_hits", "read
 
 def check_contract(state):
     assert TOP_KEYS <= set(state)
+    assert state["isa"] == "mips32"
     json.dumps(state)
     assert set(state["last_change"]) == {"pc_from", "registers", "old_registers", "fpu", "hi", "lo", "memory"}
     assert set(state["cp0"]) == {"status", "cause", "epc", "badvaddr", "count", "compare"}

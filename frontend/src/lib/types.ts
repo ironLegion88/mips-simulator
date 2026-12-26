@@ -53,6 +53,8 @@ export interface SimConfig {
 }
 
 export interface SimState {
+  /** The id of the instruction set; one that is missing is "mips32". */
+  isa?: string;
   pc: number;
   registers: number[];
   hi: number;

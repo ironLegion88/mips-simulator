@@ -46,6 +46,7 @@ export class Client {
     assert.deepEqual(program.errors, []);
     const loaded = await this.engine.load(program);
     assert.equal(loaded.state, 'loaded');
+    assert.equal(loaded.isa, 'mips32');
     this.states = [];
     return loaded;
   }
