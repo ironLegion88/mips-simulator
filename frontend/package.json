@@ -7,7 +7,7 @@
     "dev:http": "node --env-file=http.env node_modules/next/dist/bin/next dev --turbopack",
     "engine": "node scripts/copy-engine.mjs --dev",
     "build": "next build",
-    "start": "next start",
+    "start": "wrangler dev --port 3000",
     "lint": "next lint",
     "predev": "node scripts/copy-monaco.mjs && npm run engine",
     "predev:http": "node scripts/copy-monaco.mjs",
@@ -35,6 +35,7 @@
     "playwright-core": "^1.66.1",
     "postcss": "^8.5.28",
     "tailwindcss": "^4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.177.0"
   }
 }

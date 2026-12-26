@@ -5,6 +5,7 @@ import type { NextConfig } from "next";
 const manifest = "public/engine/manifest.json";
 
 const nextConfig: NextConfig = {
+  output: "export", // plain files in out/, for any static host
   devIndicators: false,
   env: {
     // Always set, so that a build contains only the engine it uses

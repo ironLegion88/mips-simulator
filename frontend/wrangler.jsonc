@@ -1,0 +1,12 @@
+// How the built site (out/) is served, by `npm start` here and by Cloudflare Workers in public.
+// It is static files only: there is no Worker code.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "opcodile",
+  "compatibility_date": "2026-12-17",
+  "send_metrics": false,
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}
