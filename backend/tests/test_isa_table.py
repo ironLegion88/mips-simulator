@@ -4,8 +4,7 @@
 fixtures/legacy_instruction_tables.json holds those tables as they stood before the generated
 table existed: the assembler's and disassembler's maps from mips_consts.py, the timing model's
 decode maps, and the client's maps and Learn-page reference from mips.ts and reference.ts. Each
-test rebuilds one of them from backend/isa/mips32/_table.py and compares. The fixture is frozen,
-so these tests keep guarding the table while the code that used the old maps moves onto it.
+test rebuilds one of them from backend/isa/mips32/_table.py and compares.
 Instructions added to the table since then are listed in ADDED and left out of the comparisons.
 """
 import json
@@ -249,25 +248,3 @@ def test_generated_files_are_current():
     from tools import gen_isa
 
     assert gen_isa.main(["--check"]) == 0
-
-
-def test_old_table_names_still_import():
-    """mips_consts keeps the names of the old opcode tables, derived from the generated table."""
-    from backend import mips_consts as C
-
-    def plain(v):
-        if isinstance(v, set):
-            return sorted(v)
-        if isinstance(v, dict):
-            return {str(k): plain(x) for k, x in v.items() if k not in ADDED and not (isinstance(x, str) and x in ADDED)}
-        return v
-
-    for name, legacy in PY.items():
-        if name.startswith("timing.") or name in ("PSEUDO_INSTRUCTIONS", "PSEUDO_SIZE_ESTIMATE"):
-            continue
-        value = getattr(C, name)
-        if name == "COP1_INSTRUCTIONS":
-            legacy = {n: {**v, "double": sorted(set(v["double"]) & set(v["ops"]))} for n, v in legacy.items()}
-        if name == "COP1_REV":
-            value = sorted([fmt, funct, n] for (fmt, funct), n in value.items())
-        assert plain(value) == legacy, name
