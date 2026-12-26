@@ -290,7 +290,11 @@ export const useStudio = create<Store>((set, get) => {
     stepBack: async () => {
       if (get().busy || !isLive(get()) || get().sim?.state === 'running') return;
       set({ busy: true });
-      try { accept(await engine.stepBack()); } catch (e) { fail(e); }
+      try {
+        const s = await engine.stepBack();
+        if (!get().notice?.offline) set({ notice: null }); // it was about where the program had come to
+        accept(s);
+      } catch (e) { fail(e); }
       set({ busy: false });
     },
 

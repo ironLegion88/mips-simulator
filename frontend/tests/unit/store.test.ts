@@ -162,7 +162,7 @@ describe('stepping', () => {
     expect(engine.step).toHaveBeenCalledTimes(1);
     expect(app()).toMatchObject({ busy: false, notice: { kind: 'info', text: expect.stringContaining('has ended') } });
     await app().stepBack();
-    expect(app().sim).toMatchObject({ steps: 0, state: 'paused' });
+    expect(app()).toMatchObject({ sim: { steps: 0, state: 'paused' }, notice: null });
   });
 
   it('points at the errors instead of running', async () => {
