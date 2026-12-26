@@ -260,9 +260,9 @@ describe('running', () => {
     expect(app().consoleUnread).toBe(false);
   });
 
-  it('shows a program the simulator could not load', async () => {
-    const { app, engine } = await openWith(THREE);
-    engine.load.mockResolvedValueOnce(machine({ state: 'error', error: 'The data does not fit' }));
+  it('says why the simulator could not load a program', async () => {
+    const { app, engine, EngineError } = await openWith(THREE);
+    engine.load.mockRejectedValueOnce(new EngineError('refused', 'The data does not fit'));
     await app().run();
     expect(engine.run).not.toHaveBeenCalled();
     expect(app()).toMatchObject({ busy: false, loadedFor: null, notice: { kind: 'error', text: 'The data does not fit' } });
@@ -313,6 +313,15 @@ describe('breakpoints', () => {
     await settled();
     expect(engine.setBreakpoints).toHaveBeenLastCalledWith([0x00400004]);
     expect(JSON.parse(storage.get(DRAFT)!).breakpoints).toEqual([2]);
+  });
+
+  it('move with their lines, and stop there', async () => {
+    const { app, engine } = await openWith(THREE, [2]);
+    app().setSource(`\n${THREE}`, [3]);
+    expect(app().breakpoints).toEqual([3]);
+    expect(JSON.parse(storage.get(DRAFT)!).breakpoints).toEqual([3]);
+    await app().run();
+    expect(engine.setBreakpoints).toHaveBeenLastCalledWith([0x00400004]);
   });
 
   it('on a line without an instruction stop nothing', async () => {

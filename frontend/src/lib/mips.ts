@@ -2,7 +2,7 @@ import { hex, s32, u32 } from './format';
 import { REG_NAMES, type Decoded } from '@/isa/mips32/decode';
 
 // The decoder lives with the generated instruction table; these names keep existing imports working.
-export { REG_NAMES, decode, rtl } from '@/isa/mips32/decode';
+export { REG_NAMES, decode, formatName, rtl } from '@/isa/mips32/decode';
 export type { Decoded, Field, FieldKind, PathClass } from '@/isa/mips32/decode';
 
 /** Register numbers as the timing model reports them: 0–31 GPRs, 32–63 $f0–$f31, 64 HI, 65 LO, 66 FCC. */
@@ -61,6 +61,11 @@ function aluCompute(d: Decoded, a: number, b: number): number | null {
     case 'sll': return b << d.shamt;
     case 'srl': return b >>> d.shamt;
     case 'sra': return b >> d.shamt;
+    case 'sllv': return b << (a & 31);
+    case 'srlv': return b >>> (a & 31);
+    case 'srav': return b >> (a & 31);
+    case 'clz': return Math.clz32(a);
+    case 'clo': return Math.clz32(~a);
     case 'mul': return Math.imul(a, b);
     case 'lui': return d.imm << 16;
     default:
@@ -87,15 +92,17 @@ export function activate(d: Decoded, pc: number, regs: number[], readMem?: (addr
 
   switch (d.klass) {
     case 'rtype': case 'shift': {
-      const usesRs = d.klass === 'rtype';
-      add(['reg', 'regdst', 'alusrc', 'alu', 'memtoreg'], ['rt', 'rd_dst', 'dst_reg', 'rd2_alusrc', 'alusrc_alu', 'alu_wb', 'wb_loop', 'pc4']);
+      const counts = name === 'clz' || name === 'clo'; // these read rs alone
+      const usesRs = d.klass === 'rtype', usesRt = !counts;
+      add(['reg', 'regdst', 'alu', 'memtoreg'], ['rd_dst', 'dst_reg', 'alu_wb', 'wb_loop', 'pc4']);
       if (usesRs) add([], ['rs', 'rd1_alu']);
-      control = ctl({ RegDst: 1, RegWrite: 1, ALUOp: '10' });
+      if (usesRt) add(['alusrc'], ['rt', 'rd2_alusrc', 'alusrc_alu']);
+      control = ctl({ RegDst: 1, ALUSrc: usesRt ? 0 : 'X', RegWrite: 1, ALUOp: '10' });
       const res = aluCompute(d, rsV, rtV);
       if (usesRs) values.rs = hex(rsV);
-      values.rt = hex(rtV);
+      if (usesRt) values.rt = hex(rtV);
       if (res !== null) values.alu = hex(res);
-      caption = `${name} on the single-cycle datapath. The register file reads ${usesRs ? 'two registers' : REG_NAMES[d.rt]}, the ALU ${d.klass === 'shift' ? 'shifts' : 'combines them'}, and the result is written back to ${REG_NAMES[d.rd]}; data memory sits idle.`;
+      caption = `${name} on the single-cycle datapath. The register file reads ${counts ? REG_NAMES[d.rs] : usesRs ? 'two registers' : REG_NAMES[d.rt]}, the ALU ${counts ? `counts its leading ${name === 'clz' ? 'zeros' : 'ones'}` : d.klass === 'shift' ? 'shifts it' : 'combines them'}, and the result is written back to ${REG_NAMES[d.rd]}; data memory sits idle.`;
       break;
     }
     case 'itype': case 'lui': {

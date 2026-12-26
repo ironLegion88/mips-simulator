@@ -64,6 +64,8 @@ class MipsAssembler:
         # Address counter of each section; the current section's counter lives in current_address
         self.section_address = {"text": self.base_text_address, "data": self.base_data_address}
         self.address_to_line_map = {} # Map address -> original source line number
+        self.address_to_file_map = {} # and -> its file's name, for a program made of files
+        self._file = None             # the file of the line being assembled, if it has a name
 
     def _start_pass(self):
         """Every pass starts in .text with both section counters at their base addresses."""
@@ -106,10 +108,17 @@ class MipsAssembler:
         self.in_data_segment = data
 
     def _add_error(self, line_num, message, instruction_text=""):
-        """Adds an error, preventing duplicates for the same line/message."""
-        if not any(err['line'] == line_num and err['message'] == message for err in self.errors):
+        """Adds an error in the current file, preventing duplicates for the same line/message."""
+        if not any(err['line'] == line_num and err['message'] == message for err in self._errors_here()):
              logger.debug(f"Adding error: Line {line_num}, Msg: {message}, Text: '{instruction_text}'")
-             self.errors.append({"line": line_num, "message": message, "text": instruction_text})
+             error = {"line": line_num, "message": message, "text": instruction_text}
+             if self._file is not None:
+                 error["file"] = self._file
+             self.errors.append(error)
+
+    def _errors_here(self):
+        """The errors in the current file."""
+        return [error for error in self.errors if error.get("file") == self._file]
 
     def _parse_register(self, reg_str, line_num, instruction_text):
         """Converts register name ($t0, $3, etc.) to its number."""
@@ -292,6 +301,7 @@ class MipsAssembler:
 
         logger.debug("--- Starting First Pass ---")
         for line_obj in lines_data:
+            self._file = line_obj['filename']
             line_num = line_obj['line_num']
             line = line_obj['text']
             parsed = self._parse_line(line, line_num)
@@ -410,13 +420,15 @@ class MipsAssembler:
         self.machine_code = [] # Reset machine code list (stores integers)
         self.data_segment = bytearray() # Reset data segment
         self._start_pass()
-        self.address_to_line_map = {} # Reset map for this assembly run
+        self.address_to_line_map = {} # Reset maps for this assembly run
+        self.address_to_file_map = {}
 
         logger.debug("--- Starting Second Pass ---")
 
         # --- Pass 2a: Expand Pseudo Instructions, Calculate Final Addresses, Build Data Segment ---
         logger.debug("--- Pass 2a: Expanding Pseudo-instructions, Calculating Addresses, Building Data ---")
         for parsed_line in self.parsed_lines:
+            self._file = parsed_line["filename"]
             line_num = parsed_line["line_num"]
             original_text = parsed_line["original_text"]
 
@@ -463,7 +475,7 @@ class MipsAssembler:
                     expanded_base_instructions = [parsed_line]
                 # Check unknown instructions (error added in Pass 1 or here if missed)
                 else:
-                    if not any(e['line'] == line_num and e['message'].startswith("Unknown instruction") for e in self.errors):
+                    if not any(e['line'] == line_num and e['message'].startswith("Unknown instruction") for e in self._errors_here()):
                          self._add_error(line_num, f"Unknown instruction: '{instruction_name}'", original_text)
                     expanded_base_instructions = []
 
@@ -475,11 +487,14 @@ class MipsAssembler:
                     base_instr['address'] = self.current_address
                     base_instr['original_line_num'] = line_num # Keep track for errors
                     base_instr['original_text'] = original_text # Keep track for errors
+                    base_instr['filename'] = self._file
                     if i > 0: base_instr['label'] = None # Label only applies to first expanded instruction
 
                     base_instr_addr = self.current_address # Address of this base instruction
                     final_instructions.append(base_instr)
                     self.address_to_line_map[base_instr_addr] = line_num # Map address to ORIGINAL source line
+                    if self._file is not None:
+                        self.address_to_file_map[base_instr_addr] = self._file
                     self.current_address += 4 # Each base instruction is 4 bytes
                     logger.debug(f"Pass 2a: Added base instruction '{base_instr['instruction']}' at 0x{base_instr['address']:08x}, next addr 0x{self.current_address:08x} (from line {line_num})")
 
@@ -545,6 +560,7 @@ class MipsAssembler:
         for instr_details in final_instructions:
             if self.errors: break # Stop if errors detected
 
+            self._file = instr_details["filename"]
             line_num = instr_details["original_line_num"]
             original_text = instr_details["original_text"]
             instr = instr_details["instruction"]
@@ -738,7 +754,9 @@ class MipsAssembler:
         return self.symbol_table[label_name]
 
     def assemble(self, payload):
-        """ Main method to assemble MIPS code. Payload can be a string or list of dicts. """
+        """ Main method to assemble MIPS code. Payload can be a string, or a list of files as dicts with
+        'filename' and 'content'. For files, each error has a 'file' and the result has a 'file_map',
+        because a line number alone does not say which line is meant. """
         logger.info("Starting assembly process...")
         # Clear previous state
         self.symbol_table = {}
@@ -753,12 +771,13 @@ class MipsAssembler:
         preprocessor = MipsPreprocessor()
         
         if isinstance(payload, str):
-            files = [{'filename': 'main.s', 'content': payload}]
+            files = [{'filename': None, 'content': payload}]
         else:
             files = payload
             
         processed_lines = preprocessor.preprocess(files)
-        preprocessor_errors = [{"line": err.get("line", 0), "message": err["message"], "text": err.get("text", "")}
+        preprocessor_errors = [{"line": err.get("line", 0), "message": err["message"], "text": err.get("text", ""),
+                                **({"file": err["file"]} if err.get("file") is not None else {})}
                                for err in preprocessor.errors]
 
         # Run Passes
@@ -817,17 +836,13 @@ class MipsAssembler:
         else:
              logger.info("Assembly successful.")
 
-        # --- FIX: Include address map in return ---
-        return {
+        result = {
             "machine_code": formatted_output,
             "errors": self.errors,
             "data_segment": hex_data,
-            "address_map": self.address_to_line_map, # Add the map here
+            "address_map": self.address_to_line_map,
             "entry_point": self._entry_point() if not self.errors else None,
         }
-        # --- END FIX ---
-
-    # except Exception as e:
-    #     # ... (exception handling) ...
-    #     # Return empty map on error
-    #     return {"machine_code": [], "errors": self.errors, "data_segment": "", "address_map": {}}
+        if not isinstance(payload, str):
+            result["file_map"] = self.address_to_file_map
+        return result

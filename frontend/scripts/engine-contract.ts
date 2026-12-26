@@ -96,7 +96,9 @@ export const contract: { name: string; check: (make: () => Engine, quiet: number
       assert.match((await refusal(engine.memory(0x10010000, 100_000), 'refused')).message, /between 1 and/);
       const program = await engine.assemble(PROGRAMS.tiny);
       const broken = { ...program, machine_code: program.machine_code.map((w) => ({ ...w, hex: 'not a word' })) };
-      assert.equal((await engine.load(broken)).state, 'error');
+      assert.equal((await engine.load(program)).state, 'loaded');
+      assert.match((await refusal(engine.load(broken), 'refused')).message, /^Word 1 of the machine code/);
+      assert.equal((await engine.state()).state, 'loaded'); // the program before it is still there
       const { errors } = await engine.assemble('main:\n    frobnicate $t0\n');
       assert.equal(errors.length, 1);
       engine.dispose();

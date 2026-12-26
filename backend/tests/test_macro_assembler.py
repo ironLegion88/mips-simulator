@@ -101,6 +101,16 @@ def test_comments_after_macro_lines_are_not_part_of_them():
         "addi $t0, $t0, 1", "main:", "addi $t1, $t1, 1", "addi $t2, $t2, 1", "syscall", 'print("#", $t3)']
 
 
+@pytest.mark.parametrize("content, line, message", [
+    ("nop\n%macro inc(r)\n addi r, r, 1\n%end_macro\ninc($t0, 5)", 5, "Macro 'inc' expects 1 arguments, got 2"),
+    ("nop\n%macro inc(r)\n addi r, r, 1\n", 2, "Unclosed macro definition for 'inc'"),
+    ("%macro again()\n again()\n%end_macro\nnop\nagain()", 5, "Maximum macro recursion depth exceeded."),
+])
+def test_macro_errors_have_their_line_and_file(content, line, message):
+    errors = MipsAssembler().assemble([{"filename": "a.s", "content": "nop"}, {"filename": "b.s", "content": content}])["errors"]
+    assert (errors[0]["file"], errors[0]["line"], errors[0]["message"]) == ("b.s", line, message)
+
+
 def test_a_hash_in_a_quoted_macro_argument_is_not_a_comment():
     pre = MipsPreprocessor()
     lines = pre.preprocess([{"filename": "main.s", "content":

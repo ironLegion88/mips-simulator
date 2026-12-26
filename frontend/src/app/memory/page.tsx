@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { DATA_BASE, HEAP_BASE, KERNEL_BASE, MMIO_BASE, STACK_TOP, TEXT_BASE, hex, parseAddress, segmentOf } from '@/lib/format';
+import { EngineError } from '@/lib/engine';
 import { decode } from '@/lib/mips';
 import { engine, lineForAddress, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
@@ -190,6 +191,7 @@ export default function MemoryPage() {
   const { sim, live, changeTick, regs } = useMachine();
   const [target, setTarget] = useState<number>(DATA_BASE);
   const [goto, setGoto] = useState('');
+  const [notAnAddress, setNotAnAddress] = useState<string | null>(null);
   const [view, setView] = useState<'words' | 'bytes'>('words');
   const [follow, setFollow] = useState(false);
   const [words, setWords] = useState<(number | undefined)[]>([]);
@@ -203,10 +205,11 @@ export default function MemoryPage() {
     try {
       const r = await engine.memory(base, WORDS);
       setWords(r.words); setFetchErr(null);
-    } catch {
+    } catch (e) {
       const mv = sim?.memory_view ?? {};
       setWords(Array.from({ length: WORDS }, (_, i) => mv[String(base + i * 4)]));
-      setFetchErr('The simulator could not be asked, so only the words it has already reported are shown.');
+      const why = e instanceof EngineError && e.kind === 'refused' ? `The simulator did not read this memory: ${e.message}` : 'The simulator could not be asked.';
+      setFetchErr(`${why} Only the words it has already reported are shown.`);
     }
   }, [base, sim]);
 
@@ -234,9 +237,11 @@ export default function MemoryPage() {
             <div className="flex flex-col mr-auto">
               <h2 id="view-h" className="m-0 text-[20px] font-bold tracking-[-0.01em]">{hex(base)} <span className="text-[14px] font-normal text-ink-2">in {segmentOf(base)}</span></h2>
             </div>
-            <form onSubmit={(e) => { e.preventDefault(); const a = parseAddress(goto); if (a !== null) { setFollow(false); setTarget(a); } }} className="flex items-end gap-2">
+            <form onSubmit={(e) => { e.preventDefault(); const a = parseAddress(goto); setNotAnAddress(a === null ? goto.trim() : null); if (a !== null) { setFollow(false); setTarget(a); } }} className="flex items-end gap-2">
               <label className="flex flex-col gap-1 text-[12px] text-ink-2">Go to address
-                <input value={goto} onChange={(e) => setGoto(e.target.value)} placeholder="0x10010000" className="h-9 w-40 px-2.5 rounded-lg border border-edge bg-sheet mono text-[13px] text-ink" />
+                <input value={goto} onChange={(e) => { setGoto(e.target.value); setNotAnAddress(null); }} placeholder="0x10010000" spellCheck={false}
+                  aria-invalid={notAnAddress !== null || undefined} aria-describedby={notAnAddress !== null ? 'goto-error' : undefined}
+                  className={`h-9 w-40 px-2.5 rounded-lg border bg-sheet mono text-[13px] text-ink ${notAnAddress !== null ? 'border-correction' : 'border-edge'}`} />
               </label>
               <button className="h-9 px-3 rounded-lg border border-edge bg-sheet text-[13px] hover:border-ink-3">Show</button>
             </form>
@@ -247,6 +252,11 @@ export default function MemoryPage() {
               <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} className="w-4 h-4 accent-[var(--plate)]" /> Follow $sp
             </label>
           </div>
+          {notAnAddress !== null && (
+            <p id="goto-error" role="alert" className="m-0 text-[13px] text-correction">
+              {notAnAddress ? `“${notAnAddress}” is not an address.` : 'Type an address first.'} Addresses are up to 8 hex digits, with or without 0x, such as 10010000.
+            </p>
+          )}
           <div className="flex gap-2">
             <button onClick={() => setTarget(Math.max(0, base - WORDS * 4))} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge text-[12.5px] hover:border-ink-3 hover:bg-sheet"><ArrowUp size={14} aria-hidden="true" />Lower addresses</button>
             <button onClick={() => setTarget(base + WORDS * 4)} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge text-[12.5px] hover:border-ink-3 hover:bg-sheet"><ArrowDown size={14} aria-hidden="true" />Higher addresses</button>

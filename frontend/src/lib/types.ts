@@ -83,13 +83,16 @@ export interface MachineWord {
   bit_fields?: { opcode: number; rs: number; rt: number; rd: number; shamt: number; funct: number; imm: number; addr: number };
 }
 
-export interface AsmProblem { line?: number; message: string; text?: string }
+/** `file` is there when the program was assembled from several files. */
+export interface AsmProblem { line?: number; message: string; text?: string; file?: string }
 
 export interface AssembleResult {
   machine_code: MachineWord[];
   errors: AsmProblem[];
   data_segment: string;
   address_map: Record<string, number>;
+  /** The file of each address, when the program was assembled from several. */
+  file_map?: Record<string, string>;
   /** Where execution starts: a global `main`, or null for the first instruction. */
   entry_point?: number | null;
 }

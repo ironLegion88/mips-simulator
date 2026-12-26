@@ -36,7 +36,8 @@ interface Store {
   inspector: InspectorTab;
 
   init: () => void;
-  setSource: (text: string) => void;
+  /** `breakpoints` are the lines they are on now, if the edit may have moved them. */
+  setSource: (text: string, breakpoints?: number[]) => void;
   openExample: (id: string) => void;
   newFile: () => void;
   assemble: () => Promise<AssembleResult | null>;
@@ -162,17 +163,12 @@ export const useStudio = create<Store>((set, get) => {
     if (get().sim) set({ sim: null, prev: null, loadedFor: null });
   };
 
-  /** Loads an assembled program. A rejected load comes back as a state with `state: 'error'`, not a thrown error. */
-  const loadProgram = async (r: AssembleResult, source: string): Promise<boolean> => {
+  /** Loads an assembled program, or throws and leaves the machine as it was. */
+  const loadProgram = async (r: AssembleResult, source: string): Promise<void> => {
     lostLink = null;
     const s = await engine.load(r);
-    if (s.state === 'error') {
-      set({ loadedFor: null, prev: null, sim: s, changeTick: get().changeTick + 1, notice: { kind: 'error', text: s.error ?? 'The simulator could not load the program.' } });
-      return false;
-    }
     set({ loadedFor: source, prev: null, sim: s, changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
     await syncBreakpoints();
-    return true;
   };
 
   return {
@@ -211,9 +207,10 @@ export const useStudio = create<Store>((set, get) => {
       void get().assemble();
     },
 
-    setSource: (text) => {
-      set({ source: text });
-      const { fileName, exampleId, breakpoints } = get();
+    setSource: (text, lines) => {
+      const { fileName, exampleId, breakpoints: before } = get();
+      const breakpoints = lines && lines.join() !== before.join() ? lines : before;
+      set({ source: text, breakpoints });
       safeSet(SOURCE_KEY, JSON.stringify({ fileName, source: text, exampleId, breakpoints }));
       if (assembleTimer) clearTimeout(assembleTimer);
       assembleTimer = setTimeout(() => { void get().assemble(); }, 450);
@@ -269,7 +266,7 @@ export const useStudio = create<Store>((set, get) => {
         if (n && !get().notice?.offline) set({ notice: { kind: 'error', text: `Fix ${n === 1 ? 'the error' : `the ${n} errors`} in the editor before running.` } });
         return false;
       }
-      try { return await loadProgram(r, get().source); } catch (e) { fail(e); return false; }
+      try { await loadProgram(r, get().source); return true; } catch (e) { fail(e); return false; }
     },
 
     // The shortcuts come here too, when the buttons are disabled
@@ -380,7 +377,7 @@ export const useStudio = create<Store>((set, get) => {
         const r = await get().assemble();
         if (!r) { lostLink = p; return; }
         if (get().source !== ex.source) return;
-        if (!(await loadProgram(r, ex.source))) return;
+        await loadProgram(r, ex.source);
         const s = get().sim as SimState;
         const inputs = (p.get('input') ?? '').split(',').filter((v) => v.length);
         const target = Math.min(5000, Math.max(0, Math.floor(Number(p.get('step') ?? 0)) || 0));

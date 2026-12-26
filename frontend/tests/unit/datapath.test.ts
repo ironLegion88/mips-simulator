@@ -24,6 +24,25 @@ describe('the single-cycle datapath', () => {
     expect(nextPc).toBe(PC + 4);
   });
 
+  it('counts leading bits of one register', () => {
+    const clz = path(0x71005020, { [T0]: 0xff }), clo = path(0x71005021, { [T0]: -2 }); // clz $t2, $t0; clo $t2, $t0
+    expect(clz.values).toMatchObject({ rs: '0x000000FF', alu: '0x00000018' });
+    expect(clo.values).toMatchObject({ rs: '0xFFFFFFFE', alu: '0x0000001F' });
+    for (const { values, wires, caption } of [clz, clo]) {
+      expect(values.rt).toBeUndefined();
+      expect(wires).toContain('rd1_alu');
+      expect(wires).not.toContain('rt');
+      expect(caption).toContain('reads $t0, the ALU counts its leading');
+    }
+  });
+
+  it('shows what the ALU makes of every instruction that writes its result to rd', () => {
+    const silent = golden.filter(({ word }) => ['rtype', 'shift'].includes(decode(word).klass) && path(word).values.alu === undefined);
+    expect(silent).toEqual([]);
+    expect(path(0x01285004, { [T0]: 1, [T1]: 33 }).values.alu).toBe('0x00000002'); // sllv $t2, $t0, $t1 uses the low five bits
+    expect(path(0x01285007, { [T0]: -8, [T1]: 1 }).values.alu).toBe('0xFFFFFFFC'); // srav
+  });
+
   it('reads data memory for a load and writes the word back', () => {
     const { units, wires, control, values } = path(0x8fa8fffc, { [SP]: 0x7fffeff0 }, { 0x7fffefec: 42 }); // lw $t0, -4($sp)
     expect(units).toContain('dm');

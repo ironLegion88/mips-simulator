@@ -20,7 +20,7 @@ import uuid
 
 from backend.mips_assembler import MipsAssembler
 from backend.mips_disassembler import MipsDisassembler
-from backend.mips_simulator import MAX_STEPS, MipsSimulator
+from backend.mips_simulator import MAX_STEPS, LoadError, MipsSimulator
 from backend.timing_model import ConfigError
 
 logger = logging.getLogger(__name__)
@@ -117,10 +117,11 @@ class Session:
         entry = data.get("entry_point")
         entry = int(entry) if entry is not None else None
         try:
-            loaded = self.simulator.load_program(words, data["data_segment"], entry_point=entry)
-        finally:
-            self._end_run()
-        return 200 if loaded else 400, self._state()
+            self.simulator.load_program(words, data["data_segment"], entry_point=entry)
+        except LoadError as e:
+            return 400, {"error": str(e)}
+        self._end_run()
+        return 200, self._state()
 
     def _step(self, data):
         if self.simulator.state not in ("loaded", "paused", "input_wait"):
