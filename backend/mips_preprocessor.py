@@ -1,10 +1,14 @@
 import re
 import logging
 
+from backend.isa.mips32._table import INSTRUCTIONS
+
 logger = logging.getLogger(__name__)
 
 _EQV_RE = re.compile(r'^\s*(?:[A-Za-z_]\w*\s*:\s*)?\.eqv(?:\s+(.*))?$', re.IGNORECASE)
-_EQV_OPERANDS_RE = re.compile(r'^([A-Za-z_]\w*)\s*,?\s*(.*)$')
+_EQV_OPERANDS_RE = re.compile(r'^([^\s,]+)\s*,?\s*(.*)$')
+_EQV_NAME_RE = re.compile(r'[A-Za-z_]\w*')
+_MNEMONICS = {entry["name"] for entry in INSTRUCTIONS}
 _MAX_EQV_ROUNDS = 32
 
 
@@ -85,6 +89,12 @@ class MipsPreprocessor:
             self._add_error(".eqv needs a name and a value, as in '.eqv SIZE 10'", line_obj)
             return
         name, value = m.group(1), m.group(2).strip()
+        if name.lower() in _MNEMONICS:
+            self._add_error(f"'{name}' is an instruction, so it cannot be a name in .eqv", line_obj)
+            return
+        if not _EQV_NAME_RE.fullmatch(name):
+            self._add_error(f"'{name}' cannot be a name in .eqv: use letters, digits and _", line_obj)
+            return
         if any(value[s:e] == name for s, e in _identifiers(value)):
             self._add_error(f"Cannot substitute {name} for itself in .eqv directive", line_obj)
         elif name in symbols and symbols[name] != value:
