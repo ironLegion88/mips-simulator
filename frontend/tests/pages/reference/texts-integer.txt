@@ -254,6 +254,10 @@ Always not taken
 Always taken
 1-bit history
 2-bit saturating
+Branches resolved in
+ID EX MEM
+Cycles to multiply
+Cycles to divide
 IF
 sw $a0, 0($sp)
 ID
@@ -285,7 +289,7 @@ IM Reg ALU DM Reg IM Reg ALU DM Reg IM
 flushed
 IM Reg ALU DM Reg IM Reg ALU DM Reg IM Reg ALU DM Reg
 Scroll sideways for the rest of the pipeline.
-Figure 2. The last 12 instructions through the five-stage pipeline, one column per clock cycle; the highlighted column is cycle 32. A shaded half of Reg means read (right) or write (left), a shaded DM means memory is used, and a stall stretches as long as it lasts.
+Figure 2. The last 12 instructions through the five-stage pipeline, one column per clock cycle; the highlighted column is cycle 32. A shaded half of Reg means read (right) or write (left), a shaded DM means memory is used, and a stage that takes several cycles is as long as it lasts.
 [Single-cycle datapath for slti $t0, $a0, 2. slti on the single-cycle datapath. The register file reads $a0, the ALU combines it with the sign-extended immediate, and the result is written back to $t0; data memory sits idle.]
 [Control signals]
 [Pipeline occupancy at cycle 32]
@@ -459,9 +463,14 @@ direct-mapped
 2-way
 4-way
 8-way
+Replacement
+LRU
+FIFO
+random
 Write policy
 write-back
 write-through
+Miss penalty, in cycles
 Cache statistics
 Accesses 6 Hit rate 66.7%
 Hits 4 Misses 2
@@ -479,6 +488,7 @@ Sets holding data
 Set Way 0 Way 1
 126 0FFFFDdirty empty
 127 0FFFFDdirty empty
+In a full set, a miss replaces the block that was used longest ago (least recently used). It is marked “next”.
 [Address space]
 [Show as]
 [Cache]
@@ -488,11 +498,15 @@ Set Way 0 Way 1
 Run profile
 25 instructions in 36 cycles on the five-stage pipeline. Change a setting, run again and compare.
 Forwarding
-Predictor
+Branch predictor
 Always not taken
 Always taken
 1-bit history
 2-bit saturating
+Branches resolved in
+ID EX MEM
+Cycles to multiply
+Cycles to divide
 Table 1. Where the cycles went. One instruction finishes per cycle when nothing gets in the way; every other cycle is lost to a stall, a flush or filling the pipeline.
 Cycles spent on Cycles Share
 Finishing an instruction

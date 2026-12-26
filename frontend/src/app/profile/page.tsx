@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import PipelineSettings from '@/components/figure/PipelineSettings';
 import Page from '@/components/shell/Page';
 import Sideways from '@/components/ui/Sideways';
 import { lineForAddress, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import { hex } from '@/lib/format';
-import type { SimConfig } from '@/lib/types';
+import { lostCycles } from '@/lib/timing';
 
 const MIX_LABEL: Record<string, string> = {
   alu: 'ALU and immediate', load: 'Loads', store: 'Stores', branch: 'Branches', jump: 'Jumps and calls',
@@ -26,7 +27,6 @@ export default function ProfilePage() {
   const sim = useStudio((s) => s.sim);
   const { assembled, sourceLines } = useMachine();
   const st = sim?.stats;
-  const cfg = sim?.config;
 
   if (!st) {
     return (
@@ -37,7 +37,6 @@ export default function ProfilePage() {
     );
   }
 
-  const fill = Math.max(0, st.cycles - st.instructions - st.stalls - st.flushes);
   const lost = st.cycles - st.instructions;
   const mixEntries = Object.entries(st.mix).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   const mixMax = Math.max(1, ...mixEntries.map(([, n]) => n));
@@ -53,23 +52,12 @@ export default function ProfilePage() {
             <h1 className="m-0 text-[24px] font-bold tracking-[-0.01em]">Run profile</h1>
             <p className="m-0 text-[14px] text-ink-2 max-w-[68ch]">{st.instructions} instructions in {st.cycles} cycles on the five-stage pipeline{sim?.state === 'running' ? ', still running' : ''}. Change a setting, run again and compare.</p>
           </div>
-          {cfg && (
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="inline-flex items-center gap-2 text-[13.5px] cursor-pointer">
-                <input type="checkbox" checked={cfg.forwarding} onChange={(e) => void useStudio.getState().setConfig({ forwarding: e.target.checked })} className="w-4 h-4 accent-[var(--plate)]" /> Forwarding
-              </label>
-              <label className="inline-flex items-center gap-2 text-[13.5px]">Predictor
-                <select value={cfg.predictor} onChange={(e) => void useStudio.getState().setConfig({ predictor: e.target.value as SimConfig['predictor'] })} className="h-9 px-2.5 rounded-lg border border-edge bg-sheet text-[13.5px]">
-                  <option value="not-taken">Always not taken</option><option value="taken">Always taken</option><option value="1bit">1-bit history</option><option value="2bit">2-bit saturating</option>
-                </select>
-              </label>
-            </div>
-          )}
+          <PipelineSettings />
         </header>
 
         <section aria-labelledby="t1" className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-x-12 gap-y-8">
           <div className="flex flex-col gap-3">
-            <p id="t1" className="caption m-0"><b>Table 1.</b> Where the cycles went. One instruction finishes per cycle when nothing gets in the way; every other cycle is lost to a stall, a flush or filling the pipeline.</p>
+            <p id="t1" className="caption m-0"><b>Table 1.</b> Where the cycles went. One instruction finishes per cycle when nothing gets in the way; every other cycle is lost to a stall, a flush{st.waits && ', a cache miss, a slow instruction'} or filling the pipeline.</p>
             <div className="flex h-5 gap-[2px]" role="img" aria-label={`${st.instructions} useful cycles and ${lost} lost cycles`}>
               <div className="rounded-l" style={{ flex: Math.max(st.instructions, 0.0001), background: 'var(--control)' }} />
               {lost > 0 && <div className="rounded-r" style={{ flex: lost, background: 'repeating-linear-gradient(135deg, var(--ink-3) 0 2px, var(--rule-2) 2px 5px)' }} />}
@@ -78,9 +66,9 @@ export default function ProfilePage() {
               <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 font-semibold">Cycles spent on</th><th className="py-2 font-semibold text-right">Cycles</th><th className="py-2 font-semibold text-right">Share</th></tr></thead>
               <tbody>
                 <tr className="border-b border-rule"><td className="py-2 flex items-center gap-2"><span className="w-3 h-3 rounded-sm" style={{ background: 'var(--control)' }} />Finishing an instruction</td><td className="py-2 text-right mono">{st.instructions}</td><td className="py-2 text-right mono">{pct(st.instructions)}</td></tr>
-                <tr className="border-b border-rule"><td className="py-2 pl-5">Stalls, waiting for a value</td><td className="py-2 text-right mono">{st.stalls}</td><td className="py-2 text-right mono">{pct(st.stalls)}</td></tr>
-                <tr className="border-b border-rule"><td className="py-2 pl-5">Flushes after jumps and mispredicted branches</td><td className="py-2 text-right mono">{st.flushes}</td><td className="py-2 text-right mono">{pct(st.flushes)}</td></tr>
-                <tr className="border-b border-rule"><td className="py-2 pl-5">Filling the pipeline</td><td className="py-2 text-right mono">{fill}</td><td className="py-2 text-right mono">{pct(fill)}</td></tr>
+                {lostCycles(st).map((l) => (
+                  <tr key={l.to} className="border-b border-rule"><td className="py-2 pl-5">{l.to}</td><td className="py-2 text-right mono">{l.cycles}</td><td className="py-2 text-right mono">{pct(l.cycles)}</td></tr>
+                ))}
                 <tr><td className="py-2 font-semibold">Total · cycles per instruction</td><td className="py-2 text-right mono font-semibold">{st.cycles}</td><td className="py-2 pl-4 text-right mono font-semibold whitespace-nowrap">CPI {st.cpi?.toFixed(2) ?? '—'}</td></tr>
               </tbody>
             </table>
@@ -131,7 +119,7 @@ export default function ProfilePage() {
         </section>
 
         <section aria-labelledby="t6" className="flex flex-col gap-3">
-          <p id="t6" className="caption m-0"><b>Table 6.</b> Hot spots: the lines that cost the most cycles, and how many of these went to stalls and flushes. <Link href="/">Open Code</Link> to step through them.</p>
+          <p id="t6" className="caption m-0"><b>Table 6.</b> Hot spots: the lines that cost the most cycles, and how many of these went to stalls{st.waits ? ', flushes, cache misses and slow instructions' : ' and flushes'}. <Link href="/">Open Code</Link> to step through them.</p>
           {st.hot.length === 0 ? <p className="text-[13px] text-ink-3">Nothing has run yet.</p> : (
             <Sideways label="Hot spots" rest="the table">
               <table className="w-full sm:min-w-[640px] border-collapse border-y-2 border-ink text-[14px]">

@@ -59,6 +59,12 @@ export function parseAddress(text: string): number | null {
   return /^[0-9a-f]{1,8}$/.test(digits) ? parseInt(digits, 16) : null;
 }
 
+/** A whole number typed by hand, or null if it is not one from `min` to `max`. */
+export function parseWhole(text: string, min: number, max: number): number | null {
+  const n = /^\d+$/.test(text.trim()) ? Number(text) : NaN;
+  return n >= min && n <= max ? n : null;
+}
+
 /** What each kind of read syscall waits for, with an example where one helps. */
 const WANTED: Record<string, [what: string, like?: string]> = {
   int: ['an integer', '5 or -12'], float: ['a decimal number', '3.75'], double: ['a decimal number', '3.75'], string: ['a line of text'], char: ['a single character'],

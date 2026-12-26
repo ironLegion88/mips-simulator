@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { createEngine, EngineError, type EngineStatus } from './engine';
 import { isaOf } from '@/isa';
 import type { Example } from '@/isa/types';
-import type { AsmProblem, AssembleResult, SimConfig, SimState } from './types';
+import type { AsmProblem, AssembleResult, ConfigPatch, SimState } from './types';
 
 /** The inspector's tabs for what every machine has. The instruction set adds its own: IsaModule.panels. */
 export const TABS = [
@@ -66,7 +66,7 @@ interface Store {
   reset: () => Promise<void>;
   provideInput: (value: string) => Promise<void>;
   toggleBreakpoint: (line: number) => void;
-  setConfig: (c: Partial<SimConfig>) => Promise<void>;
+  setConfig: (c: ConfigPatch) => Promise<void>;
   restartEngine: () => void;
   setTheme: (t: Theme) => void;
   setInspector: (t: string) => void;

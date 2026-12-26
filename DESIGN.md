@@ -345,6 +345,7 @@ Learn filters its examples by topic with a row of toggle buttons that wraps: 32p
 
 ### Inputs / Fields
 - **Style:** sheet fill, 1px control-edge border, 8px radius, 36 or 40px tall; mono for addresses and values, sans for search. Selects match.
+- **Settings:** a select or a number stands under its name (12px, ink-2), in a row that wraps or in two columns (`components/ui/Fields.tsx`). A number is taken on Enter, on leaving the field and at each step of the arrow keys, not while it is typed; one that is out of range goes back to what it was, and a notice says what the field takes.
 - **Focus:** the same outline as a button. The console's input while the program waits has a control-blue border and a 2px control-blue ring at 20%, focused or not.
 
 ### Navigation
@@ -382,11 +383,11 @@ The live single-cycle datapath, an SVG on a 940 by 440 plate, in a compact varia
 ### Multi-Cycle Pipeline Diagram
 A textbook multi-cycle pipeline diagram: one row per instruction (mono label), one 62px column per clock cycle, columns divided by rules.
 - **Glyphs:** IM, Reg, ALU, DM and Reg (write-back) drawn as small units (42 by 24px, 2px radius) with the ALU as the notched trapezoid. A shaded right half of Reg means a register read, a shaded left half a write, a fully shaded DM a memory access, all in rule-strong.
-- **Width:** as many columns as its instructions take. It scrolls sideways like the datapath figure and the current cycle comes into view; the names stand beside what scrolls (228px, 128px on phones), so that every row keeps its name.
+- **Width:** as many columns as its instructions take, except that a stretch of more than 8 cycles in which nothing moves shrinks to three: its first cycle, a break under "…" and its last cycle. The break crosses all rows, so what is above each other still happens at the same time; each block that it crosses is cut by two slanted strokes with paper between them. It scrolls sideways like the datapath figure and the current cycle comes into view; the names stand beside what scrolls (228px, 128px on phones), so that every row keeps its name.
 - **Stages above it:** five tiles, IF to WB, name the instruction in each stage of the current cycle: sheet fill and a 1px rule-strong border (8px radius), dashed and in ink-3 italics when the stage is empty or holds a bubble.
 - **Current cycle:** the column takes the control tint, its number turns ink, and an ink rule closes it on the right.
-- **Stalls:** length is duration. A stalled decode stretches from its own column to the one before EX, filled with correction tint and outlined in correction red, with "held n" in mono 11px correction red at 600 weight, right-aligned 7px inside the block's right edge.
-- **Flushes:** the instruction is struck through in ink-3, its one glyph is drawn like an idle unit of the datapath, and a red "flushed" note follows it.
+- **Stages of several cycles:** length is duration. The block stretches from the column in which the instruction enters the stage to the one before the next stage, with "held n" (the cycles after the first) in mono 11px, right-aligned 7px inside its right edge. Where the instruction waits for an operand, a cache or a slow unit, the block is filled with correction tint and outlined in correction red, with the count in red at 600 weight. Where it only waits for the instruction ahead, it keeps the fill and the outline of a glyph, with the count in ink-2, so that red shows the cause and not all that stands behind it.
+- **Flushes:** the instruction is struck through in ink-3, each stage it reached is drawn like an idle unit of the datapath, and a red "flushed" note follows the last one.
 
 ## Do's and Don'ts
 
