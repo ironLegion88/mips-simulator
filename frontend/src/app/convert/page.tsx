@@ -21,7 +21,7 @@ function download(name: string, text: string) {
 }
 
 export default function ConvertPage() {
-  const { decode, language, environment: { start: { text: first } } } = useIsa();
+  const { decode, language, sampleWords, environment: { start: { text: first } } } = useIsa();
   const storeSource = useStudio((s) => s.source);
   const fileName = useStudio((s) => s.fileName);
   const [dir, setDir] = useState<'asm' | 'dis'>('asm');
@@ -33,7 +33,7 @@ export default function ConvertPage() {
   const [format, setFormat] = useState<Fmt>('hex');
   const [sel, setSel] = useState(0);
   const text = useRef<HTMLTextAreaElement>(null);
-  const [hexIn, setHexIn] = useState('0x23BDFFF8\n0xAFBF0004\n0xAFA40000\n0x28880002\n0x11000003');
+  const [hexIn, setHexIn] = useState(sampleWords);
   const [disOut, setDisOut] = useState<{ word: number; text: string }[]>([]);
   // A text the simulator could not answer for is sent again when the simulator is back
   const ready = useStudio((s) => s.engineStatus.phase === 'ready');
