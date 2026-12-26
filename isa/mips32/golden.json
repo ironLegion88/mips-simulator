@@ -93,7 +93,7 @@
     {"name": "cvt.w.s", "word": 1174421924, "operands": {"fd": 6, "fs": 8}},
     {"name": "cvt.w.d", "word": 1176519076, "operands": {"fd": 6, "fs": 8}},
     {"name": "syscall", "word": 12, "operands": {}},
-    {"name": "break", "word": 13, "operands": {}},
+    {"name": "break", "word": 67108685, "operands": {"code": 1048573}},
     {"name": "mfc0", "word": 1074151424, "operands": {"rt": 6, "rd": 8}},
     {"name": "mtc0", "word": 1082540032, "operands": {"rt": 6, "rd": 8}},
     {"name": "eret", "word": 1107296280, "operands": {}},

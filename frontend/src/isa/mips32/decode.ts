@@ -90,7 +90,7 @@ function render(type: string, value: number, inRtl = false): string {
   const t = T.operand_types[type];
   switch (t.kind) {
     case 'register': return t.file === 'fpr' ? f(value) : t.file === 'cp0' ? `$${value}` : r(value);
-    case 'immediate': return isSigned(t) || (t.bits ?? 0) < 16 ? String(value) : hex(value, Math.ceil((t.bits ?? 32) / 4));
+    case 'immediate': return isSigned(t) || t.bits !== 16 ? String(value) : hex(value, 4); // shift amounts and break's code are counts and numbers
     case 'pcrel': return inRtl ? String(value) : offset(value);
     case 'pseudodirect': return hex(value * (t.scale ?? 1));
     default: return String(value);
@@ -106,6 +106,8 @@ function fill(template: string, spec: InstrSpec, word: number, inRtl: boolean, p
 }
 
 function textOf(spec: InstrSpec, word: number): string {
+  const values = operandValues(spec, word);
+  if (spec.operands.every(([name]) => values[name] === spec.defaults[name])) return spec.name; // break without a code
   return spec.syntax ? `${spec.name} ${fill(spec.syntax, spec, word, false, /([A-Za-z_]\w*)/g)}` : spec.name;
 }
 
@@ -186,6 +188,11 @@ function cop0Fields(b: Bits, mnemonic: string): Field[] {
   ];
 }
 
+/** break, whose code is for whoever handles the exception. */
+const codeFields = (b: Bits, mnemonic: string): Field[] => [
+  cut(b, label('op'), 31, 26, 'ctl', T.opcode_names[b.op]), cut(b, 'code', 25, 6, 'imm', String((b.word >>> 6) & 0xfffff)), cut(b, 'funct', 5, 0, 'ctl', mnemonic),
+];
+
 /** Moves between general and floating-point registers. */
 const fmoveFields = (b: Bits, mnemonic: string): Field[] => [
   cut(b, label('op'), 31, 26, 'ctl', T.opcode_names[b.op]), cut(b, 'fmt', 25, 21, 'ctl', mnemonic),
@@ -205,6 +212,7 @@ function fieldsOf(spec: InstrSpec, b: Bits): Field[] {
     case 'I': return iFields(b, spec.name, r(b.rt), immediateNote(spec, b, true));
     case 'REGIMM': return iFields(b, spec.name, 'condition', immediateNote(spec, b));
     case 'FR': return frFields(b, ...splitFp(spec.name));
+    case 'CODE': return codeFields(b, spec.name);
     case 'FMEM': return iFields(b, spec.name, f(b.rt), immediateNote(spec, b)).map((x) => (x.name === 'rt' ? { ...x, name: 'ft' } : x));
     case 'FMOVE': return fmoveFields(b, spec.name);
     case 'FBRANCH': return fbranchFields(b, immediateNote(spec, b, true));

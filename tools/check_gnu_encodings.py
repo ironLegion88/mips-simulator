@@ -36,6 +36,7 @@ KNOWN = {
 GNU_SPELLING = {
     "div": "div $zero, {}",      # two-operand div is a macro with divide-by-zero checks in GNU as
     "divu": "divu $zero, {}",
+    "break": "break 1023, 1021",  # GNU as takes the code in two halves of 10 bits
 }
 
 

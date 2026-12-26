@@ -22,6 +22,7 @@ with open(os.path.join(HERE, "fixtures", "legacy_instruction_tables.json"), enco
     LEGACY = json.load(_f)
 PY = LEGACY["python"]
 TS = LEGACY["typescript"]
+PY["R_TYPE_FORMATS"]["break"] = ["code"]        # an operand it has gained since
 
 # Instructions added to the table after the hand-written tables were frozen
 ADDED = {"clz", "clo"}
@@ -59,7 +60,7 @@ def by_value(entries, value):
     return keys_as_str(out)
 
 
-SPECIAL = of_format("R", op=0)
+SPECIAL = of_format("R", "CODE", op=0)
 SPECIAL2 = [e for e in of_format("R") if field(e, "op") != 0]
 ITYPE = of_format("I", "REGIMM")
 COP1_ARITH = of_format("FR")
