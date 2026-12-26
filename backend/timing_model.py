@@ -193,9 +193,9 @@ class InstrInfo:
         return (pc + 4 + (self.simm << 2)) & MASK32
 
 
-# Timing ids of registers an instruction uses without naming them ("file.register" in the table).
+# Timing ids of registers an instruction uses without naming them ("file.number" in the table).
 # CP0 registers are not tracked.
-_IMPLICIT_REGISTER = {"hilo.hi": REG_HI, "hilo.lo": REG_LO, "fcc.0": REG_FCC}
+_IMPLICIT_REGISTER = {"hilo.0": REG_HI, "hilo.1": REG_LO, "fcc.0": REG_FCC}
 
 
 def _register_ids(file, number, pair=False):

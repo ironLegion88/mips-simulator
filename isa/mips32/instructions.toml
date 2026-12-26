@@ -1,20 +1,24 @@
 # The MIPS32 instruction table: the one place that says how each instruction is encoded, which
 # operands it takes, which registers it reads and writes, and how it is described to learners.
+# The registers themselves are in registers.toml; memory, exceptions and syscalls in environment.toml.
 #
-# Nothing reads this file at run time. `python tools/gen_isa.py` turns it into
+# Nothing reads these files at run time. `python tools/gen_isa.py` turns them into
 #     backend/isa/mips32/_table.py                (Python)
 #     frontend/src/isa/mips32/table.generated.ts  (TypeScript)
 #     isa/mips32/table.json                       (JSON, for other tools)
-# and CI runs `python tools/gen_isa.py --check` to make sure those files match this one.
+# and CI runs `python tools/gen_isa.py --check` to make sure those files match these.
 #
 # Schema
 # ------
 # [isa]            id, name, word_bits, byte_order, and the vocabularies used below:
-#                  register_files  names usable as "file.register" in reads and writes
 #                  classes         instruction classes, as the timing model counts them in its mix
 #                  paths           how the single-cycle datapath figure routes the instruction
 #                  field_labels    longer names for fields on the Convert page
 #                  opcode_names    names of opcode groups that are not one instruction
+#                  unmatched_classes
+#                                  the class of a word with the opcode of such a group that matches no
+#                                  instruction; the timing model gives it the group's name. A word with
+#                                  any other opcode is then "unknown", and of class "other".
 #
 # [formats.NAME]   fields   name = "hi:lo" bit range; a field split across the word is a list of
 #                           "hi:lo>vhi:vlo" pieces, each saying which value bits it holds
@@ -42,11 +46,13 @@
 #   defaults       leading operands that may be left out, and their values (jalr's rd = 31)
 #   leading        an optional extra first operand of a condition type, checked and then dropped
 #   reads, writes  register operands, or "file.register" for registers the instruction uses without
-#                  naming them ("gpr.31", "hilo.hi", "fcc.0"). These are the hazard sets the timing
-#                  model uses, in the order it reads them; they are not a complete list of effects
+#                  naming them ("gpr.31", "hilo.hi", "fcc.0"), by a number or a name in
+#                  registers.toml; the generated tables always have the number. These are the hazard
+#                  sets the timing model uses, in the order it reads them; they are not a complete
+#                  list of effects
 #                  (syscall's is approximate, and CP0 registers are not tracked).
 #   class, path    entries of [isa] classes and paths
-#   traps          exceptions the instruction can raise
+#   traps          exceptions the instruction can raise, each a `trap` in environment.toml
 #   memory         size in bytes, and whether a load sign-extends
 #   origin         the architecture revision that introduced it
 #   group, does, note
@@ -63,12 +69,12 @@ id = "mips32"
 name = "MIPS32"
 word_bits = 32
 byte_order = "little"
-register_files = ["gpr", "fpr", "hilo", "fcc", "cp0"]
 classes = ["alu", "load", "store", "branch", "jump", "muldiv", "fp", "syscall", "other"]
 paths = ["rtype", "shift", "itype", "lui", "load", "store", "branch", "jump", "jal", "jr", "jalr", "syscall",
          "muldiv", "mfhilo", "mthilo", "fp", "fpload", "fpstore", "cop0", "nop"]
 field_labels = { op = "opcode", imm = "immediate" }
 opcode_names = { "0x00" = "SPECIAL", "0x01" = "REGIMM", "0x10" = "COP0", "0x11" = "COP1", "0x1c" = "SPECIAL2" }
+unmatched_classes = { "0x10" = "other", "0x11" = "fp" }
 
 [formats.R]
 fields = { op = "31:26", rs = "25:21", rt = "20:16", rd = "15:11", shamt = "10:6", funct = "5:0" }

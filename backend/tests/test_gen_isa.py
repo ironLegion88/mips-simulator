@@ -1,5 +1,6 @@
 # backend/tests/test_gen_isa.py
 """tools/gen_isa.py: schema checks, and fields split across the word (as RISC-V encodes them)."""
+import json
 import copy
 
 import pytest
@@ -10,10 +11,27 @@ from tools.gen_isa import SchemaError, build
 
 
 def rv32i():
-    """A two-instruction RV32I table: its branch and jump immediates are split across the word."""
+    """A two-instruction RV32I table: its branch and jump immediates are split across the word. Its registers
+    and environment differ from MIPS32's too: a file with gaps, and the syscall number in a7."""
     return {
         "isa": {"id": "rv32i", "name": "RV32I", "word_bits": 32, "byte_order": "little",
-                "register_files": ["x"], "classes": ["branch", "jump"], "paths": ["branch", "jal"]},
+                "classes": ["branch", "jump"], "paths": ["branch", "jal"]},
+        "file": [
+            {"id": "x", "count": 32, "width": 32, "names": [f"x{i}" for i in range(32)], "zero": 0, "timing_base": 0,
+             "at_load": {"2": 0x7fffeffc}, "pointers": {"stack": 2}, "roles": {"0": "always zero", "1-31": "general"}},
+            {"id": "csr", "count": 4096, "width": 32, "names": {"773": "mtvec", "833": "mepc", "834": "mcause"},
+             "numeric": ""},
+        ],
+        "syscall_number": "x.17",
+        "start": {"text": 0x00400000, "data": 0x10010000, "heap": 0x10040000},
+        "segment": [{"id": "text", "first": 0x00400000, "last": 0x0fffffff, "access": ["fetch"]},
+                    {"id": "data", "first": 0x10000000, "last": 0x7fffffff, "access": ["load", "store"]}],
+        "region": [{"id": "data", "label": ".data", "first": 0x10000000, "base": 0x10010000, "pointer": "x.x2"},
+                   {"id": "text", "label": ".text", "first": 0, "base": 0x00400000, "pointer": "pc"}],
+        "exceptions": {"vector": 0x00400000, "cause": [{"code": 8, "name": "ecall", "text": "environment call",
+                                                       "trap": "ecall"}]},
+        "syscall": [{"number": 1, "name": "PrintInt", "args": "a0 = integer"},
+                    {"number": 5, "name": "ReadInt", "result": "a0 = integer", "input": "int"}],
         "formats": {
             "B": {"fields": {"imm": ["31:31>12", "30:25>10:5", "11:8>4:1", "7:7>11"], "rs2": "24:20",
                              "rs1": "19:15", "funct3": "14:12", "opcode": "6:0"},
@@ -78,15 +96,14 @@ def test_split_field_pieces():
     assert gen_isa.parse_field("f", "17") == ((17, 17, 0),)
 
 
-def test_toml_source_builds():
-    tomllib = pytest.importorskip("tomllib")
-    raw = tomllib.loads("""
+def test_toml_source_builds(tmp_path):
+    pytest.importorskip("tomllib")
+    (tmp_path / "instructions.toml").write_text("""
 [isa]
 id = "rv32i"
 name = "RV32I"
 word_bits = 32
 byte_order = "little"
-register_files = ["x"]
 classes = ["jump"]
 paths = ["jal"]
 
@@ -108,8 +125,67 @@ writes = ["rd"]
 class = "jump"
 path = "jal"
 """)
-    table = build(raw)
+    (tmp_path / "registers.toml").write_text("""
+[[file]]
+id = "x"
+count = 4
+width = 32
+names = ["zero", "ra", "sp", "gp"]
+zero = 0
+
+[file.roles]
+0 = "always zero"
+1-3 = "general"
+
+[[file]]
+id = "csr"
+count = 4096
+width = 32
+names = { 773 = "mtvec" }
+""")
+    with pytest.raises(SchemaError, match="environment.toml: missing"):
+        gen_isa.load(str(tmp_path))
+    environment = """
+syscall_number = "x.gp"
+
+[start]
+text = 0
+data = 0x1000
+heap = 0x2000
+
+[[segment]]
+id = "all"
+first = 0
+last = 0xffff
+access = ["load", "store", "fetch"]
+
+[[region]]
+id = "all"
+label = "all"
+first = 0
+
+[exceptions]
+vector = 0
+
+[[exceptions.cause]]
+code = 1
+name = "one"
+text = "the only one"
+
+[[syscall]]
+number = 1
+name = "exit"
+"""
+    (tmp_path / "environment.toml").write_text(environment)
+    table = build(gen_isa.load(str(tmp_path)))
     assert encode(table, "jal", [1, 2048]) == 0x001000ef
+    assert table["registers"]["x"]["roles"] == {0: "always zero", 1: "general", 2: "general", 3: "general"}
+    assert table["registers"]["csr"]["names"] == {773: "mtvec"}
+    assert table["environment"]["syscalls"][0]["name"] == "exit"
+
+    (tmp_path / "environment.toml").write_text(environment + "\n[isa]\nid = 'other'\n")
+    with pytest.raises(SchemaError, match=r"\['isa'\] is in another"):
+        gen_isa.load(str(tmp_path))
 
 
 def test_rendered_python_is_the_table():
@@ -126,7 +202,14 @@ def test_rendered_python_is_the_table():
 
     assert plain(namespace["INSTRUCTIONS"]) == plain(table["instructions"])
     assert plain([[m, sorted(d.items())] for m, d in namespace["DECODE"]]) == plain(table["decode"])
-    assert "export const RV32I: IsaTable" in gen_isa.render_ts(table, "test")
+    assert plain(namespace["REGISTERS"]) == table["registers"]
+    assert plain(namespace["ENVIRONMENT"]) == table["environment"]
+    written = json.loads(gen_isa.render_json(table, "test"))
+    assert written.pop("generated_from") == "test"
+    assert written == json.loads(json.dumps(table))
+    typescript = gen_isa.render_ts(table, "test")
+    for name in ("RV32I: IsaTable", "REGISTERS: Readonly<Record<string, RegisterFileSpec>>", "ENVIRONMENT: Environment"):
+        assert f"export const {name} = {{" in typescript
 
 
 def broken(change):
@@ -197,6 +280,93 @@ def test_reads_name_registers():
     def change(raw):
         raw["instruction"][0]["reads"] = ["rs1", "offset"]
     assert "neither a register operand" in broken(change)
+
+
+@pytest.mark.parametrize("item, written", [
+    ("x.17", "x.17"), ("x.x17", "x.17"), ("x.X17", "x.17"), ("csr.mepc", "csr.833"), ("csr.833", "csr.833"),
+])
+def test_registers_are_written_by_number(item, written):
+    """However the TOML gives them, so that the readers of the tables need to know one form only."""
+    raw = rv32i()
+    raw["instruction"][0]["reads"] = ["rs1", item]
+    raw["instruction"][1]["writes"] = [item]
+    raw["syscall_number"] = raw["region"][0]["pointer"] = item
+    table = build(raw)
+    assert table["instructions"][0]["reads"] == ["rs1", written]
+    assert table["instructions"][1]["writes"] == [written]
+    assert table["environment"]["syscall_number"] == table["environment"]["regions"][0]["pointer"] == written
+
+
+@pytest.mark.parametrize("item", ["x.32", "x.017", "x.a7", "csr.0", "f.0", "x."])
+def test_registers_must_exist(item):
+    def change(raw):
+        raw["instruction"][0]["reads"] = ["rs1", item]
+    assert f"'{item}' is not the 'file.register' of any register" in broken(change)
+
+
+def test_traps_are_those_of_the_exception_causes():
+    def change(raw):
+        raw["instruction"][1]["traps"] = ["overflow"]
+    assert "traps must be some of ['ecall']" in broken(change)
+
+
+@pytest.mark.parametrize("file, key, value, message", [
+    (0, "names", ["x0", "x1"], "2 names for 32 registers"),
+    (0, "names", ["x0"] * 32, "the same name"),
+    (0, "at_load", {"32": 1}, "'32' is not the number of a register"),
+    (0, "at_load", {"2": 1 << 32}, "does not fit"),
+    (0, "zero", 32, "32 is not the number of a register"),
+    (0, "pointers", {"stack": 40}, "40 is not the number of a register"),
+    (0, "pointers", {"heap": 2}, "pointers must be some of"),
+    (0, "roles", {"0": "always zero"}, "none for registers [1, 2,"),
+    (0, "roles", {"0-31": "general", "0": "always zero"}, "has a role already"),
+    (0, "roles", {"0..31": "general"}, "neither a number nor a range"),
+    (0, "aliases", {"fp": 8}, "unknown keys ['aliases']"),
+    (1, "names", {"4096": "none"}, "'4096' is not the number of a register"),
+    (1, "timing_base", 31, "timing number 31 belongs to 'x' already"),
+    (1, "id", "x", "defined twice"),
+])
+def test_bad_register_files(file, key, value, message):
+    def change(raw):
+        raw["file"][file][key] = value
+    assert message in broken(change)
+
+
+@pytest.mark.parametrize("path, value, message", [
+    (("syscall_number",), "x.a7", "is not the 'file.register' of any register"),
+    (("start", "text"), 0x10000000, "in no segment that allows fetch"),
+    (("start", "heap"), 0x10010000, "the heap must start above the data"),
+    (("segment", 1, "first"), 0x0fffffff, "do not overlap"),
+    (("segment", 1, "last"), 1 << 32, "lowest address to the highest"),
+    (("segment", 0, "access"), ["execute"], "access must be some of"),
+    (("region", 1, "first"), 0x10000000, "highest address to the lowest"),
+    (("region", 1, "first"), 4, "must start at 0"),
+    (("region", 1, "base"), 0x10000000, "its base is outside it"),
+    (("region", 0, "pointer"), "sp", "is not the 'file.register' of any register"),
+    (("exceptions", "vector"), 0, "in no segment that allows fetch"),
+    (("exceptions", "cause", 0, "raise"), False, "unknown keys ['raise']"),
+    (("syscall", 0, "number"), 5, "number 5 is there twice"),
+    (("syscall", 0, "input"), "line", "input must be one of"),
+    (("syscall", 0, "input_when"), "always", "only for one that has an input"),
+    (("system",), {}, "unknown keys ['system']"),
+])
+def test_bad_environment(path, value, message):
+    def change(raw):
+        for key in path[:-1]:
+            raw = raw[key]
+        raw[path[-1]] = value
+    assert message in broken(change)
+
+
+def test_classes_of_unmatched_words():
+    def change(raw):
+        raw["isa"]["unmatched_classes"] = {"0x73": "system"}
+    assert "opcode 0x73 has no name" in broken(change)
+
+    def change_both(raw):
+        change(raw)
+        raw["isa"]["opcode_names"] = {"0x73": "SYSTEM"}
+    assert "class must be one of" in broken(change_both)
 
 
 def test_class_from_vocabulary():
