@@ -4,11 +4,14 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
+    "dev:http": "node --env-file=http.env node_modules/next/dist/bin/next dev --turbopack",
+    "engine": "node scripts/copy-engine.mjs --dev",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "predev": "node scripts/copy-monaco.mjs",
-    "prebuild": "node scripts/copy-monaco.mjs"
+    "predev": "node scripts/copy-monaco.mjs && npm run engine",
+    "predev:http": "node scripts/copy-monaco.mjs",
+    "prebuild": "node scripts/copy-monaco.mjs && node scripts/copy-engine.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

@@ -1,19 +1,17 @@
 # Opcodile frontend
 
-The Next.js app for Opcodile. The [root README](../README.md) explains what the project does and how to run the backend it talks to.
+The Next.js app for Opcodile. The [root README](../README.md) explains what the project does and how its parts fit together.
 
 ## Run it
-
-Start the backend first (see the root README), then:
 
 ```bash
 npm install
 npm run dev -- --port 3000     # serves http://localhost:3000
 ```
 
-`npm run dev` and `npm run build` first copy the Monaco editor from `node_modules` into `public/monaco` (`scripts/copy-monaco.mjs`), so the editor loads from the app itself rather than a CDN. Fonts are self-hosted too, in `public/fonts`.
+`npm run dev` and `npm run build` first copy the Monaco editor from `node_modules` into `public/monaco` (`scripts/copy-monaco.mjs`), and Pyodide and the simulator's Python files into `public/engine` (`scripts/copy-engine.mjs`), so everything loads from the app itself rather than a CDN. After a change to the Python code in `backend/`, run `npm run engine` and reload the page. Fonts are self-hosted too, in `public/fonts`.
 
-The app calls the backend at `http://127.0.0.1:5001` unless `NEXT_PUBLIC_API_URL` is set. The backend accepts requests only from `localhost:3000` and `127.0.0.1:3000`.
+`npm run dev:http` uses the Flask backend instead of the simulator in the browser: start it first (see the root README). It is expected at `http://127.0.0.1:5001` unless `NEXT_PUBLIC_API_URL` is set, and accepts requests only from `localhost:3000` and `127.0.0.1:3000`.
 
 ## Check it
 
@@ -29,7 +27,7 @@ npm run build
 
 - `src/app/`: one route per view: `/` (Code), `/datapath`, `/memory`, `/profile`, `/convert` and `/learn`
 - `src/components/`: the shell and navigation, the code editor, the datapath and pipeline figures, and the inspector panels
-- `src/lib/engine/`: `types.ts` is the interface to the simulator and the rules it keeps; `http.ts` implements it with the backend's REST and Socket.IO API
+- `src/lib/engine/`: `types.ts` is the interface to the simulator and the rules it keeps; `browser.ts` implements it with a Web Worker (`worker.mjs`), `http.ts` with the backend's REST and Socket.IO API
 - `src/lib/store.ts`: the zustand store that holds the editor buffer, machine state and settings
 - `src/lib/types.ts`: TypeScript types for the state the backend returns
 - `src/lib/useMachine.ts`: the hook components use to read data derived from that state
