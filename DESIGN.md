@@ -345,7 +345,7 @@ Quiet, squared, and bordered like a key on a calculator; only the primary action
 ### Navigation
 - **Rail:** plate blue, 76px. Items are 62px wide, icon (20px, stroke 1.8) over an 11.5px semibold label, 12px radius. Resting items are plate-ink-2, hover lifts to plate ink on plate-2. The current mode is a paper tile with a control-blue label, as if the page shows through the binding. The theme toggle sits at the foot.
 - **Top bar:** paper with a 1px bottom rule. Product name (bold 15px), a slash, the file picker in mono, a new-file icon, the centred transport, and a live status line coloured by tone (ink-2 quiet, control live with a pulsing dot, ink paused with a solid dot, correction error). The live dot pulses only when motion is allowed; under reduced motion it holds still.
-- **Inspector tabs:** 40px text tabs on a bottom rule; the selected tab is ink 600 with a 2px plate underline. Console shows a control-blue dot when it has unread output or is waiting.
+- **Inspector tabs:** 40px text tabs on a bottom rule; the selected tab is ink 600 with a 2px plate underline. The arrow keys, Home and End change the tab. Console shows a control-blue dot when it has unread output or is waiting.
 - **Phone:** the rail becomes a bottom tab bar on plate, same active treatment.
 
 ### Ruled Tables
