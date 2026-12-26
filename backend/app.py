@@ -6,7 +6,7 @@ import os
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from flask_socketio import SocketIO
-from werkzeug.exceptions import HTTPException
+from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from backend.session import Session
 
@@ -24,6 +24,7 @@ ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 app = Flask(__name__)
 app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1"]    # a name that someone points at this machine is refused
+app.config["MAX_CONTENT_LENGTH"] = 32 << 20                 # bytes; full data and text segments of a large program fit
 CORS(app, resources={r"/api/*": {"origins": ORIGINS}})
 socketio = SocketIO(app, cors_allowed_origins=ORIGINS)
 
@@ -40,10 +41,18 @@ def reply(answer):
     return jsonify(body), status
 
 
+@app.errorhandler(RequestEntityTooLarge)
+def too_large(_):
+    message = f"The request is larger than {app.config['MAX_CONTENT_LENGTH'] >> 20} MB."
+    return jsonify({"error": message, "errors": [{"message": message}]}), 413     # the second is how /assemble answers
+
+
 def answer_body(op):
     """Answers op with the request's JSON body, which it needs."""
     try:
         data = request.get_json()
+    except RequestEntityTooLarge:
+        raise
     except HTTPException:
         return reply(session.refusal(op, "The request's body must be JSON, sent as application/json."))
     return reply(session.request(op, data))
