@@ -142,9 +142,13 @@ export default function ConvertPage() {
                       const asmText = dir === 'asm' ? decode(w).text : disOut[i]?.text;
                       const pseudo = dir === 'asm' && from && from.replace(/^[A-Za-z_][\w.]*:\s*/, '').split(/\s+/)[0] !== decode(w).mnemonic;
                       return (
-                        <tr key={i} onClick={() => setSel(i)} aria-selected={sel === i} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSel(i); }}
-                          className={`border-b border-rule last:border-b-0 cursor-pointer ${sel === i ? 'bg-control-tint' : 'hover:bg-paper'}`}>
-                          <td className="py-1.5 pl-3 mono text-ink-3 whitespace-nowrap align-top">{hex(TEXT_BASE + i * 4)}</td>
+                        <tr key={i} onClick={() => setSel(i)}
+                          className={`border-b border-rule last:border-b-0 cursor-pointer has-[:focus-visible]:outline-2 -outline-offset-2 outline-(--focus) ${sel === i ? 'bg-control-tint' : 'hover:bg-paper'}`}>
+                          <td className="relative py-1.5 pl-3 mono text-ink-3 whitespace-nowrap align-top">
+                            {/* One choice among the words, for the keyboard and screen readers */}
+                            <input type="radio" name="word" checked={sel === i} onChange={() => setSel(i)} aria-label={`Read the bits of ${asmText}`} className="sr-only scroll-mt-10 scroll-mb-4" />
+                            {hex(TEXT_BASE + i * 4)}
+                          </td>
                           <td className="py-1.5 mono align-top">{dir === 'asm' ? show(w) : asmText}</td>
                           <td className="py-1.5 pr-3 align-top">
                             {dir === 'asm' ? <span className="mono text-ink-2">{from}{pseudo && <span className="ml-2 font-sans text-[11px] px-1.5 rounded border border-rule-2 text-ink-3">pseudo</span>}</span> : <span className="mono text-ink-2">{show(w)}</span>}
