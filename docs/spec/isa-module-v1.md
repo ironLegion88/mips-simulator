@@ -23,7 +23,7 @@ Two registries name the modules: `MODULES` in [`backend/isa/__init__.py`](../../
 
 The TOML files say everything about an instruction set that is not behaviour. The comment at the top of each file in [`isa/mips32/`](../../isa/mips32/) explains its keys. `python tools/gen_isa.py` checks the files and writes the tables that the code reads; nothing reads TOML at run time.
 
-The following three files are a complete description of three instructions of RV32I. A test builds them.
+The following three files are a complete description of four instructions of RV32I. A test builds them.
 
 ```toml
 # instructions.toml
@@ -32,8 +32,8 @@ id = "rv32i"
 name = "RV32I"
 word_bits = 32
 byte_order = "little"
-classes = ["alu", "load", "branch"]
-paths = ["rtype", "load", "branch"]
+classes = ["alu", "load", "branch", "jump"]
+paths = ["rtype", "load", "branch", "jal"]
 
 [formats.R]
 fields = { funct7 = "31:25", rs2 = "24:20", rs1 = "19:15", funct3 = "14:12", rd = "11:7", opcode = "6:0" }
@@ -51,11 +51,17 @@ fields = { imm = ["31:31>12", "30:25>10:5", "11:8>4:1", "7:7>11"], rs2 = "24:20"
 key = ["opcode", "funct3"]
 sources = ["rs1", "rs2"]
 
+[formats.J]
+fields = { imm = ["31>20", "30:21>10:1", "20>11", "19:12>19:12"], rd = "11:7", opcode = "6:0" }
+key = ["opcode"]
+
 [operand_types]
 x = { kind = "register", file = "gpr" }
 simm12 = { kind = "immediate", bits = 12, signed = true }
 # Counted from the branch itself. A MIPS32 branch has base = "pc+4" and scale = 4
 b13 = { kind = "pcrel", bits = 13, base = "pc", scale = 1 }
+j21 = { kind = "pcrel", bits = 21, base = "pc", scale = 1 }
+# An operand that names a CSR, for instructions such as csrrw, is { kind = "register", file = "csr" }
 
 [[instruction]]
 name = "add"
@@ -90,6 +96,16 @@ operands = { rs1 = "x", rs2 = "x", offset = { type = "b13", field = "imm" } }
 reads = ["rs1", "rs2"]
 class = "branch"
 path = "branch"
+
+[[instruction]]
+name = "jal"
+format = "J"
+fixed = { opcode = 0x6f }
+syntax = "rd, offset"
+operands = { rd = "x", offset = { type = "j21", field = "imm" } }
+writes = ["rd"]
+class = "jump"
+path = "jal"
 ```
 
 ```toml
@@ -185,7 +201,10 @@ Some names mean something to the shared code:
 - **The register file `gpr`** holds the general registers. Every instruction set has one, and its `pointers` name the stack pointer.
 - **The regions `text` and `stack`**: the Memory page shows the first as instructions, and opens the second where the stack pointer is.
 - **The classes** `load`, `store`, `branch` and `jump` decide how the pipeline model treats an instruction. A class must be one of those that the Profile page counts: these four, `alu`, `muldiv`, `fp`, `syscall` and `other`.
-- **`reads` and `writes`** are what the pipeline model works out hazards and forwarding from.
+- **`reads` and `writes`** are what the pipeline model works out hazards and forwarding from. It leaves out the registers of a file without a `timing_base`: an instruction that reads a CSR never waits for one that writes it.
+- **Branches, and jumps that read a register of `gpr`,** need their registers in ID, one stage earlier than other instructions. It makes no difference whether the register is an operand or is only listed in `reads`.
+- **The kind `pcrel`** of an operand gives the target of a branch or a jump. An instruction without such an operand, such as `jalr`, has no target that can be read from its word; the pipeline model takes the address that the program went to.
+- **`opcode_names` and `unmatched_classes`**, two optional tables under `[isa]`, name a word that matches no instruction by its opcode, and give it a class. Any other word of that kind is "unknown", of the class `other`.
 - **`sources`** of a format say which ALU input a register goes to: the first field to the first input, any other to the second. For registers that an instruction uses without naming them, such as `"gpr.ra"`, the order in `reads` decides. An instruction that reads one register and is not of the class `alu` gets it on the first input.
 - **`path`** is for your datapath figure alone; the shared code does not read it.
 
@@ -205,7 +224,7 @@ Import the assembler and the machine inside these three methods: their files imp
 
 **The assembler** returns a dict that goes to the page as it is, `AssembleResult` in [`frontend/src/lib/types.ts`](../../frontend/src/lib/types.ts): the words, the data segment in hex, the line of each address, the entry point and the errors. An error has a `line` and a `message`, and the page shows both. There is no shared assembler yet; the one of MIPS32 is all its own.
 
-**The machine** inherits `MachineBase` from [`backend/machine.py`](../../backend/machine.py), which has the run loop, breakpoints and watchpoints, the timing configuration, the console's text and the page's view of memory. It provides the rest:
+**The machine** inherits `MachineBase` from [`backend/machine.py`](../../backend/machine.py), which has the run loop, breakpoints and watchpoints, the timing configuration, the console's text and the page's view of memory. The comment on that class lists the attributes that `__init__` and `reset` have to set for it. The machine provides the rest:
 
 - `load_program` and `reset`, and `start_registers` for the header of a trace.
 - `retire_next`, which executes one instruction and then
@@ -232,6 +251,7 @@ The timing model and the cache model need no code. They get the records, and the
 | `extraRegisters`, `panels` | the registers beside the PC, and tabs of the inspector for what only this machine has |
 | `language` | how the editor colours a program, and how a comment and a label look |
 | `examples`, `newFile` | programs; the first one is what a first visit shows |
+| `sampleWords` | the words that the Convert page disassembles at first |
 | `nothingPrinted`, `guides`, `questions`, `differences` | texts of the console and of the Learn page |
 
 The pages get the module of the running machine with `useIsa()`, and find names, pointers and the reference with the helpers in [`frontend/src/isa/derive.ts`](../../frontend/src/isa/derive.ts). Three rules:
@@ -247,7 +267,7 @@ The pages get the module of the running machine with `useIsa()`, and find names,
 3. Write the TypeScript code and register it.
 4. Add test programs to `conformance/<id>/`, whose expected output comes from another simulator, and record their traces in the format of [`trace-v1.md`](trace-v1.md).
 
-`python tools/check_platform.py` must still find nothing. It searches the shared code for the registers, mnemonics, addresses and system calls of every instruction set in `isa/`, and for its id, and CI runs it. It is a guard and not a proof: a text search cannot see every way to depend on a machine.
+`python tools/check_platform.py` must still find nothing. It searches the shared code for the registers, mnemonics, addresses and system calls of every instruction set in `isa/`, for other numbers that look like an address or an instruction, and for the set's id, and CI runs it. What has to stay is listed in the script with a reason. It is a guard and not a proof: a text search cannot see every way to depend on a machine.
 
 ## What does not fit yet
 
@@ -255,7 +275,7 @@ A second module will need these to change:
 
 - **The app has no way to choose.** A `Session` can be made with any module, but no request names one, and the pages have no menu for it. New programs and the pages before the first state use MIPS32.
 - **Traces.** Version 1 has room for the register files of MIPS32 and for register numbers up to 31, so it cannot hold the CSRs of RISC-V. The tools that record and compare traces look only in `conformance/mips32/`.
-- **The state.** `SimState` requires `hi` and `lo`, and `last_change` names the register files of MIPS32.
+- **The state.** `SimState` requires `hi` and `lo`, has `fpu` and `cp0`, and `last_change` names the register files of MIPS32. So do the `bit_fields` of an assembled word, which no page reads.
 - **The exception vector** is a constant in `environment.toml`. RISC-V holds it in a register, `mtvec`.
 - **Words of 32 bits.** Instructions have one size, 4 bytes, so there is no compressed code, and registers are shown with 8 hex digits.
 - **Byte order.** Memory is shown as little-endian, whatever `byte_order` says.

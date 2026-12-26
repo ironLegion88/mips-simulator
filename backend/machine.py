@@ -18,8 +18,17 @@ class MachineBase:
     """The part of a Machine (backend/isa/base.py) that is the same for every instruction set.
 
     An instruction set's machine provides the rest: load_program, reset, retire_next, step_backward, provide_input,
-    get_state and _peek_word(pc), the word at an address or 0. reset() sets the attributes used below. history holds
-    an entry per executed instruction, a dict in which this class reads
+    get_state and _peek_word(pc), the word at an address or 0. It has the attribute isa, and __init__ sets
+        config, config_pending                  the timing model's configuration; whether it waits for the next load
+        breakpoints, watchpoints                two sets, which a reset does not empty
+    reset() sets the rest of what is used here:
+        state, error_message, pc                "idle", None and the address of the first instruction
+        memory                                  a dict of bytes by address; one that is missing is 0
+        persistent_output, output_dropped       "" and 0: the console's text, and how much of it is no longer kept
+        pause_requested, current_delta          False and None: the entry of the instruction being executed
+        timing                                  a new TimingModel
+        history, exec_trace                     empty; exec_trace_truncated is False
+    history holds an entry per executed instruction, a dict in which this class reads
         registers_modified, memory_modified     what the instruction changed, by register number and by address
         blocks                                  (address, old bytes) of each block that a syscall stored
         printed, dropped                        what it added to the console's text, and what the console dropped
