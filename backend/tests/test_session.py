@@ -130,6 +130,32 @@ def test_a_refused_load_leaves_the_program_and_its_run_alone(session, program, m
     assert session.is_running(run) and before["state"] == "running"
 
 
+FILES = "'files' must be a list of objects with the texts 'filename' and 'content'."
+WORDS = "'machine_code' must be a list of objects with the text 'hex', as assembling a program gives."
+
+
+@pytest.mark.parametrize("op, params, message", [
+    ("assemble", {"assembly": 5}, "'assembly' must be text."),
+    ("assemble", {"assembly": None}, "'assembly' must be text."),
+    ("assemble", {"files": {}}, FILES), ("assemble", {"files": ["nop"]}, FILES),
+    ("assemble", {"files": [{"filename": "a.s", "content": 5}]}, FILES),
+    ("assemble", {"files": [{"content": "nop"}]}, FILES),
+    ("load", {"machine_code": ["0x24020005"], "data_segment": ""}, WORDS),
+    ("load", {"machine_code": 5, "data_segment": ""}, WORDS),
+    ("load", {"machine_code": [{"hex": 5}], "data_segment": ""}, WORDS),
+    ("load", {"machine_code": [], "data_segment": 5}, "'data_segment' must be a string of hex bytes."),
+    ("load", {"machine_code": [], "data_segment": "", "entry_point": "main"}, "'entry_point' must be an address as a number, or null."),
+    *[(op, params, "The request must be a JSON object.") for params in (5, "x", [1], True)
+      for op in ("assemble", "disassemble", "load", "step", "run", "input", "config", "breakpoints")],
+])
+def test_requests_that_make_no_sense_are_refused(session, op, params, message):
+    load(session, INFINITE)
+    before = ask(session, "state")
+    body = ask(session, op, params, status=400)
+    assert body == ({"errors": [{"message": message}]} if op in ("assemble", "disassemble") else {"error": message})
+    assert ask(session, "state") == before
+
+
 def test_an_error_inside_a_run_is_its_last_state(session, monkeypatch):
     load(session, INFINITE)
     run = start(session)

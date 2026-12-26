@@ -6,6 +6,7 @@ import os
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from flask_socketio import SocketIO
+from werkzeug.exceptions import HTTPException
 
 from backend.session import Session
 
@@ -40,11 +41,11 @@ def reply(answer):
 
 
 def answer_body(op):
-    """Answers op with the request's JSON body. A body that cannot be read fails like the request itself."""
+    """Answers op with the request's JSON body, which it needs."""
     try:
         data = request.get_json()
-    except Exception as e:
-        return reply(session.failure(op, e))
+    except HTTPException:
+        return reply(session.refusal(op, "The request's body must be JSON, sent as application/json."))
     return reply(session.request(op, data))
 
 
