@@ -9,10 +9,15 @@ import type { AsmProblem, AssembleResult, SimConfig, SimState } from './types';
 export type InspectorTab = 'registers' | 'stack' | 'memory' | 'console' | 'fpu' | 'cp0';
 export type Theme = 'light' | 'dark';
 
+/** A program as the browser keeps it. */
+interface Program { fileName: string; source: string; exampleId: string | null; breakpoints: number[] }
+
 interface Store {
   fileName: string;
   source: string;
   exampleId: string | null;
+  /** The user's own program that another one has taken the place of, until it is brought back or let go. */
+  replaced: Program | null;
 
   assembled: AssembleResult | null;
   assembledFor: string | null;
@@ -40,6 +45,9 @@ interface Store {
   setSource: (text: string, breakpoints?: number[]) => void;
   openExample: (id: string) => void;
   newFile: () => void;
+  /** Brings back the replaced program, and keeps the present one in its place if that is the user's own too. */
+  undoReplace: () => void;
+  forgetReplaced: () => void;
   assemble: () => Promise<AssembleResult | null>;
   ensureLoaded: () => Promise<boolean>;
   step: () => Promise<void>;
@@ -58,10 +66,24 @@ interface Store {
 }
 
 const SOURCE_KEY = 'mips-studio.source.v1';
+const REPLACED_KEY = 'mips-studio.replaced.v1';
 const THEME_KEY = 'mips-studio.theme';
 const CONFIG_KEY = 'mips-studio.config.v1';
 const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
+
+const EMPTY: Program = { fileName: 'untitled.s', source: '# untitled.s\n.text\nmain:\n    \n    li    $v0, 10\n    syscall\n', exampleId: null, breakpoints: [] };
+const programOf = ({ fileName, source, exampleId, breakpoints }: Program): Program => ({ fileName, source, exampleId, breakpoints });
+const programOfExample = (e: (typeof EXAMPLES)[number]): Program => ({ fileName: e.file, source: e.source, exampleId: e.id, breakpoints: e.breakpoints });
+const saveDraft = (p: Program) => safeSet(SOURCE_KEY, JSON.stringify(programOf(p)));
+const savedProgram = (key: string): Program | null => {
+  try {
+    const p = JSON.parse(safeGet(key) || '{}') as Partial<Program>;
+    return typeof p.source === 'string' ? { fileName: p.fileName ?? EMPTY.fileName, source: p.source, exampleId: p.exampleId ?? null, breakpoints: p.breakpoints ?? [] } : null;
+  } catch { return null; } // damaged
+};
+/** Whether the user has written or changed this program: an example or an empty one can be opened again. */
+const isOwn = ({ source }: Program) => !!source.trim() && source !== EMPTY.source && !EXAMPLES.some((e) => e.source === source);
 
 /** The simulator behind the store. Pages use it directly for what leaves the machine alone: assembling other text, reading memory. */
 export const engine = createEngine();
@@ -164,6 +186,18 @@ export const useStudio = create<Store>((set, get) => {
     if (get().sim) set({ sim: null, prev: null, loadedFor: null });
   };
 
+  const setReplaced = (replaced: Program | null) => {
+    set({ replaced });
+    safeSet(REPLACED_KEY, replaced ? JSON.stringify(replaced) : '');
+  };
+
+  /** Puts another program in the editor. The user's own is kept, and one kept earlier stays if there is nothing newer. */
+  const replaceWith = (next: Program) => {
+    const present = programOf(get());
+    if (isOwn(present) && present.source !== next.source) setReplaced(present);
+    set({ ...programOf(next), loadedFor: null });
+  };
+
   /** Loads an assembled program, or throws and leaves the machine as it was. */
   const loadProgram = async (r: AssembleResult, source: string): Promise<void> => {
     lostLink = null;
@@ -176,19 +210,16 @@ export const useStudio = create<Store>((set, get) => {
     fileName: 'factorial.s',
     source: EXAMPLES[0].source,
     exampleId: EXAMPLES[0].id,
+    replaced: null,
     assembled: null, assembledFor: null, problems: [], loadedFor: null,
     sim: null, prev: null, changeTick: 0,
     breakpoints: [], engineStatus: { phase: 'starting' }, busy: false, applying: false, notice: null, consoleUnread: false,
     theme: 'light', inspector: 'registers',
 
     init: () => {
-      const saved = safeGet(SOURCE_KEY);
-      if (saved) {
-        try {
-          const p = JSON.parse(saved) as { fileName: string; source: string; exampleId: string | null; breakpoints: number[] };
-          set({ fileName: p.fileName, source: p.source, exampleId: p.exampleId, breakpoints: p.breakpoints ?? [] });
-        } catch { /* ignore corrupt draft */ }
-      }
+      const draft = savedProgram(SOURCE_KEY), replaced = savedProgram(REPLACED_KEY);
+      if (draft) set(draft);
+      if (replaced && replaced.source !== get().source) set({ replaced }); // a link leaves the draft alone, so it can be both
       const theme = (document.documentElement.dataset.theme as Theme) || 'light';
       set({ theme });
       engine.start({
@@ -209,10 +240,9 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     setSource: (text, lines) => {
-      const { fileName, exampleId, breakpoints: before } = get();
-      const breakpoints = lines && lines.join() !== before.join() ? lines : before;
-      set({ source: text, breakpoints });
-      safeSet(SOURCE_KEY, JSON.stringify({ fileName, source: text, exampleId, breakpoints }));
+      const { breakpoints: before } = get();
+      set({ source: text, breakpoints: lines && lines.join() !== before.join() ? lines : before });
+      saveDraft(get());
       if (assembleTimer) clearTimeout(assembleTimer);
       assembleTimer = setTimeout(() => { void get().assemble(); }, 450);
       endOldRun();
@@ -221,18 +251,30 @@ export const useStudio = create<Store>((set, get) => {
     openExample: (id) => {
       const ex = EXAMPLES.find((e) => e.id === id);
       if (!ex) return;
-      set({ fileName: ex.file, source: ex.source, exampleId: ex.id, breakpoints: ex.breakpoints ?? [], loadedFor: null, notice: null });
-      safeSet(SOURCE_KEY, JSON.stringify({ fileName: ex.file, source: ex.source, exampleId: ex.id, breakpoints: ex.breakpoints ?? [] }));
+      replaceWith(programOfExample(ex));
+      set({ notice: null });
+      saveDraft(get());
       void get().assemble().then(() => get().reset());
     },
 
     newFile: () => {
-      const src = '# untitled.s\n.text\nmain:\n    \n    li    $v0, 10\n    syscall\n';
-      set({ fileName: 'untitled.s', source: src, exampleId: null, breakpoints: [], loadedFor: null });
-      safeSet(SOURCE_KEY, JSON.stringify({ fileName: 'untitled.s', source: src, exampleId: null, breakpoints: [] }));
+      replaceWith(EMPTY);
+      saveDraft(get());
       void get().assemble();
       endOldRun();
     },
+
+    undoReplace: () => {
+      const back = get().replaced;
+      if (!back) return;
+      setReplaced(null);
+      replaceWith(back);
+      set({ notice: null });
+      saveDraft(get());
+      void get().assemble();
+      endOldRun();
+    },
+    forgetReplaced: () => setReplaced(null),
 
     assemble: () => assembling ??= (async () => {
       let source = '';
@@ -340,8 +382,7 @@ export const useStudio = create<Store>((set, get) => {
       const has = get().breakpoints.includes(line);
       const breakpoints = has ? get().breakpoints.filter((l) => l !== line) : [...get().breakpoints, line].sort((a, b) => a - b);
       set({ breakpoints });
-      const { fileName, source, exampleId } = get();
-      safeSet(SOURCE_KEY, JSON.stringify({ fileName, source, exampleId, breakpoints }));
+      saveDraft(get());
       void syncBreakpoints();
     },
 
@@ -372,7 +413,7 @@ export const useStudio = create<Store>((set, get) => {
     openLink: async (p) => {
       const ex = EXAMPLES.find((e) => e.id === p.get('example'));
       if (!ex) return;
-      set({ fileName: ex.file, source: ex.source, exampleId: ex.id, breakpoints: ex.breakpoints ?? [], loadedFor: null });
+      replaceWith(programOfExample(ex));
       set({ busy: true }); // the run controls wait until the program is in place
       try {
         const r = await get().assemble();

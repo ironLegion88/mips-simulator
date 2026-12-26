@@ -100,6 +100,8 @@ function Transport({ compact = false }: { compact?: boolean }) {
   );
 }
 
+const NOTICE_BUTTON = 'h-8 px-3 -my-1 shrink-0 rounded-lg border border-edge bg-sheet text-[12.5px] font-semibold hover:border-ink-3 hover:bg-paper';
+
 function Notice({ kind, text, children }: { kind: 'error' | 'info'; text: string; children: React.ReactNode }) {
   return (
     <div role="alert" className={`flex items-start gap-3 px-5 py-2.5 border-b text-[13.5px] ${kind === 'error' ? 'bg-correction-tint border-correction/30 text-ink' : 'bg-control-tint border-control/25 text-ink'}`}>
@@ -119,6 +121,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const fileName = useStudio((s) => s.fileName);
   const exampleId = useStudio((s) => s.exampleId);
   const notice = useStudio((s) => s.notice);
+  const replaced = useStudio((s) => s.replaced);
   const engineStatus = useStudio((s) => s.engineStatus);
   const theme = useStudio((s) => s.theme);
   const waitingFor = useStudio((s) => (isLive(s) && s.sim?.state === 'input_wait' ? wanted(s.sim.input_kind, true) : null));
@@ -210,7 +213,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <main className="min-h-0 min-w-0 flex flex-col bg-paper">
         {(engineStatus.phase === 'slow' || engineStatus.phase === 'failed') && (
           <Notice kind={engineStatus.phase === 'failed' ? 'error' : 'info'} text={engineStatus.message}>
-            <button onClick={() => { focusContent(); useStudio.getState().restartEngine(); }} className="h-8 px-3 -my-1 shrink-0 rounded-lg border border-edge bg-sheet text-[12.5px] font-semibold hover:border-ink-3 hover:bg-paper">Restart the simulator</button>
+            <button onClick={() => { focusContent(); useStudio.getState().restartEngine(); }} className={NOTICE_BUTTON}>Restart the simulator</button>
           </Notice>
         )}
         {waitingFor && showTransport && path !== '/' && (
@@ -221,6 +224,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {notice && (
           <Notice kind={notice.kind} text={notice.text}>
             <button onClick={() => { focusContent(); useStudio.getState().dismissNotice(); }} aria-label="Dismiss" className="text-ink-3 hover:text-ink"><X size={16} /></button>
+          </Notice>
+        )}
+        {replaced && (
+          <Notice kind="info" text={`${replaced.exampleId ? 'Your version of' : 'Your program'} ${replaced.fileName} was replaced.`}>
+            <button onClick={() => { focusContent(); useStudio.getState().undoReplace(); }} className={NOTICE_BUTTON}>Undo</button>
+            <button onClick={() => { focusContent(); useStudio.getState().forgetReplaced(); }} aria-label={`Let go of ${replaced.fileName}`} title="Let go of it" className="mt-0.5 text-ink-3 hover:text-ink"><X size={16} /></button>
           </Notice>
         )}
         <div className="flex-1 min-h-0 min-w-0">{children}</div>
