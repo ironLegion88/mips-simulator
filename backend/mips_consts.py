@@ -358,6 +358,9 @@ _UNARY_FORMS = {
 # div/divu/rem/remu rd, rs, rt: the divide instruction, and where the result is read from
 _DIVIDE_FORMS = {"div": ("div", "mflo"), "divu": ("divu", "mflo"), "rem": ("div", "mfhi"), "remu": ("divu", "mfhi")}
 
+# Where static data ends: the first address sbrk hands out, as in MARS
+HEAP_START = 0x10040000
+
 # --- Directives Set ---
 DIRECTIVES = {
     ".data", ".text", ".globl", ".extern",

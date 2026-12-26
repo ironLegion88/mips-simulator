@@ -5,7 +5,7 @@ import codecs # Import codecs module for unescaping
 # Use absolute imports relative to backend package
 from backend.mips_consts import (
     REGISTER_MAP, PSEUDO_INSTRUCTIONS, PSEUDO_HANDLERS, PSEUDO_SIZE_ESTIMATE, DIRECTIVES,
-    FP_REGISTER_MAP, parse_int, split_operands, address_value,
+    FP_REGISTER_MAP, HEAP_START, parse_int, split_operands, address_value,
 )
 from backend.isa import codec
 from backend.isa.mips32._table import FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
@@ -74,6 +74,24 @@ class MipsAssembler:
         self.in_data_segment = False
         self.auto_align = True
         self._file = None
+
+    def _move_section(self, directive, args, line_num, original_text):
+        """Continues the section at the address after .data or .text. The simulator loads the program's
+        text in one piece, so .text can only name the address it has reached."""
+        try:
+            address, = map(parse_int, args)
+        except ValueError:
+            self._add_error(line_num, f"{directive} takes nothing or one address, not '{', '.join(args)}'", original_text)
+            return
+        if directive == ".text":
+            if address != self.current_address:
+                self._add_error(line_num, f".text cannot continue at 0x{address & 0xFFFFFFFF:08x}: instructions are kept "
+                                          f"in one piece, and the next one is at 0x{self.current_address:08x}", original_text)
+        elif self.base_data_address <= address < HEAP_START:
+            self.current_address = address
+        else:
+            self._add_error(line_num, f".data cannot continue at 0x{address & 0xFFFFFFFF:08x}: static data lies between "
+                                      f"0x{self.base_data_address:08x} and 0x{HEAP_START - 1:08x}", original_text)
 
     def _enter_file(self, name):
         """Goes on to a line of the named file. Every file starts in .text, as in MARS."""
@@ -341,6 +359,8 @@ class MipsAssembler:
                 self._enter_section(parsed["directive"] == ".data")
                 if parsed["directive"] == ".data":
                     self.auto_align = True # Every .data undoes an earlier .align 0, as in MARS
+                if parsed["args"]:
+                    self._move_section(parsed["directive"], parsed["args"], line_num, original_text)
                 logger.debug(f"Pass 1: In {parsed['directive']} at 0x{self.current_address:08x}")
                 # Store the parsed line even if it's just the directive
                 self.parsed_lines.append(parsed)
@@ -514,42 +534,27 @@ class MipsAssembler:
             elif parsed_line["type"] == "directive" and self.in_data_segment:
                  directive = parsed_line["directive"]
                  args = parsed_line["args"]
-                 directive_addr = parsed_line["address"] # Address assigned in Pass 1
-
-                 # Ensure data segment aligns with current address (handle potential gaps from .align in pass 1)
-                 current_data_offset = len(self.data_segment)
-                 expected_data_offset = directive_addr - self.base_data_address
-                 if current_data_offset < expected_data_offset:
-                      padding = expected_data_offset - current_data_offset
-                      self.data_segment.extend(bytearray(padding))
-                      logger.debug(f"Pass 2a: Padded data segment by {padding} bytes to reach 0x{directive_addr:08x}")
-                 elif current_data_offset > expected_data_offset:
-                      # This indicates an overlap or error in Pass 1 address calculation
-                      self._add_error(line_num, f"Internal Error: Data address mismatch. Expected 0x{expected_data_offset:08x}, current offset is {current_data_offset}", original_text)
-                      continue # Skip processing this directive
-
-                 # Append data based on directive type
+                 data = bytearray()
                  if directive in DATA_VALUE_SIZE:
                      for val_str, count in map(_repeated, args):
                          encoded = self._encode_data_value(directive, val_str, line_num, original_text)
                          if encoded is not None:
-                             self.data_segment.extend(encoded * count)
+                             data.extend(encoded * count)
 
                  elif directive in (".asciiz", ".ascii"):
                      for text in args:
                          try:
-                             self.data_segment.extend(text.encode('ascii'))
+                             data.extend(text.encode('ascii'))
                          except UnicodeEncodeError:
                              self._add_error(line_num, f"Non-ASCII character in {directive} string: {text}", original_text)
                              continue
                          if directive == ".asciiz":
-                             self.data_segment.append(0) # Each string gets its own terminator
+                             data.append(0) # Each string gets its own terminator
 
-                 # .space and .align only moved the address in pass 1; the next datum is padded up to its own
-
-                 # Update current_address based on actual data appended (redundant if padding logic is correct)
-                 # self.current_address = self.base_data_address + len(self.data_segment)
-                 # logger.debug(f"Pass 2a: Processed directive '{directive}' at 0x{directive_addr:08x}. Data segment size: {len(self.data_segment)}, next data addr 0x{self.current_address:08x}")
+                 # Gaps left by .space, .align and .data's address are filled with zeros
+                 offset = parsed_line["address"] - self.base_data_address
+                 self.data_segment.extend(bytes(max(0, offset - len(self.data_segment))))
+                 self.data_segment[offset:offset + len(data)] = data
 
 
         if self.errors:

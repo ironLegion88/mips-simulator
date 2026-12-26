@@ -566,6 +566,46 @@ def test_space_and_align_refuse_other_operands(assembler, line, message):
     assert errors_of(assembler, f".data\na: .byte 1\n{line}\nb: .byte 7") == [message]
 
 
+def test_data_continues_at_the_address_given(assembler):
+    # MARS 4.5 stores the same words at the same addresses
+    result = assembler.assemble(""".data 0x10010100
+v: .word 9
+.text
+main: la $a0, v
+.data 0x10010000
+u: .word 4
+.data 0x10010104
+z: .half 5
+.data
+w: .byte 6
+.data 0x10010101
+b: .byte 7
+""")
+    assert not result["errors"], result["errors"]
+    assert {n: a - 0x10010000 for n, a in assembler.symbol_table.items() if n != "main"} == {
+        "v": 0x100, "u": 0, "z": 0x104, "w": 0x106, "b": 0x101}
+    data = bytes.fromhex(result["data_segment"])
+    assert data == b"\4".ljust(0x100, b"\0") + bytes([9, 7, 0, 0, 5, 0, 6])
+
+
+def test_text_can_only_continue_where_it_is(assembler):
+    result = assembler.assemble(".text 0x00400000\nmain: nop\n.data\nx: .word 1\n.text 0x00400004\nnop")
+    assert not result["errors"] and len(result["machine_code"]) == 2
+    assert errors_of(assembler, ".text\nmain: nop\n.text 0x00400040\nnop") == [
+        ".text cannot continue at 0x00400040: instructions are kept in one piece, and the next one is at 0x00400004"]
+
+
+@pytest.mark.parametrize("line, message", [
+    (".data 0x10000000", ".data cannot continue at 0x10000000: static data lies between 0x10010000 and 0x1003ffff"),
+    (".data 0x10040000", ".data cannot continue at 0x10040000: static data lies between 0x10010000 and 0x1003ffff"),
+    (".data -4", ".data cannot continue at 0xfffffffc: static data lies between 0x10010000 and 0x1003ffff"),
+    (".data here", ".data takes nothing or one address, not 'here'"),
+    (".data 0x10010000, 4", ".data takes nothing or one address, not '0x10010000, 4'"),
+])
+def test_addresses_that_data_cannot_have(assembler, line, message):
+    assert errors_of(assembler, f"{line}\nx: .word 1\n.text\nmain: nop") == [message]
+
+
 def test_character_literals_are_immediates_and_data(assembler):
     code = r"""
     .data
