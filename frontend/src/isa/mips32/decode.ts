@@ -6,7 +6,8 @@
  * tests/unit/decode.test.ts checks it against isa/mips32/golden.json.
  */
 import { hex, u32 } from '../../lib/format';
-import { MIPS32, type FieldPiece, type InstrSpec, type OperandTypeSpec } from './table.generated';
+import type { FieldPiece, InstrSpec, OperandTypeSpec } from '../table';
+import { MIPS32 } from './table.generated';
 
 export const REG_NAMES = [
   '$zero', '$at', '$v0', '$v1', '$a0', '$a1', '$a2', '$a3',
