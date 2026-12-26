@@ -6,12 +6,13 @@
     "dev": "next dev --turbopack",
     "dev:http": "node --env-file=http.env node_modules/next/dist/bin/next dev --turbopack",
     "engine": "node scripts/copy-engine.mjs --dev",
+    "static": "node scripts/copy-monaco.mjs && node scripts/copy-notices.mjs",
     "build": "next build",
     "start": "wrangler dev --port 3000",
     "lint": "next lint",
-    "predev": "node scripts/copy-monaco.mjs && npm run engine",
-    "predev:http": "node scripts/copy-monaco.mjs",
-    "prebuild": "node scripts/copy-monaco.mjs && node scripts/copy-engine.mjs"
+    "predev": "npm run static && npm run engine",
+    "predev:http": "npm run static",
+    "prebuild": "npm run static && node scripts/copy-engine.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

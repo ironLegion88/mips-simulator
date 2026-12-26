@@ -219,4 +219,4 @@ Issues and pull requests are welcome. Branch off `develop`, keep commits small a
 
 ## License
 
-[MIT](LICENSE) © 2025–2026 Sarthak Rathi
+[MIT](LICENSE) © 2025–2026 Sarthak Rathi. The software and fonts that a built copy contains are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), with their licences.

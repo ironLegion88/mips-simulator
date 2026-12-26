@@ -44,6 +44,9 @@ next-env.d.ts
 # Monaco is copied from node_modules by scripts/copy-monaco.mjs
 /public/monaco
 
+# The notices are copied from the repo root by scripts/copy-notices.mjs
+/public/THIRD-PARTY-NOTICES.txt
+
 # Pyodide and the simulator core, put here by scripts/copy-engine.mjs
 /public/engine
 
