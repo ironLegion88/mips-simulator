@@ -27,7 +27,7 @@ function Problems() {
 }
 
 export default function CodePage() {
-  const { decoded, act, changeTick } = useMachine();
+  const { decoded, act, ended, changeTick } = useMachine();
   return (
     // Phones read top to bottom: what happens next, the code, then the machine state.
     // From lg up the editor holds the left column and the other two stack on the right.
@@ -35,7 +35,7 @@ export default function CodePage() {
       <div className="px-5 pt-5 pb-3 flex flex-col gap-4 border-b border-rule min-w-0 lg:col-start-2 lg:row-start-1">
         <NextInstruction />
         <div className="relative flex flex-col gap-1">
-          <DatapathFigure decoded={decoded} act={act} variant="compact" inkKey={changeTick} />
+          <DatapathFigure decoded={decoded} act={act} ended={ended} variant="compact" inkKey={changeTick} />
           <Link href="/datapath" className="self-start lg:absolute lg:top-0 lg:right-0 text-[12.5px] no-underline hover:underline">Open the full datapath →</Link>
         </div>
       </div>

@@ -30,6 +30,10 @@ export const test = base.extend<{ page: Page }, { warm: BrowserContext }>({
   },
 });
 
+/** Makes a program the draft that the next page opened in this tab starts with. */
+export const draft = (page: Page, source: string) => page.addInitScript((text) =>
+  localStorage.setItem('mips-studio.source.v1', JSON.stringify({ fileName: 'mine.s', source: text, exampleId: null, breakpoints: [] })), source);
+
 /** Opens an address and waits until the simulator has the program, assembled or where the link steps to, and the page shows it. */
 export async function open(page: Page, address: string) {
   const { pathname, searchParams: link } = new URL(address, 'http://page');

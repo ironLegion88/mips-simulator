@@ -5,7 +5,7 @@ import { activate, decode } from './mips';
 import { STACK_TOP } from './format';
 import { changedRegisters, isLive, lineForAddress, useStudio, wordAt } from './store';
 
-/** Everything a view needs about "now": the instruction at the PC and what the last step changed. */
+/** Everything a view needs about "now": the instruction at the PC, also when it stopped the program, and what the last step changed. */
 export function useMachine() {
   const sim = useStudio((s) => s.sim);
   const prev = useStudio((s) => s.prev);
@@ -19,7 +19,7 @@ export function useMachine() {
     const ended = live && (sim!.state === 'finished' || sim!.state === 'error');
     const pc = live ? sim!.pc : 0x00400000;
     const word = wordAt(assembled, pc);
-    const decoded = word !== null && !ended ? decode(word) : null;
+    const decoded = word !== null && !(ended && sim!.state === 'finished') ? decode(word) : null;
     const regs = live ? sim!.registers : new Array(32).fill(0).map((_, i) => (i === 28 ? 0x10008000 : i === 29 ? STACK_TOP : 0));
     const mem = sim?.memory_view ?? {};
     const readMem = (addr: number) => mem[String(addr >>> 0)];
