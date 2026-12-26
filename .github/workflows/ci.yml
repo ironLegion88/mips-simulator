@@ -102,3 +102,6 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Check the built site in Chrome
+        run: node --no-warnings scripts/check-site.mjs
