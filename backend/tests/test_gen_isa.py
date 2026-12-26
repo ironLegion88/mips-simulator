@@ -223,6 +223,8 @@ def test_traps_are_those_of_the_exception_causes():
     (0, "zero", 32, "32 is not the number of a register"),
     (0, "pointers", {"stack": 40}, "40 is not the number of a register"),
     (0, "pointers", {"heap": 2}, "pointers must be some of"),
+    (0, "pointers", {"frame": 8}, "must name the stack pointer"),
+    (0, "id", "x", "every instruction set has one"),
     (0, "roles", {"0": "always zero"}, "none for registers [1, 2,"),
     (0, "roles", {"0-31": "general", "0": "always zero"}, "has a role already"),
     (0, "roles", {"0..31": "general"}, "neither a number nor a range"),

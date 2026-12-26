@@ -184,8 +184,8 @@ def build_registers(raw):
                           "numeric": f.get("numeric"), "zero": f.get("zero"), "timing_base": base,
                           "at_reset": tables["at_reset"], "at_load": tables["at_load"], "pointers": pointers,
                           "captions": tables["captions"], "roles": dict(sorted(roles.items()))}
-    if not files:
-        _fail("[[file]]", "no register files")
+    if "stack" not in files.get("gpr", {}).get("pointers", {}):
+        _fail("register file 'gpr'", "every instruction set has one, and its pointers must name the stack pointer")
     return files
 
 
