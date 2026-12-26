@@ -123,7 +123,7 @@ DECODED = [
 
 def flags(info):
     return "".join(c for c, f in (("L", info.is_load), ("S", info.is_store), ("B", info.is_branch),
-                                  ("J", info.is_jump), ("I", info.id_resolve)) if f)
+                                  ("J", info.is_jump), ("I", info.compares)) if f)
 
 
 @pytest.mark.parametrize("word, mnemonic, kind, srcs, dests, expected_flags", DECODED)

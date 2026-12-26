@@ -1070,10 +1070,17 @@ def test_config_validation():
     sim = MipsSimulator()
     for bad in ({"l1d": {"size": 3000}}, {"l1d": {"assoc": 3}}, {"l1i": {"block": 2}},
                 {"predictor": "oracle"}, {"forwarding": "yes"}, {"bogus": 1},
-                {"l1i": {"write_policy": "write-back"}}, {"l1d": {"block": 8192}}):
+                {"l1i": {"write_policy": "write-back"}}, {"l1d": {"block": 8192}},
+                {"branch_stage": "WB"}, {"branch_stage": None}, {"ex_cycles": 4}, {"ex_cycles": {"add": 2}},
+                {"ex_cycles": {"divide": 0}}, {"ex_cycles": {"divide": 101}}, {"ex_cycles": {"multiply": True}},
+                {"l1d": {"replacement": "LRU"}}, {"l1i": {"miss_penalty": -1}}, {"l1d": {"miss_penalty": 1001}},
+                {"l1d": {"miss_penalty": 2.5}}, {"l1d": None}, {"predictor": []}, [], None):
         with pytest.raises(ConfigError):
             sim.apply_config(bad)
     assert sim.config == default_config()
+    sim.apply_config({"ex_cycles": {"divide": 35}, "l1d": {"miss_penalty": 1000, "replacement": "fifo"}})
+    assert sim.config["ex_cycles"] == {"multiply": 1, "divide": 35}
+    assert sim.config["l1d"]["size"] == 4096 and sim.config["l1i"]["miss_penalty"] == 0
 
 
 # --------------------------------------------------------------------------- state JSON contract
@@ -1123,9 +1130,10 @@ def check_contract(state):
         if cache["last"] is not None:
             assert set(cache["last"]) == {"addr", "kind", "hit", "set", "tag", "offset", "evicted"}
     cfg = state["config"]
-    assert set(cfg) == {"forwarding", "predictor", "l1d", "l1i"}
-    assert set(cfg["l1d"]) == {"size", "block", "assoc", "write_policy"}
-    assert set(cfg["l1i"]) == {"size", "block", "assoc"}
+    assert set(cfg) == {"forwarding", "predictor", "branch_stage", "ex_cycles", "l1d", "l1i"}
+    assert set(cfg["ex_cycles"]) == {"multiply", "divide"}
+    assert set(cfg["l1i"]) == {"size", "block", "assoc", "replacement", "miss_penalty"}
+    assert set(cfg["l1d"]) == set(cfg["l1i"]) | {"write_policy"}
 
 
 def test_state_contract_before_load():
