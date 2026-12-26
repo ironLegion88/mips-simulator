@@ -175,6 +175,7 @@
 .monaco-editor .changed-line { background: var(--control-tint); }
 
 /* Find and replace: each button takes 24 by 24 pixels, where Monaco's have 16 to 22. :root puts these rules above Monaco's, which load later. */
+:root .monaco-editor .find-widget .monaco-inputbox > .ibwrapper > :is(.input, .mirror) { min-height: 24px; } /* 23 with some fonts; Monaco takes the height of the mirror */
 :root .monaco-editor .find-widget :is(.button, .monaco-custom-toggle) { width: 24px; height: 24px; padding: 3px; }
 :root .monaco-editor .find-widget .monaco-findInput .monaco-custom-toggle { margin: -2px -2px -2px 2px; } /* they fill the box they stand in */
 :root .monaco-editor .find-widget > .button.toggle { width: 24px; height: 100%; }
