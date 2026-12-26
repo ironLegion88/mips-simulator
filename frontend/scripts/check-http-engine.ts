@@ -18,7 +18,7 @@ import { Client, contract, limited, PROGRAMS, refusal, sleep } from './engine-co
 const ROOT = join(__dirname, '..', '..', '..');
 const PYTHON = process.env.PYTHON
   ?? ['backend/venv/Scripts/python.exe', 'backend/venv/bin/python'].map((p) => join(ROOT, p)).find(existsSync) ?? 'python';
-const SERVE = "import sys; from backend.app import app, socketio; socketio.run(app, host='127.0.0.1', port=int(sys.argv[1]))";
+const SERVE = "import sys; from backend.app import serve; serve(int(sys.argv[1]))";
 
 const cleanUp: (() => void)[] = [];
 process.on('exit', () => cleanUp.forEach((f) => f()));

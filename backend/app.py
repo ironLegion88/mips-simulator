@@ -25,7 +25,7 @@ ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 app = Flask(__name__)
 app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1"]    # a name that someone points at this machine is refused
 CORS(app, resources={r"/api/*": {"origins": ORIGINS}})
-socketio = SocketIO(app, cors_allowed_origins=ORIGINS)
+socketio = SocketIO(app, cors_allowed_origins=ORIGINS, async_mode="threading")
 
 
 @app.before_request
@@ -112,7 +112,7 @@ def stream(run):
             state = session.advance(run)
             if state is not None:
                 socketio.emit('state_update', state)
-            socketio.sleep(0)
+            socketio.sleep(0.001)     # long enough for a waiting request to get the session
     except Exception as e:
         session.fail_run(run, e)
         if session.is_running(run):
@@ -162,6 +162,11 @@ def handle_set_breakpoints():
     return answer_optional_body("breakpoints")
 
 
+def serve(port=5001):
+    """Answers this machine only, a thread for each request. Werkzeug's server is for development, as this one is."""
+    socketio.run(app, host='127.0.0.1', port=port, allow_unsafe_werkzeug=True)
+
+
 if __name__ == '__main__':
     logger.info("Starting Flask development server...")
-    socketio.run(app, debug=False, port=5001, host='127.0.0.1')
+    serve()
