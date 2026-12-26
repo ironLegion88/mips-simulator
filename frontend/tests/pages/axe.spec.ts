@@ -12,6 +12,12 @@ async function violations(page: Page, where: string) {
   return violations.flatMap((v) => v.nodes.map((n) => `${where}: ${v.id}: ${n.target.join(' ')}: ${n.any[0]?.message ?? v.help}`));
 }
 
+/** Changes the width of the window and waits until the page has followed: it measures what became too wide, and draws again. */
+async function resize(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))));
+}
+
 for (const theme of ['light', 'dark']) {
   for (const path of Object.keys(PAGES)) {
     test(`axe finds nothing on ${path}, ${theme}`, async ({ page }) => {
@@ -19,7 +25,7 @@ for (const theme of ['light', 'dark']) {
       for (const program of ['', FACTORIAL]) {
         await open(page, `${path}${program}${program ? '&' : '?'}theme=${theme}`);
         for (const width of WIDTHS) {
-          await page.setViewportSize({ width, height: 900 });
+          await resize(page, width);
           found.push(...await violations(page, `${program ? 'at step 22' : 'at the start'}, ${width}px`));
         }
       }
