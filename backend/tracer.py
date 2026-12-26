@@ -40,8 +40,7 @@ def load(source):
     if entry is not None:
         entry += text_base - TEXT_START
     sim = MipsSimulator()
-    if not sim.load_program(words, built["data_segment"], base_text=text_base, base_data=DATA_START, entry_point=entry):
-        raise ValueError(sim.error_message)
+    sim.load_program(words, built["data_segment"], base_text=text_base, base_data=DATA_START, entry_point=entry)
     return sim
 
 

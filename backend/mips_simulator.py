@@ -59,6 +59,10 @@ INPUT_SYSCALLS = {5: "int", 6: "float", 7: "double", 8: "string", 12: "char", 14
 INPUT_EXPECTED = {5: "an integer", 6: "a number", 7: "a number", 12: "a character"}
 
 
+class LoadError(ValueError):
+    """A program that cannot be loaded, because of what the message says."""
+
+
 class RejectedInput(ValueError):
     """Input a read syscall cannot accept; the message is shown to the learner as is."""
 
@@ -400,67 +404,45 @@ class MipsSimulator:
     # --- Program Loading ---
 
     def load_program(self, machine_code_hex, data_segment_hex, base_text=TEXT_START, base_data=DATA_START, entry_point=None):
-        """Loads assembled code (list of hex strings) and data (hex string) into the simulator.
-        entry_point: the address to start at (the assembler's entry_point, i.e. a global main);
-        None starts at the first instruction."""
+        """Replaces the machine with a new one that holds assembled code (a list of hex words) and data
+        (a hex string). entry_point: the address to start at (the assembler's entry_point, i.e. a global
+        main); None starts at the first instruction. Returns True.
+
+        Raises LoadError if any of it is wrong; the machine is then as it was."""
+        words = []
+        for i, text in enumerate(machine_code_hex):
+            if not text:
+                continue
+            try:
+                word = int(text, 16)
+            except ValueError:
+                word = -1
+            if not 0 <= word <= MASK32:
+                raise LoadError(f"Word {i + 1} of the machine code is not a 32-bit hex number: '{text}'")
+            words.append(word)
+        try:
+            data = bytes.fromhex(data_segment_hex or '')
+        except ValueError as e:
+            raise LoadError(f"The data segment is not a string of hex bytes: {e}") from None
+        start = base_text if entry_point is None else entry_point & MASK32
+        if entry_point is not None and ((start - base_text) % 4 or not 0 <= start - base_text < 4 * len(words)):
+            raise LoadError(f"Entry point 0x{start:08x} is not the address of a loaded instruction")
+
         self.reset() # Ensure clean state
         self.text_base = base_text
         self.data_base = base_data
-        self.pc = self.text_base # Set initial PC
-        self.instruction_map = {}
-        self.text_segment = bytearray()
-
-        logger.info(f"Loading program. Text base: 0x{base_text:08x}, Data base: 0x{base_data:08x}")
-
-        # Load instructions into instruction list and memory
-        current_addr = self.text_base
-        try:
-            for i, hex_code in enumerate(machine_code_hex):
-                if not hex_code: continue
-                hex_code_clean = hex_code if hex_code.startswith('0x') else '0x' + hex_code
-                int_code = int(hex_code_clean, 16)
-                self.instructions.append(int_code)
-                self.instruction_map[current_addr] = len(self.instructions) - 1
-                instr_bytes = int_code.to_bytes(4, byteorder='little', signed=False) # Store as unsigned bytes
-                for j in range(4):
-                    self.memory[current_addr + j] = instr_bytes[j]
-                self.text_segment.extend(instr_bytes)
-                current_addr += 4
-            logger.info(f"Loaded {len(self.instructions)} instructions into text segment (0x{self.text_base:08x} - 0x{current_addr:08x}).")
-        except ValueError as e:
-            self.state = "error"
-            self.error_message = f"Invalid machine code hex format during load: '{e}'"
-            logger.error(self.error_message)
-            return False
-
-        # Load data segment into memory
-        try:
-            self.data_segment = bytearray.fromhex(data_segment_hex if data_segment_hex else '')
-            current_addr = self.data_base
-            for i in range(len(self.data_segment)):
-                self.memory[current_addr + i] = self.data_segment[i]
-            logger.info(f"Loaded {len(self.data_segment)} bytes into data segment (0x{self.data_base:08x} - 0x{current_addr + len(self.data_segment):08x}).")
-        except ValueError as e:
-            self.state = "error"
-            self.error_message = f"Invalid data segment hex format during load: '{e}'"
-            logger.error(self.error_message)
-            return False
-
-        if entry_point is not None:
-            if (entry_point & MASK32) not in self.instruction_map:
-                self.state = "error"
-                self.error_message = f"Entry point 0x{entry_point & MASK32:08x} is not the address of a loaded instruction"
-                logger.error(self.error_message)
-                return False
-            self.pc = entry_point & MASK32
-
+        self.pc = start
+        self.instructions = words
+        self.instruction_map = {base_text + 4 * i: i for i in range(len(words))}
+        self.text_segment = bytearray(b"".join(word.to_bytes(4, "little") for word in words))
+        self.data_segment = bytearray(data)
+        self.memory.update(enumerate(self.text_segment, base_text))
+        self.memory.update(enumerate(self.data_segment, base_data))
         self.registers[28] = GLOBAL_POINTER # $gp
         self.registers[29] = STACK_START # $sp
-
         self.state = "loaded" # Ready to run/step
-        self.steps_executed = 0 # Reset step count
-        self.pause_requested = False # Clear pause flag
-        return True # Loading successful
+        logger.info(f"Loaded {len(words)} instructions at 0x{base_text:08x} and {len(data)} bytes of data at 0x{base_data:08x}.")
+        return True
 
     # --- Configuration (timing model) ---
 
