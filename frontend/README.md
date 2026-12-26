@@ -23,10 +23,16 @@ npm run lint
 npm test                                      # unit tests, in tests/unit
 npm run build
 node --no-warnings scripts/check-site.mjs    # opens every page and runs every example of the built site in Chrome
-npm run test:pages                            # how its pages behave in Chrome, in tests/pages
+npm run test:pages                            # its pages in Chrome: keyboard, accessibility (axe), appearance; in tests/pages
 ```
 
 `npm run build` type-checks and lints as well, so it fails on anything the first two commands report. CI runs all of these, after `npm ci`, on every pull request (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
+
+The appearance test compares each page with a picture in `tests/pages/reference`. Fonts are drawn a little differently on each system, so the pictures come from CI and the test runs only on Linux. When a change is meant to look different, CI fails and offers the new pictures: look at them, then commit them with the change.
+
+```bash
+gh run download <run id> -n page-pictures -D tests/pages/reference
+```
 
 ## Layout
 

@@ -170,6 +170,7 @@ frontend/src/
   components/             editor, inspector, datapath and pipeline figures, app shell
   lib/                    engine/ (the interface to the simulator; in a Web Worker or over HTTP), store, decoding helpers, examples, reference
 frontend/tests/unit/      unit tests of lib/ and the decoder (Vitest)
+frontend/tests/pages/     tests of the built pages in Chrome (Playwright, axe), with reference pictures
 frontend/public/_headers  the headers of the built site, with its content security policy
 docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format
 ```
@@ -193,7 +194,7 @@ npx tsc -p scripts/tsconfig.engine-web.json && node scripts/check-browser-engine
 npm run lint
 npm run build                       # fails on type or lint errors too
 node --no-warnings scripts/check-site.mjs   # the built site, in Chrome: every example against CPython
-npm run test:pages                  # its pages, in Chrome: keyboard use, titles, headings
+npm run test:pages                  # its pages, in Chrome: keyboard use, axe's accessibility rules, appearance (on Linux)
 ```
 
 Besides unit tests, the backend suite runs the complete programs in [`backend/tests/mars_programs/`](backend/tests/mars_programs/) (strings, arithmetic, sorting and searching, recursion, procedures and the stack, jump tables, linked data, bit operations and console input) and checks that each prints exactly what MARS 4.5 printed for it. To add a program, put `NN_name.asm` (and `NN_name.in` if it reads input) in that folder and capture its output with `python backend/tests/mars_programs/regenerate.py path/to/Mars4_5.jar NN_name`, then record its trace as below.

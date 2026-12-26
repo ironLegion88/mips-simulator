@@ -108,3 +108,15 @@ jobs:
 
       - name: Test the pages in Chrome
         run: npm run test:pages
+
+      # To accept a change of appearance, download these into frontend/tests/pages/reference and commit them
+      - name: Take new reference pictures
+        if: failure()
+        run: npx playwright test look --update-snapshots=changed
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: page-pictures
+          path: frontend/tests/pages/reference
+          if-no-files-found: ignore

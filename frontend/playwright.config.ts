@@ -10,6 +10,8 @@ export default defineConfig({
   timeout: 60_000,
   forbidOnly: !!process.env.CI,
   reporter: 'list',
+  snapshotPathTemplate: 'tests/pages/reference/{arg}{ext}',
+  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.001 } },
   use: { baseURL: `http://127.0.0.1:${PORT}`, channel: 'chrome', viewport: { width: 1440, height: 900 }, contextOptions: { reducedMotion: 'reduce' } },
   webServer: { command: `npx wrangler dev --ip 127.0.0.1 --port ${PORT}`, url: `http://127.0.0.1:${PORT}`, timeout: 120_000, reuseExistingServer: false },
 });
