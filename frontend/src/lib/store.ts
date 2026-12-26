@@ -2,7 +2,8 @@
 
 import { create } from 'zustand';
 import { createEngine, EngineError, type EngineStatus } from './engine';
-import { EXAMPLES } from '@/isa/mips32/examples';
+import { isaOf } from '@/isa';
+import type { Example } from '@/isa/types';
 import { TEXT_BASE } from './format';
 import type { AsmProblem, AssembleResult, SimConfig, SimState } from './types';
 
@@ -27,6 +28,8 @@ interface Store {
   sim: SimState | null;
   prev: SimState | null;
   changeTick: number;
+  /** The id of the simulator's instruction set; `useIsa` gives all there is to know about it. */
+  isa: string;
 
   breakpoints: number[];
   engineStatus: EngineStatus;
@@ -72,19 +75,16 @@ const CONFIG_KEY = 'mips-studio.config.v1';
 const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 
-const EMPTY: Program = { fileName: 'untitled.s', source: '# untitled.s\n.text\nmain:\n    \n    li    $v0, 10\n    syscall\n', exampleId: null, breakpoints: [] };
+const NEW_NAME = 'untitled.s';
 const programOf = ({ fileName, source, exampleId, breakpoints }: Program): Program => ({ fileName, source, exampleId, breakpoints });
-const programOfExample = (e: (typeof EXAMPLES)[number]): Program => ({ fileName: e.file, source: e.source, exampleId: e.id, breakpoints: e.breakpoints });
+const programOfExample = (e: Example): Program => ({ fileName: e.file, source: e.source, exampleId: e.id, breakpoints: e.breakpoints });
 const saveDraft = (p: Program) => safeSet(SOURCE_KEY, JSON.stringify(programOf(p)));
 const savedProgram = (key: string): Program | null => {
   try {
     const p = JSON.parse(safeGet(key) || '{}') as Partial<Program>;
-    return typeof p.source === 'string' ? { fileName: p.fileName ?? EMPTY.fileName, source: p.source, exampleId: p.exampleId ?? null, breakpoints: p.breakpoints ?? [] } : null;
+    return typeof p.source === 'string' ? { fileName: p.fileName ?? NEW_NAME, source: p.source, exampleId: p.exampleId ?? null, breakpoints: p.breakpoints ?? [] } : null;
   } catch { return null; } // damaged
 };
-/** Whether the user has written or changed this program: an example or an empty one can be opened again. */
-const isOwn = ({ source }: Program) => !!source.trim() && source !== EMPTY.source && !EXAMPLES.some((e) => e.source === source);
-
 /** The simulator behind the store. Pages use it directly for what leaves the machine alone: assembling other text, reading memory. */
 export const engine = createEngine();
 
@@ -120,7 +120,14 @@ export const wordAt = (r: AssembleResult | null, addr: number): number | null =>
   return w ? parseInt(w.hex, 16) >>> 0 : null;
 };
 
+/** A state of the simulator and the instruction set that it names. */
+const machineOf = (sim: SimState) => ({ sim, isa: isaOf(sim.isa).id });
+
 export const useStudio = create<Store>((set, get) => {
+  const examples = () => isaOf(get().isa).examples;
+  /** Whether the user has written or changed this program: an example or an empty one can be opened again. */
+  const isOwn = ({ source }: Program) => !!source.trim() && source !== isaOf(get().isa).newFile && !examples().some((e) => e.source === source);
+
   const report = (e: unknown) => {
     if (e instanceof EngineError && e.kind === 'stopped') return; // the engine's status says so already
     set({ notice: { kind: 'error', text: e instanceof Error ? e.message : String(e), offline: unreachable(e) || undefined } });
@@ -135,7 +142,7 @@ export const useStudio = create<Store>((set, get) => {
     const fresh = s.error && s.error !== before?.error ? s.error : null;
     set({
       prev: before,
-      sim: s,
+      ...machineOf(s),
       changeTick: get().changeTick + 1,
       consoleUnread: get().consoleUnread || (outputGrew && get().inspector !== 'console'),
       inspector: s.state === 'input_wait' ? 'console' : get().inspector,
@@ -166,9 +173,9 @@ export const useStudio = create<Store>((set, get) => {
     try {
       if (fresh) await restoreConfig();
       const s = await engine.state();
-      set({ sim: s, prev: null, changeTick: get().changeTick + 1, loadedFor: s.state === 'idle' ? null : get().loadedFor });
+      set({ ...machineOf(s), prev: null, changeTick: get().changeTick + 1, loadedFor: s.state === 'idle' ? null : get().loadedFor });
       const { source, exampleId } = get();
-      if (lostLink && EXAMPLES.some((x) => x.id === lostLink?.get('example') && x.id === exampleId && x.source === source)) { await get().openLink(lostLink); return; }
+      if (lostLink && examples().some((x) => x.id === lostLink?.get('example') && x.id === exampleId && x.source === source)) { await get().openLink(lostLink); return; }
       if (isStuckOn(source)) {
         set({ notice: { kind: 'info', text: 'The simulator was assembling this program when it was stopped, so it has not tried again. Edit the program, or press Run to try once more.' } });
       } else if (source !== answeredFor) await get().assemble();
@@ -202,17 +209,15 @@ export const useStudio = create<Store>((set, get) => {
   const loadProgram = async (r: AssembleResult, source: string): Promise<void> => {
     lostLink = null;
     const s = await engine.load(r);
-    set({ loadedFor: source, prev: null, sim: s, changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
+    set({ loadedFor: source, prev: null, ...machineOf(s), changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
     await syncBreakpoints();
   };
 
   return {
-    fileName: 'factorial.s',
-    source: EXAMPLES[0].source,
-    exampleId: EXAMPLES[0].id,
+    ...programOfExample(isaOf().examples[0]),
     replaced: null,
     assembled: null, assembledFor: null, problems: [], loadedFor: null,
-    sim: null, prev: null, changeTick: 0,
+    sim: null, prev: null, changeTick: 0, isa: isaOf().id,
     breakpoints: [], engineStatus: { phase: 'starting' }, busy: false, applying: false, notice: null, consoleUnread: false,
     theme: 'light', inspector: 'registers',
 
@@ -249,7 +254,7 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     openExample: (id) => {
-      const ex = EXAMPLES.find((e) => e.id === id);
+      const ex = examples().find((e) => e.id === id);
       if (!ex) return;
       replaceWith(programOfExample(ex));
       set({ notice: null });
@@ -258,7 +263,7 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     newFile: () => {
-      replaceWith(EMPTY);
+      replaceWith({ fileName: NEW_NAME, source: isaOf(get().isa).newFile, exampleId: null, breakpoints: [] });
       saveDraft(get());
       void get().assemble();
       endOldRun();
@@ -411,7 +416,7 @@ export const useStudio = create<Store>((set, get) => {
 
     /** Deep link: ?example=factorial&step=22&input=5&tab=stack opens an example already stepped to a point. */
     openLink: async (p) => {
-      const ex = EXAMPLES.find((e) => e.id === p.get('example'));
+      const ex = examples().find((e) => e.id === p.get('example'));
       if (!ex) return;
       replaceWith(programOfExample(ex));
       set({ busy: true }); // the run controls wait until the program is in place
@@ -435,7 +440,7 @@ export const useStudio = create<Store>((set, get) => {
             if (cur.steps === before.steps) break;
           }
           if (!isLive(get()) || get().source !== ex.source) return; // edited, or another program was opened
-          set({ prev: before, sim: cur, changeTick: get().changeTick + 1 });
+          set({ prev: before, ...machineOf(cur), changeTick: get().changeTick + 1 });
         }
         const tab = p.get('tab') as InspectorTab | null;
         if (tab && ['registers', 'stack', 'memory', 'console', 'fpu', 'cp0'].includes(tab)) set({ inspector: tab });
@@ -449,6 +454,9 @@ export const useStudio = create<Store>((set, get) => {
     },
   };
 });
+
+/** The instruction set of the machine. */
+export const useIsa = () => isaOf(useStudio((s) => s.isa));
 
 /** Registers written by the most recent step, from the server when it says, otherwise by diff. */
 export function changedRegisters(sim: SimState | null, prev: SimState | null): Map<number, number> {

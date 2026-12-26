@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { activate, anyRegName, regRole, stageUse } from '@/isa/mips32/activate';
+import { activate, SIGNALS, stageUse } from '@/isa/mips32/activate';
 import { decode } from '@/isa/mips32/decode';
 
 const PC = 0x00400010;
@@ -91,12 +91,13 @@ describe('the single-cycle datapath', () => {
 
   it('describes every instruction, and always fetches', () => {
     for (const { name, word } of golden) {
-      const { units, caption, values } = path(word);
+      const { units, caption, values, control } = path(word);
       expect(units, name).toContain('pc');
       expect(units, name).toContain('im');
       expect(caption, name).toMatch(/\.$/);
       expect(caption, name).not.toMatch(/undefined|NaN|does not decode/);
       expect(values.next, name).toMatch(/^0x[0-9A-F]{8}$/);
+      expect(Object.keys(control), name).toEqual(SIGNALS.map((s) => s.name));
     }
   });
 });
@@ -107,18 +108,5 @@ describe('the pipeline glyphs', () => {
     expect(stageUse(decode(0x8fa8fffc))).toEqual({ reads: true, alu: true, mem: true, writes: true }); // lw
     expect(stageUse(decode(0xafa80008))).toEqual({ reads: true, alu: true, mem: true, writes: false }); // sw
     expect(stageUse(decode(0x08100000))).toEqual({ reads: false, alu: false, mem: false, writes: false }); // j
-  });
-});
-
-describe('register names', () => {
-  it('names every register the timing model reports', () => {
-    expect([0, 31, 32, 63, 64, 65, 66].map(anyRegName)).toEqual(['$zero', '$ra', '$f0', '$f31', 'HI', 'LO', 'the FP condition flag']);
-  });
-
-  it('gives every register a role', () => {
-    expect([0, 1, 2, 4, 8, 16, 24, 26, 28, 29, 30, 31].map(regRole)).toEqual([
-      'always zero', 'assembler temporary', 'result', 'argument', 'temporary', 'saved', 'temporary', 'kernel',
-      'global pointer', 'stack pointer', 'frame pointer', 'return address',
-    ]);
   });
 });

@@ -1,7 +1,5 @@
 import type { Example } from '../types';
 
-export type { Example };
-
 /** The text of a new program. */
 export const NEW_FILE = '# untitled.s\n.text\nmain:\n    \n    li    $v0, 10\n    syscall\n';
 

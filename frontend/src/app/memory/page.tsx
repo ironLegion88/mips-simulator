@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { DATA_BASE, HEAP_BASE, KERNEL_BASE, MMIO_BASE, STACK_TOP, TEXT_BASE, hex, parseAddress, segmentOf } from '@/lib/format';
 import { EngineError } from '@/lib/engine';
-import { decode } from '@/isa/mips32/decode';
-import { engine, lineForAddress, useStudio } from '@/lib/store';
+import { uncommented } from '@/isa/derive';
+import { engine, lineForAddress, useIsa, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import WordGrid from '@/components/inspector/WordGrid';
 import Page from '@/components/shell/Page';
@@ -60,6 +60,7 @@ function AddressMap({ target, go }: { target: number; go: (a: number) => void })
 }
 
 function TextView({ base }: { base: number }) {
+  const { decode, language } = useIsa();
   const { assembled, sourceLines, pc, live } = useMachine();
   const words = assembled?.machine_code ?? [];
   const start = Math.max(0, Math.floor((base - TEXT_BASE) / 4));
@@ -81,7 +82,7 @@ function TextView({ base }: { base: number }) {
               <td className={`py-1 pl-3 mono ${now ? '' : 'text-ink-3'}`}>{hex(a)}</td>
               <td className="py-1 mono">{hex(word).slice(2)}</td>
               <td className="py-1 mono">{decode(word).text}</td>
-              <td className={`py-1 pr-3 ${now ? '' : 'text-ink-3'}`}><span className="text-[12px] mr-2">{line ? `line ${line}` : ''}</span><span className="mono text-[12.5px]">{line ? sourceLines[line - 1]?.split('#')[0].trim() : ''}</span></td>
+              <td className={`py-1 pr-3 ${now ? '' : 'text-ink-3'}`}><span className="text-[12px] mr-2">{line ? `line ${line}` : ''}</span><span className="mono text-[12.5px]">{line ? uncommented(sourceLines[line - 1] ?? '', language) : ''}</span></td>
             </tr>
           );
         })}

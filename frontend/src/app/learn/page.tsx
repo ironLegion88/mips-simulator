@@ -4,9 +4,10 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Page from '@/components/shell/Page';
 import Sideways from '@/components/ui/Sideways';
-import { EXAMPLES, type Example } from '@/isa/mips32/examples';
-import { MARS_DIFFERENCES, REFERENCE, SYSCALLS } from '@/lib/reference';
-import { useStudio } from '@/lib/store';
+import { referenceOf } from '@/isa/derive';
+import type { Example } from '@/isa/types';
+import { MARS_DIFFERENCES, SYSCALLS } from '@/lib/reference';
+import { useIsa, useStudio } from '@/lib/store';
 
 const TOPICS: ('All' | Example['topic'])[] = ['All', 'Procedures & stack', 'Basics', 'Console I/O', 'Memory & cache', 'Pipeline', 'Floating point'];
 
@@ -31,14 +32,15 @@ function Guide({ id, title, children }: { id: string; title: string; children: R
 }
 
 export default function LearnPage() {
+  const { examples, table } = useIsa();
   const router = useRouter();
   const [topic, setTopic] = useState<(typeof TOPICS)[number]>('All');
   const [q, setQ] = useState('');
-  const shown = topic === 'All' ? EXAMPLES : EXAMPLES.filter((e) => e.topic === topic);
+  const shown = topic === 'All' ? examples : examples.filter((e) => e.topic === topic);
   const refs = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    return t ? REFERENCE.filter((r) => r.mn.includes(t) || r.does.toLowerCase().includes(t) || r.group.toLowerCase().includes(t)) : REFERENCE;
-  }, [q]);
+    const t = q.trim().toLowerCase(), all = referenceOf(table);
+    return t ? all.filter((r) => r.mn.includes(t) || r.does.toLowerCase().includes(t) || r.group.toLowerCase().includes(t)) : all;
+  }, [q, table]);
   const open = (id: string) => { useStudio.getState().openExample(id); router.push('/'); };
 
   return (

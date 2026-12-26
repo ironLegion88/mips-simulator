@@ -3,24 +3,10 @@
 import NextInstruction from '@/components/code/NextInstruction';
 import PipelineDiagram from '@/components/figure/PipelineDiagram';
 import Page from '@/components/shell/Page';
-import { anyRegName, type Control } from '@/isa/mips32/activate';
-import { decode } from '@/isa/mips32/decode';
-import DatapathFigure from '@/isa/mips32/Figure';
-import { useStudio } from '@/lib/store';
+import { registerName } from '@/isa/derive';
+import { useIsa, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import type { SimConfig, StageName } from '@/lib/types';
-
-const SIGNALS: { k: keyof Control; does: string }[] = [
-  { k: 'RegDst', does: 'write rd (1) or rt (0)' },
-  { k: 'ALUSrc', does: 'ALU input B is the immediate (1) or a register (0)' },
-  { k: 'MemtoReg', does: 'write back memory data (1) or the ALU result (0)' },
-  { k: 'RegWrite', does: 'the register file is written' },
-  { k: 'MemRead', does: 'data memory is read' },
-  { k: 'MemWrite', does: 'data memory is written' },
-  { k: 'Branch', does: 'a taken branch may replace PC + 4' },
-  { k: 'Jump', does: 'the jump target replaces PC + 4' },
-  { k: 'ALUOp', does: 'tells ALU control which operation family' },
-];
 
 const PREDICTORS: { v: SimConfig['predictor']; label: string }[] = [
   { v: 'not-taken', label: 'Always not taken' },
@@ -30,6 +16,7 @@ const PREDICTORS: { v: SimConfig['predictor']; label: string }[] = [
 ];
 
 function Stages() {
+  const { decode } = useIsa();
   const p = useStudio((s) => s.sim?.pipeline);
   if (!p) return null;
   const names: StageName[] = ['IF', 'ID', 'EX', 'MEM', 'WB'];
@@ -50,6 +37,8 @@ function Stages() {
 }
 
 export default function DatapathPage() {
+  const isa = useIsa();
+  const DatapathFigure = isa.figure.Component;
   const { decoded, act, ended, changeTick } = useMachine();
   const sim = useStudio((s) => s.sim);
   const p = sim?.pipeline;
@@ -70,12 +59,12 @@ export default function DatapathPage() {
             <p className="m-0 text-[13px] text-ink-2">Set by the Control unit from the opcode{decoded ? <> of <span className="mono">{decoded.mnemonic}</span></> : ''}.</p>
             <table className="w-full border-collapse border-y border-rule">
               <tbody>
-                {SIGNALS.map((s) => {
-                  const v = c ? String(c[s.k]) : '–';
-                  const hot = c && (c[s.k] === 1 || (s.k === 'ALUOp' && v !== 'X'));
+                {isa.figure.signals.map((s) => {
+                  const v = c ? String(c[s.name]) : '–';
+                  const hot = c && c[s.name] !== 0 && v !== 'X'; // asserted, or a code of several bits
                   return (
-                    <tr key={s.k} className="border-b border-rule last:border-b-0 align-top">
-                      <td className="py-1.5 pr-2 mono text-[13px] font-semibold">{s.k}</td>
+                    <tr key={s.name} className="border-b border-rule last:border-b-0 align-top">
+                      <td className="py-1.5 pr-2 mono text-[13px] font-semibold">{s.name}</td>
                       <td className={`py-1.5 pr-2 mono text-[13px] text-right ${hot ? 'text-control font-bold' : 'text-ink-3'}`}>{v}</td>
                       <td className="py-1.5 text-[12px] text-ink-3 leading-snug">{s.does}</td>
                     </tr>
@@ -120,10 +109,10 @@ export default function DatapathPage() {
                 <div className="flex flex-col gap-1.5 text-[14px]">
                   {p.hazard?.kind && (
                     <p className="m-0"><span className="font-semibold text-correction">{p.hazard.kind === 'load-use' ? 'Load-use hazard' : p.hazard.kind === 'mispredict' ? 'Branch mispredicted' : p.hazard.kind === 'raw' ? 'Data hazard' : p.hazard.kind === 'jump' ? 'Jump' : 'Branch'}</span>
-                      {p.hazard.text ? `: ${p.hazard.text}` : p.hazard.reg !== null ? ` on ${anyRegName(p.hazard.reg)}` : ''}</p>
+                      {p.hazard.text ? `: ${p.hazard.text}` : p.hazard.reg !== null ? ` on ${registerName(isa, p.hazard.reg)}` : ''}</p>
                   )}
                   {p.forwarding.map((f, i) => (
-                    <p key={i} className="m-0"><span className="font-semibold text-control">Forwarding</span>: {anyRegName(f.reg)} goes from the {f.from} latch straight to ALU input {f.to}, so nothing waits for write-back.</p>
+                    <p key={i} className="m-0"><span className="font-semibold text-control">Forwarding</span>: {registerName(isa, f.reg)} goes from the {f.from} latch straight to ALU input {f.to}, so nothing waits for write-back.</p>
                   ))}
                 </div>
               )}

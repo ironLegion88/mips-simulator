@@ -1,7 +1,6 @@
 'use client';
 
-import { stageUse } from '@/isa/mips32/activate';
-import { decode } from '@/isa/mips32/decode';
+import { useIsa } from '@/lib/store';
 import type { PipelineState } from '@/lib/types';
 import Sideways from '@/components/ui/Sideways';
 
@@ -27,6 +26,7 @@ function Glyph({ kind, x, y, shade, idle = false }: { kind: 'IM' | 'Reg' | 'ALU'
 }
 
 export default function PipelineDiagram({ p, figureNo }: { p: PipelineState; figureNo: number }) {
+  const { decode, stageUse } = useIsa();
   const entries = p.trace;
   if (!entries.length) return <p className="caption">The pipeline fills as soon as the first instruction runs. Step once to see it.</p>;
   const start = Math.min(...entries.map((e) => e.if));

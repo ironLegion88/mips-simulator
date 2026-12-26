@@ -5,24 +5,6 @@ import { hex, s32, u32 } from '../../lib/format';
 import type { Activation as Path, Signal, StageUse } from '../types';
 import { REG_NAMES, type Decoded } from './decode';
 
-/** Register numbers as the timing model reports them: 0–31 GPRs, 32–63 $f0–$f31, 64 HI, 65 LO, 66 FCC. */
-export function anyRegName(n: number): string {
-  if (n < 32) return REG_NAMES[n] ?? `$${n}`;
-  if (n < 64) return `$f${n - 32}`;
-  return ({ 64: 'HI', 65: 'LO', 66: 'the FP condition flag' } as Record<number, string>)[n] ?? `register ${n}`;
-}
-
-export function regRole(n: number): string {
-  if (n === 0) return 'always zero';
-  if (n === 1) return 'assembler temporary';
-  if (n <= 3) return 'result';
-  if (n <= 7) return 'argument';
-  if (n <= 15 || n === 24 || n === 25) return 'temporary';
-  if (n <= 23) return 'saved';
-  if (n <= 27) return 'kernel';
-  return ['global pointer', 'stack pointer', 'frame pointer', 'return address'][n - 28];
-}
-
 export const SIGNALS = [
   { name: 'RegDst', does: 'write rd (1) or rt (0)' },
   { name: 'ALUSrc', does: 'ALU input B is the immediate (1) or a register (0)' },
@@ -36,7 +18,7 @@ export const SIGNALS = [
 ] as const;
 
 export type SignalName = (typeof SIGNALS)[number]['name'];
-export type Control = Record<Exclude<SignalName, 'ALUOp'>, Signal> & { ALUOp: string };
+type Control = Record<Exclude<SignalName, 'ALUOp'>, Signal> & { ALUOp: string };
 
 export interface Activation extends Path {
   control: Control;

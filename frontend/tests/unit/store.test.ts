@@ -278,6 +278,15 @@ describe('stepping', () => {
     expect(app()).toMatchObject({ busy: false, notice: null, sim: { state: 'running' } });
   });
 
+  it('takes a state without an instruction set for MIPS32, and none of one it does not know', async () => {
+    const { app, engine } = await openWith(THREE);
+    await app().step();
+    expect(app()).toMatchObject({ isa: 'mips32', sim: { steps: 1 }, notice: null });
+    engine.step.mockResolvedValueOnce(machine({ isa: 'z80', state: 'paused', steps: 2 }));
+    await app().step();
+    expect(app()).toMatchObject({ isa: 'mips32', busy: false, sim: { steps: 1 }, notice: { kind: 'error', text: 'This page does not know the instruction set "z80".' } });
+  });
+
   it('shows why the simulator refused', async () => {
     const { app, engine, EngineError } = await openWith(THREE);
     engine.step.mockRejectedValueOnce(new EngineError('refused', 'Not now'));

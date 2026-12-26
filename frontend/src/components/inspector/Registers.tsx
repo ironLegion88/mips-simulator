@@ -2,14 +2,14 @@
 
 import { useState } from 'react';
 import { fmt, hex, type NumFormat } from '@/lib/format';
-import { regRole } from '@/isa/mips32/activate';
-import { REG_NAMES } from '@/isa/mips32/decode';
+import { useIsa } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import Segmented from '@/components/ui/Segmented';
 
 const FORMATS: { value: NumFormat; label: string }[] = [{ value: 'hex', label: 'Hex' }, { value: 'dec', label: 'Signed' }, { value: 'udec', label: 'Unsigned' }];
 
 export default function Registers() {
+  const { names, roles } = useIsa().registers.gpr;
   const { regs, changed, sim, pc, changeTick, live } = useMachine();
   const [f, setF] = useState<NumFormat>('hex');
   const hilo = (k: 'hi' | 'lo') => (live && sim ? sim[k] : 0);
@@ -22,8 +22,8 @@ export default function Registers() {
     return (
       <tr key={n + ':' + (isChanged ? changeTick : 0)} className={`border-b border-rule last:border-b-0 ${isChanged ? 'bg-control-tint settle' : ''}`}>
         <td className="py-1 pl-3 pr-2 mono text-[12px] text-ink-3 w-8 text-right">{n}</td>
-        <td className="py-1 pr-2 mono text-[13px] font-semibold w-14">{REG_NAMES[n]}</td>
-        <td className="py-1 pr-2 text-[12px] text-ink-3 whitespace-nowrap">{regRole(n)}</td>
+        <td className="py-1 pr-2 mono text-[13px] font-semibold w-14">{names[n]}</td>
+        <td className="py-1 pr-2 text-[12px] text-ink-3 whitespace-nowrap">{roles[n]}</td>
         <td className={`py-1 pr-3 mono text-[13px] text-right ${v === 0 && !isChanged ? 'text-ink-3' : 'text-ink'} ${isChanged ? 'font-semibold' : ''}`}>
           {fmt(v, f)}
           {isChanged && <span className="was block text-[11px] leading-tight">{fmt(was, f)}</span>}
@@ -54,7 +54,7 @@ export default function Registers() {
       </div>
       {changed.size > 0 && (
         <p className="text-[12.5px] text-ink-3">
-          Changed by the last step: {[...changed.keys()].map((n) => REG_NAMES[n]).join(', ')}. The old value is struck through.
+          Changed by the last step: {[...changed.keys()].map((n) => names[n]).join(', ')}. The old value is struck through.
         </p>
       )}
     </div>

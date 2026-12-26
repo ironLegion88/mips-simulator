@@ -2,7 +2,8 @@
 
 import { hex } from '@/lib/format';
 import Sideways from '@/components/ui/Sideways';
-import { formatName, rtl, type Decoded, type FieldKind } from '@/isa/mips32/decode';
+import type { Decoded, FieldKind } from '@/isa/types';
+import { useIsa } from '@/lib/store';
 
 const KIND: Record<FieldKind, { cell: string; line: string; label: string }> = {
   ctl: { cell: 'bg-control-tint text-control', line: 'border-control', label: 'selects the operation' },
@@ -12,6 +13,7 @@ const KIND: Record<FieldKind, { cell: string; line: string; label: string }> = {
 
 /** All 32 bits of one word, grouped into the fields the hardware reads. */
 export default function BitDecoder({ d, address }: { d: Decoded; address?: number }) {
+  const { formatName, rtl } = useIsa();
   const bits: { v: number; kind: FieldKind; pos: number }[] = [];
   let pos = 31;
   for (const f of d.fields) for (let i = 0; i < f.bits; i++, pos--) bits.push({ v: (d.word >>> pos) & 1, kind: f.kind, pos });

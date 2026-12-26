@@ -10,8 +10,6 @@ import type { FieldPiece, InstrSpec, OperandTypeSpec } from '../table';
 import type { Decoded as DecodedWord, Field, FieldKind } from '../types';
 import { MIPS32, REGISTERS } from './table.generated';
 
-export type { FieldKind };
-
 export const REG_NAMES = Object.values(REGISTERS.gpr.names);
 
 export type PathClass =
