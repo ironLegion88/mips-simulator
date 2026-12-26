@@ -55,7 +55,7 @@ export default function Sideways({ label, rest, part, now, centre = false, child
     <div className="flex flex-col gap-2 min-w-0">
       {/* The mask would hide an outline of the element it is on */}
       <div className="-mx-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 outline-(--focus)">
-        <div ref={scroller} onScroll={measure} className="overflow-x-auto px-1 outline-none" style={{ maskImage: mask, WebkitMaskImage: mask }}
+        <div ref={scroller} onScroll={measure} className="relative overflow-x-auto px-1 outline-none" style={{ maskImage: mask, WebkitMaskImage: mask }}
           role={wide ? 'region' : undefined} aria-label={wide ? `${label}, scrolls sideways` : undefined} tabIndex={wide ? 0 : undefined}>
           {children}
         </div>

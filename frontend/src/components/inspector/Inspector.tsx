@@ -68,7 +68,7 @@ export default function Inspector() {
           );
         })}
       </div>
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="flex-1 min-h-0 overflow-auto px-5 py-4">
+      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="relative flex-1 min-h-0 overflow-auto px-5 py-4">
         {tab === 'registers' && <Registers />}
         {tab === 'stack' && <Stack />}
         {tab === 'memory' && <DataSegment />}
