@@ -233,7 +233,7 @@ The world rejects the category default, a dark editor clone tiled with a wall of
 **Key Characteristics:**
 - Paper and ink, with three reserved colours that each mean exactly one family of things.
 - Three faces with fixed jobs: Atkinson Hyperlegible Next for interface, Atkinson Hyperlegible Mono for code and values, Source Serif 4 for captions and reading prose.
-- Hairline-ruled tables, never cards; numbered "Figure n." and "Table n." captions.
+- Hairline-ruled tables, never cards; numbered "Figure n." captions, and "Table n." on the Profile page.
 - The live datapath figure: black active wires inked in along the data direction, grey idle wiring, blue asserted control.
 - Old values struck through, not erased.
 - Motion is ink, not bounce: 200 to 220ms ease-out, instant under reduced motion.
@@ -358,7 +358,7 @@ The default container for machine state.
 - **Too wide for its column:** it scrolls sideways inside `components/ui/Sideways.tsx`, as the figures do: the keyboard can reach it, an edge fades where it goes on, and a line below says so.
 
 ### Captions: "Figure n." and "Table n."
-Every figure and every data table is numbered and captioned in the serif caption voice, the number set in bold sans ink: "**Figure 1.** slti on the single-cycle datapath..." The caption explains what the reader is looking at in a sentence or two, and tells how to read the drawing when it uses a convention. Empty states use the same caption voice.
+Every figure, and every table of the Profile page, is numbered and captioned in the serif caption voice, the number set in bold sans ink: "**Figure 1.** slti on the single-cycle datapath..." The caption explains what the reader is looking at in a sentence or two, and tells how to read the drawing when it uses a convention. Empty states use the same caption voice.
 
 ### Struck-Through Old Values
 When a step changes a register, stack word or memory word, the new value is set in ink at 600 weight and the previous value sits beside or beneath it in ink-3, 1px line-through, 400 weight, at about 11px. Flushed pipeline instructions are struck through in ink-3. Nothing is erased.
@@ -388,7 +388,7 @@ A textbook multi-cycle pipeline diagram: one row per instruction (mono label), o
 - **Do** keep highlighter yellow (#FFE45C, night #FFD94A) for the PC line, PC chip, PC row and PC tag only, with #1B1F24 text on it in both themes.
 - **Do** use control blue for control signals, selection, focus and live state, and correction red for breakpoints, errors, misses and lost cycles.
 - **Do** separate panels and rows with 1px rules (#DCE0E5, night #2A3038) and set machine state in ruled tables, not cards.
-- **Do** number every figure and data table and caption it in Source Serif 4 at 14px with a bold sans "Figure n." or "Table n.".
+- **Do** number every figure, and every table of the Profile page, and caption it in Source Serif 4 at 14px with a bold sans "Figure n." or "Table n.".
 - **Do** print a changed value over its old value, struck through in ink-3, and wash the row with the control tint.
 - **Do** set every value, address and instruction in Atkinson Hyperlegible Mono with tabular figures and ligatures off.
 - **Do** ink active datapath wires in 220ms ease-out (cubic-bezier(0.16, 1, 0.3, 1)) and make every animation instant under prefers-reduced-motion; gate looping animation such as the status pulse behind motion-safe.

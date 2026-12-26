@@ -31,6 +31,10 @@ MAX_STEP_COUNT = 5000
 MEMORY_WINDOW_MAX_WORDS = 256
 
 
+class BadRequest(ValueError):
+    """A request whose parameters make no sense, for the reason in the message."""
+
+
 class Session:
     def __init__(self, slice_seconds=SLICE):
         self.assembler = MipsAssembler()
@@ -48,11 +52,15 @@ class Session:
     # --- Requests ---
 
     def request(self, op, params=None):
-        """Answers one request with (status, body). params is the request's parsed JSON body."""
+        """Answers one request with (status, body). params is the request's parsed JSON body, or None."""
         answer = self._OPS[op]
         with self._lock:
             try:
+                if params is not None and not isinstance(params, dict):
+                    raise BadRequest("The request must be a JSON object.")
                 return answer(self, params)
+            except BadRequest as e:
+                return self.refusal(op, str(e))
             except Exception as e:
                 return self.failure(op, e)
 
@@ -60,6 +68,11 @@ class Session:
         """request() with JSON text on both sides, for a caller outside Python."""
         status, body = self.request(op, json.loads(params))
         return json.dumps({"status": status, "body": body})
+
+    @staticmethod
+    def refusal(op, message):
+        """The answer to a request that cannot be understood."""
+        return 400, ({"errors": [{"message": message}]} if op in ("assemble", "disassemble") else {"error": message})
 
     def failure(self, op, error):
         """The answer to a request that failed for a reason the session did not foresee."""
@@ -96,28 +109,37 @@ class Session:
 
     def _assemble(self, data):
         if not data:
-            return 400, {"errors": [{"message": "Empty request."}]}
+            raise BadRequest("Empty request.")
         if "files" in data:
             source = data["files"]
+            if not isinstance(source, list) or not all(
+                    isinstance(f, dict) and isinstance(f.get("filename"), str) and isinstance(f.get("content"), str) for f in source):
+                raise BadRequest("'files' must be a list of objects with the texts 'filename' and 'content'.")
         elif "assembly" in data:
             source = data["assembly"]
+            if not isinstance(source, str):
+                raise BadRequest("'assembly' must be text.")
         else:
-            return 400, {"errors": [{"message": "Missing 'assembly' or 'files' key in request."}]}
+            raise BadRequest("Missing 'assembly' or 'files' key in request.")
         return 200, self.assembler.assemble(source)
 
     def _disassemble(self, data):
         if not data or "machine_code" not in data or not isinstance(data["machine_code"], list):
-            return 400, {"errors": [{"message": "Missing/invalid 'machine_code' key (must be list of hex strings)."}]}
+            raise BadRequest("Missing/invalid 'machine_code' key (must be list of hex strings).")
         return 200, self.disassembler.disassemble(data["machine_code"])
 
     def _load(self, data):
         if not data or "machine_code" not in data or "data_segment" not in data:
-            return 400, {"error": "Missing 'machine_code' or 'data_segment' in request."}
-        words = [item["hex"] for item in data["machine_code"]]
-        entry = data.get("entry_point")
-        entry = int(entry) if entry is not None else None
+            raise BadRequest("Missing 'machine_code' or 'data_segment' in request.")
+        words, segment, entry = data["machine_code"], data["data_segment"], data.get("entry_point")
+        if not isinstance(words, list) or not all(isinstance(w, dict) and isinstance(w.get("hex"), str) for w in words):
+            raise BadRequest("'machine_code' must be a list of objects with the text 'hex', as assembling a program gives.")
+        if segment is not None and not isinstance(segment, str):
+            raise BadRequest("'data_segment' must be a string of hex bytes.")
+        if entry is not None and type(entry) is not int:
+            raise BadRequest("'entry_point' must be an address as a number, or null.")
         try:
-            self.simulator.load_program(words, data["data_segment"], entry_point=entry)
+            self.simulator.load_program([w["hex"] for w in words], segment, entry_point=entry)
         except LoadError as e:
             return 400, {"error": str(e)}
         self._end_run()

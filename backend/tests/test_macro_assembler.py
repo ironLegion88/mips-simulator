@@ -157,6 +157,12 @@ def test_eqv_names_do_not_carry_into_the_next_file():
     (".eqv X 1\n.eqv X 2", 2, '"X" is already defined'),
     (".eqv Y (Y)", 1, "Cannot substitute Y for itself in .eqv directive"),
     ("nop\n.eqv Z", 2, ".eqv needs a name and a value"),
+    (".eqv add 5", 1, "'add' is an instruction, so it cannot be a name in .eqv"),
+    (".eqv LI 5", 1, "'LI' is an instruction, so it cannot be a name in .eqv"),
+    (".eqv c.eq.s, 5", 1, "'c.eq.s' is an instruction, so it cannot be a name in .eqv"),
+    (".eqv a.b 5", 1, "'a.b' cannot be a name in .eqv: use letters, digits and _"),
+    (".eqv $r 5", 1, "'$r' cannot be a name in .eqv: use letters, digits and _"),
+    (".eqv 5 6", 1, "'5' cannot be a name in .eqv: use letters, digits and _"),
     (".eqv P Q\n.eqv Q P\nli $t0, P", 3, "The .eqv names on this line refer to each other without end"),
 ])
 def test_eqv_errors_point_at_their_line(content, line, message):

@@ -340,10 +340,26 @@ def test_break_raises_the_breakpoint_exception():
     state = build("break").run()
     assert state["error"] == "Runtime exception at 0x00400000: break instruction executed; no code given."
     assert cause_code(state) == 9
-    sim = MipsSimulator()
-    assert sim.load_program([f"{(7 << 6) | 0x0d:08x}"], "")       # break 7
-    state = sim.run()
+    state = build("break 7").run()
     assert state["error"] == "Runtime exception at 0x00400000: break instruction executed; code = 7."
+
+
+@pytest.mark.parametrize("line, word", [        # MARS 4.5's words, except the last: it takes 16 bits of the field's 20
+    ("break", 0x0000000D), ("break 0", 0x0000000D), ("break 3", 0x000000CD), ("break 0x10", 0x0000040D),
+    ("break 010", 0x0000020D), ("break 'a'", 0x0000184D), ("break 65535", 0x003FFFCD), ("break 1048575", 0x03FFFFCD),
+])
+def test_break_takes_a_code(line, word):
+    assert assemble_hex(line) == [f"0x{word:08x}"]
+
+
+@pytest.mark.parametrize("line, message", [
+    ("break 1048576", "Immediate '1048576' out of range for 20-bit unsigned value (0 to 1048575)"),
+    ("break -1", "Immediate '-1' out of range for 20-bit unsigned value (0 to 1048575)"),
+    ("break $t0", "Invalid immediate value: '$t0'"),
+    ("break 1, 2", "Incorrect operand count for 'break'. Expected 0 or 1, got 2."),
+])
+def test_break_refuses_other_operands(line, message):
+    assert [e["message"] for e in MipsAssembler().assemble(line)["errors"]] == [message]
 
 
 def test_unknown_syscall_raises_the_syscall_exception():
@@ -1415,6 +1431,15 @@ def test_a_program_that_cannot_be_loaded_leaves_the_machine_as_it_was(words, dat
         sim.load_program(words, data, entry_point=entry)
     assert sim.get_state() == before and dict(sim.memory) == memory
     assert sim.step()["registers"][4] == 1
+
+
+@pytest.mark.parametrize("path", ["assemble", "disassemble", "simulate/load", "simulate/provide_input"])
+@pytest.mark.parametrize("body, content_type", [("not json", "application/json"), ("", "application/json"), ("{}", "text/plain")])
+def test_a_body_that_is_not_json_is_refused(client, path, body, content_type):
+    resp = client.post(f"/api/{path}", data=body, content_type=content_type)
+    answer = resp.get_json()
+    message = answer["error"] if path.startswith("simulate") else answer["errors"][0]["message"]
+    assert (resp.status_code, message) == (400, "The request's body must be JSON, sent as application/json.")
 
 
 def test_load_route_starts_at_the_entry_point(client):

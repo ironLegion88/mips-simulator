@@ -625,7 +625,7 @@ def _operand_fields(entry):
     return [("label" if _OPERAND_TYPES[t]["kind"] == "pcrel" else f) for _, t, f in entry["operands"]]
 
 
-_SPECIAL = [e for e in _real("R") if _field(e, "op") == 0]
+_SPECIAL = [e for e in _real("R", "CODE") if _field(e, "op") == 0]
 _SPECIAL2 = [e for e in _real("R") if _field(e, "op") != 0]
 R_TYPE_FORMATS = {e["name"]: _operand_fields(e) for e in _SPECIAL}
 R_TYPE_FUNCT = {e["name"]: _field(e, "funct") for e in _SPECIAL}
