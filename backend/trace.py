@@ -1,15 +1,14 @@
 """Retirement traces: what each executed instruction did, as JSON Lines.
 
 docs/spec/trace-v1.md describes the format. This module holds the record type and the code that
-writes, reads, checks, shortens and compares traces. It uses the standard library and the generated
-instruction table only, so it runs wherever the simulator does.
+writes, reads, checks, shortens and compares traces, of any instruction set: only the names of
+instructions need a table, and the caller gives it. It uses the standard library only.
 """
 import hashlib
 import json
 from collections import deque
 
 from backend.isa import codec
-from backend.isa.mips32._table import DECODE, INSTRUCTIONS
 
 FORMAT = "opcodile-retire"
 VERSION = 1
@@ -61,7 +60,7 @@ class RetireRecord:
     __hash__ = None
 
     def __repr__(self):
-        return f"RetireRecord({canonical(to_json(self, 0))})"
+        return f"RetireRecord({canonical(to_json(self, 0, None))})"
 
 
 # --- Writing -------------------------------------------------------------------------------------
@@ -75,22 +74,23 @@ def canonical(obj):
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
-def instruction_name(insn):
+def instruction_name(insn, table):
     """The instruction table's name for a word, or None if no instruction has it."""
-    index = codec.lookup(DECODE, insn)
-    return None if index is None else INSTRUCTIONS[index]["name"]
+    index = codec.lookup(table.DECODE, insn)
+    return None if index is None else table.INSTRUCTIONS[index]["name"]
 
 
 def _writes(pairs):
     return [[number, word(value)] for number, value in pairs]
 
 
-def to_json(record, order):
-    """The JSON object of a record; order is its index in the trace."""
+def to_json(record, order, table):
+    """The JSON object of a record; order is its index in the trace. table is the instruction set's table
+    (an InstructionTable of backend/isa/base.py), or None to leave the instruction's name out."""
     obj = {"order": order, "pc": word(record.pc), "next_pc": word(record.next_pc)}
     if record.insn is not None:
         obj["insn"] = word(record.insn)
-        name = instruction_name(record.insn)
+        name = None if table is None else instruction_name(record.insn, table)
         if name is not None:
             obj["name"] = name
     if record.taken:

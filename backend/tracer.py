@@ -88,7 +88,7 @@ def run(sim, inputs=(), source=None, limit=STEP_LIMIT):
     yield trace.canonical(header(sim, inputs, source))
     count = 0
     for record in retire(sim, inputs, limit):
-        yield trace.canonical(trace.to_json(record, count))
+        yield trace.canonical(trace.to_json(record, count, sim.isa.table))
         count += 1
     end = {"state": "paused" if sim.state == "loaded" else sim.state, "records": count}
     if sim.exit_code is not None:
