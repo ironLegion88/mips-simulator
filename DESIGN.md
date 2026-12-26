@@ -377,7 +377,7 @@ The live single-cycle datapath, an SVG on a 940 by 440 plate, in a compact varia
 ### Multi-Cycle Pipeline Diagram
 A textbook multi-cycle pipeline diagram: one row per instruction (mono label), one 62px column per clock cycle, columns divided by rules.
 - **Glyphs:** IM, Reg, ALU, DM and Reg (write-back) drawn as small units (42 by 24px, 2px radius) with the ALU as the notched trapezoid. A shaded right half of Reg means a register read, a shaded left half a write, a fully shaded DM a memory access, all in rule-strong.
-- **Narrow screens:** like the datapath figure it scrolls sideways, and the current cycle comes into view.
+- **Width:** as many columns as its instructions take. It scrolls sideways like the datapath figure and the current cycle comes into view; the names stand beside what scrolls (228px, 128px on phones), so that every row keeps its name.
 - **Current cycle:** the column takes the control tint, its number turns ink, and an ink rule closes it on the right.
 - **Stalls:** length is duration. A stalled decode stretches from its own column to the one before EX, filled with correction tint and outlined in correction red, with "held n" in mono 11px correction red at 600 weight, right-aligned 7px inside the block's right edge.
 - **Flushes:** the instruction is struck through in ink-3, its one glyph is drawn like an idle unit of the datapath, and a red "flushed" note follows it.
