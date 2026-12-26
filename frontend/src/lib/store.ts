@@ -36,7 +36,8 @@ interface Store {
   inspector: InspectorTab;
 
   init: () => void;
-  setSource: (text: string) => void;
+  /** `breakpoints` are the lines they are on now, if the edit may have moved them. */
+  setSource: (text: string, breakpoints?: number[]) => void;
   openExample: (id: string) => void;
   newFile: () => void;
   assemble: () => Promise<AssembleResult | null>;
@@ -211,9 +212,10 @@ export const useStudio = create<Store>((set, get) => {
       void get().assemble();
     },
 
-    setSource: (text) => {
-      set({ source: text });
-      const { fileName, exampleId, breakpoints } = get();
+    setSource: (text, lines) => {
+      const { fileName, exampleId, breakpoints: before } = get();
+      const breakpoints = lines && lines.join() !== before.join() ? lines : before;
+      set({ source: text, breakpoints });
       safeSet(SOURCE_KEY, JSON.stringify({ fileName, source: text, exampleId, breakpoints }));
       if (assembleTimer) clearTimeout(assembleTimer);
       assembleTimer = setTimeout(() => { void get().assemble(); }, 450);

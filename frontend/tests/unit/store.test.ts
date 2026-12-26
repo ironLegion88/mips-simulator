@@ -315,6 +315,15 @@ describe('breakpoints', () => {
     expect(JSON.parse(storage.get(DRAFT)!).breakpoints).toEqual([2]);
   });
 
+  it('move with their lines, and stop there', async () => {
+    const { app, engine } = await openWith(THREE, [2]);
+    app().setSource(`\n${THREE}`, [3]);
+    expect(app().breakpoints).toEqual([3]);
+    expect(JSON.parse(storage.get(DRAFT)!).breakpoints).toEqual([3]);
+    await app().run();
+    expect(engine.setBreakpoints).toHaveBeenLastCalledWith([0x00400004]);
+  });
+
   it('on a line without an instruction stop nothing', async () => {
     const { app, engine } = await openWith('first\n\nthird');
     app().toggleBreakpoint(2);
