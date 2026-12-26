@@ -153,6 +153,23 @@ def test_eqv_names_do_not_carry_into_the_next_file():
     assert [l["text"] for l in lines if l["text"]] == ["li $t0, 3", "li $t1, N"]
 
 
+@pytest.mark.parametrize("call, text", [
+    (r'text("a\\b")', rb"a\b"), (r'text("a\0b")', b"a\0b"), (r'text("say \"hi\"")', b'say "hi"'),
+    ('text("a, b (c)")', b"a, b (c)"), ("text ',', 1", None), ('text("")', b""),
+])
+def test_macro_arguments_are_put_in_as_written(call, text):
+    result = MipsAssembler().assemble("%macro text(s)\n.asciiz s\n%end_macro\n.data\n" + call)
+    if text is None:
+        assert result["errors"][0]["message"] == "Macro 'text' expects 1 arguments, got 2"
+    else:
+        assert not result["errors"] and bytes.fromhex(result["data_segment"]) == text + b"\0"
+
+
+def test_macro_arguments_may_have_the_names_of_parameters():
+    lines = MipsPreprocessor().preprocess([{"content": "%macro two(x, y)\nadd $t0, x, y\n%end_macro\ntwo(y, x)"}])
+    assert [line["text"] for line in lines] == ["add $t0, y, x"]
+
+
 @pytest.mark.parametrize("content, line, message", [
     (".eqv X 1\n.eqv X 2", 2, '"X" is already defined'),
     (".eqv Y (Y)", 1, "Cannot substitute Y for itself in .eqv directive"),

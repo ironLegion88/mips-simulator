@@ -2,6 +2,7 @@ import re
 import logging
 
 from backend.isa.mips32._table import INSTRUCTIONS
+from backend.mips_consts import split_operands
 
 logger = logging.getLogger(__name__)
 
@@ -218,11 +219,8 @@ class MipsPreprocessor:
                 macro_name = macro_name[1:]
             
             if macro_name in self.macros:
-                call_args = [arg.strip() for arg in args_str.split(',')] if args_str else []
+                call_args = split_operands(args_str)
                 macro_def = self.macros[macro_name]
-                
-                if len(call_args) == 1 and call_args[0] == "":
-                    call_args = []
                 
                 if len(call_args) != len(macro_def["args"]):
                     self._add_error(f"Macro '{macro_name}' expects {len(macro_def['args'])} arguments, got {len(call_args)}", line_obj)
@@ -230,12 +228,11 @@ class MipsPreprocessor:
                     continue
                     
                 arg_map = dict(zip(macro_def["args"], call_args))
+                names = re.compile(r'\b(?:' + '|'.join(map(re.escape, arg_map)) + r')\b') if arg_map else None
                 
                 substituted_body = []
                 for b_line in macro_def["body"]:
-                    sub_line = b_line
-                    for arg_name, arg_val in arg_map.items():
-                        sub_line = re.sub(r'\b' + re.escape(arg_name) + r'\b', arg_val, sub_line)
+                    sub_line = names.sub(lambda m: arg_map[m.group()], b_line) if names else b_line
                     # Use the line_num and filename from the macro CALL site
                     # so that errors in macro expansion point to the invocation.
                     substituted_body.append({
