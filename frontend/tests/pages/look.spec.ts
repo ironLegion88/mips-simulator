@@ -7,7 +7,9 @@ test.skip(process.platform !== 'linux', 'the reference pictures were taken on Li
 /** Puts the editor at its first line, as how far it scrolled depends on when its font came, and hides its scroll bars, which fade out in their own time. */
 async function steady(page: Page) {
   await page.addStyleTag({ content: '.monaco-editor .scrollbar { visibility: hidden !important }' });
-  await page.locator('.monaco-editor .view-lines').hover();
+  // Not hover(), which may scroll the page, or the editor sideways, to reach its target
+  const editor = (await page.locator('[aria-label=Editor]').boundingBox())!;
+  await page.mouse.move(editor.x + editor.width / 2, editor.y + editor.height / 2);
   await expect(async () => {
     await page.mouse.wheel(0, -5000);
     await expect(page.locator('.monaco-editor .lines-content')).toHaveCSS('top', '0px', { timeout: 500 });

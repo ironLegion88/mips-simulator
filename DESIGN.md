@@ -280,7 +280,7 @@ A cool paper-and-ink page with one structural blue and three reserved signal col
 **Code and Value Font:** Atkinson Hyperlegible Mono (with ui-monospace, SFMono-Regular, Consolas)
 **Caption and Prose Font:** Source Serif 4, roman and italic (with Iowan Old Style, Georgia)
 
-All three are self-hosted variable woff2 files in `frontend/public/fonts`, split latin and latin-ext.
+All three are self-hosted variable woff2 files in `frontend/src/fonts`, split latin and latin-ext.
 
 **Character:** A legibility-first sans and its mono twin do the working, and a book serif does the explaining. The serif never labels a control; the sans never captions a figure.
 

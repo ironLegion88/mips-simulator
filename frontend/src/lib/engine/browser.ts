@@ -28,7 +28,7 @@ export class BrowserEngine implements Engine {
   private silence: ReturnType<typeof setTimeout> | null = null;
 
   /** files: null if they were never prepared. base: where the directories are. */
-  constructor(private files: EngineFiles | null, private base = '/engine/') {}
+  constructor(private files: EngineFiles | null, private base: string) {}
 
   start(on: EngineEvents) {
     if (this.on) return;

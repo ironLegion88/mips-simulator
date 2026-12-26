@@ -14,5 +14,5 @@ export function createEngine(): Engine {
     return new HttpEngine((process.env.NEXT_PUBLIC_API_URL ?? 'http://127.0.0.1:5001').replace(/\/$/, ''));
   }
   const files = process.env.NEXT_PUBLIC_ENGINE_FILES;
-  return new BrowserEngine(files ? JSON.parse(files) : null);
+  return new BrowserEngine(files ? JSON.parse(files) : null, `${process.env.NEXT_PUBLIC_BASE_PATH}/engine/`);
 }

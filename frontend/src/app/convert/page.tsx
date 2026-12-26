@@ -135,7 +135,7 @@ export default function ConvertPage() {
                 </>
               )}
             </div>
-            <div className="flex-1 min-h-[420px] max-h-[560px] overflow-auto rounded-lg border border-edge bg-sheet">
+            <div className="relative flex-1 min-h-[420px] max-h-[560px] overflow-auto rounded-lg border border-edge bg-sheet">
               {words.length === 0 ? <p className="caption p-4">{dir === 'asm' ? 'Machine code appears here as you type.' : 'Paste words on the left to read them as instructions.'}</p> : (
                 <table className="w-full border-collapse text-[13px]">
                   <thead className="sticky top-0 z-10 bg-sheet"><tr className="text-[11.5px] text-ink-3 text-left border-b border-rule"><th className="py-2 pl-3 pr-4 font-semibold">Address</th><th className="py-2 pr-4 font-semibold">{dir === 'asm' ? 'Word' : 'Assembly'}</th><th className="py-2 pr-3 font-semibold">{dir === 'asm' ? 'From' : 'Word'}</th></tr></thead>

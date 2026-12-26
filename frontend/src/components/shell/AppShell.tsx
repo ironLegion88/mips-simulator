@@ -131,7 +131,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const tone = { quiet: 'text-ink-2', live: 'text-control', now: 'text-ink', error: 'text-correction' }[status.tone];
-  const showTransport = path !== '/learn';
+  const showTransport = !path.startsWith('/learn');
 
   return (
     <div className="h-dvh grid grid-cols-1 md:grid-cols-[76px_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[auto_minmax(0,1fr)]">
