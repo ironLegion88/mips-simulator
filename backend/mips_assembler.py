@@ -5,7 +5,7 @@ import codecs # Import codecs module for unescaping
 # Use absolute imports relative to backend package
 from backend.mips_consts import (
     REGISTER_MAP, PSEUDO_INSTRUCTIONS, PSEUDO_HANDLERS, PSEUDO_SIZE_ESTIMATE, DIRECTIVES,
-    DATA_SEGMENT_LIMIT, FP_REGISTER_MAP, HEAP_START, parse_int, split_operands, address_value,
+    DATA_SEGMENT_LIMIT, FP_REGISTER_MAP, parse_int, split_operands, address_value,
 )
 from backend.isa import codec
 from backend.isa.mips32._table import FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
@@ -87,11 +87,11 @@ class MipsAssembler:
             if address != self.current_address:
                 self._add_error(line_num, f".text cannot continue at 0x{address & 0xFFFFFFFF:08x}: instructions are kept "
                                           f"in one piece, and the next one is at 0x{self.current_address:08x}", original_text)
-        elif self.base_data_address <= address < HEAP_START:
+        elif self.base_data_address <= address < DATA_SEGMENT_LIMIT:
             self.current_address = address
         else:
             self._add_error(line_num, f".data cannot continue at 0x{address & 0xFFFFFFFF:08x}: static data lies between "
-                                      f"0x{self.base_data_address:08x} and 0x{HEAP_START - 1:08x}", original_text)
+                                      f"0x{self.base_data_address:08x} and 0x{DATA_SEGMENT_LIMIT - 1:08x}", original_text)
 
     def _enter_file(self, name):
         """Goes on to a line of the named file. Every file starts in .text, as in MARS."""

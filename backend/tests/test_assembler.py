@@ -566,7 +566,7 @@ def test_space_and_align_refuse_other_operands(assembler, line, message):
     assert errors_of(assembler, f".data\na: .byte 1\n{line}\nb: .byte 7") == [message]
 
 
-@pytest.mark.parametrize("lines", [".space 4128764\nb: .word 7", ".space 4128767\nb: .byte 7", ".word 0:1032191\nb: .word 7"])
+@pytest.mark.parametrize("lines", [".space 4128764\nb: .word 7", ".space 4128767\nb: .byte 7", ".word 0:1032191\nb: .word 7", ".byte 1\n.data 0x103ffffc\nb: .word 7"])
 def test_static_data_may_fill_the_data_segment(assembler, lines):
     result = assembler.assemble(f".data\na: {lines}")
     assert not result["errors"] and len(result["data_segment"]) == 2 * (0x10400000 - 0x10010000)
@@ -610,9 +610,9 @@ def test_text_can_only_continue_where_it_is(assembler):
 
 
 @pytest.mark.parametrize("line, message", [
-    (".data 0x10000000", ".data cannot continue at 0x10000000: static data lies between 0x10010000 and 0x1003ffff"),
-    (".data 0x10040000", ".data cannot continue at 0x10040000: static data lies between 0x10010000 and 0x1003ffff"),
-    (".data -4", ".data cannot continue at 0xfffffffc: static data lies between 0x10010000 and 0x1003ffff"),
+    (".data 0x10000000", ".data cannot continue at 0x10000000: static data lies between 0x10010000 and 0x103fffff"),
+    (".data 0x10400000", ".data cannot continue at 0x10400000: static data lies between 0x10010000 and 0x103fffff"),
+    (".data -4", ".data cannot continue at 0xfffffffc: static data lies between 0x10010000 and 0x103fffff"),
     (".data here", ".data takes nothing or one address, not 'here'"),
     (".data 0x10010000, 4", ".data takes nothing or one address, not '0x10010000, 4'"),
 ])
