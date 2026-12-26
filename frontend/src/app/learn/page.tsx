@@ -103,7 +103,7 @@ export default function LearnPage() {
               <p className="m-0">Reading works the same way: services 5, 6, 7, 8 and 12 read an integer, float, double, string or character. The program pauses, the Console tab opens and says what kind of value it expects; type it and press Send. Integers come back in <code>$v0</code>, floats and doubles in <code>$f0</code>, strings land in the buffer at <code>$a0</code>.</p>
             </Guide>
             <Guide id="figure" title="Reading the datapath figure">
-              <p className="m-0">The figure is the single-cycle datapath from the textbook, redrawn for the instruction at the PC. Black wires and outlined units carry that instruction; grey ones sit idle. Blue lines are control signals, drawn solid when asserted.</p>
+              <p className="m-0">The figure is the single-cycle datapath from the textbook, redrawn for the instruction at the PC. Heavy wires and outlined units carry that instruction; thin grey ones sit idle. Blue lines are control signals, drawn solid when asserted.</p>
               <p className="m-0">Follow a load: the PC addresses instruction memory, the register file reads the base register, the sign-extended offset joins it in the ALU, the sum addresses data memory, and the word read comes back along the bottom into the register file. A store takes the same road to memory and stops there; a branch sends the ALU’s comparison to the adder that picks the next PC.</p>
             </Guide>
           </section>
