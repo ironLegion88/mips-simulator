@@ -163,6 +163,7 @@ export default function CodeEditor() {
     }));
     if (pcLine) {
       decos.push({ range: new m.Range(pcLine, 1, pcLine, 1), options: { isWholeLine: true, className: 'pc-line', glyphMarginClassName: breakpoints.includes(pcLine) ? 'bp-glyph pc-glyph' : 'pc-glyph', glyphMarginHoverMessage: { value: 'Next instruction (PC)' }, stickiness: 1 } as never });
+      decos.push({ range: new m.Range(pcLine, 1, pcLine, 1000), options: { inlineClassName: 'pc-text', stickiness: 1 } as never });
       ed.revealLineInCenterIfOutsideViewport(pcLine);
     }
     decoRef.current = ed.deltaDecorations(decoRef.current, decos);

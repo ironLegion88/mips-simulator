@@ -72,11 +72,11 @@ function TextView({ base }: { base: number }) {
           const line = lineForAddress(assembled, a);
           const now = live && a === pc;
           return (
-            <tr key={a} className={`border-b border-rule last:border-b-0 ${now ? 'bg-highlight/60' : ''}`}>
-              <td className="py-1 pl-3 mono text-ink-3">{hex(a)}</td>
+            <tr key={a} className={`border-b border-rule last:border-b-0 ${now ? 'bg-highlight text-[#1B1F24]' : ''}`}>
+              <td className={`py-1 pl-3 mono ${now ? '' : 'text-ink-3'}`}>{hex(a)}</td>
               <td className="py-1 mono">{hex(word).slice(2)}</td>
               <td className="py-1 mono">{decode(word).text}</td>
-              <td className="py-1 pr-3 text-ink-3"><span className="text-[12px] mr-2">{line ? `line ${line}` : ''}</span><span className="mono text-[12.5px]">{line ? sourceLines[line - 1]?.split('#')[0].trim() : ''}</span></td>
+              <td className={`py-1 pr-3 ${now ? '' : 'text-ink-3'}`}><span className="text-[12px] mr-2">{line ? `line ${line}` : ''}</span><span className="mono text-[12.5px]">{line ? sourceLines[line - 1]?.split('#')[0].trim() : ''}</span></td>
             </tr>
           );
         })}

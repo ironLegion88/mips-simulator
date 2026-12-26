@@ -6,7 +6,7 @@ colors:
   sheet: "#FCFCFB"
   ink: "#1B1F24"
   ink-2: "#454C57"
-  ink-3: "#656C77"
+  ink-3: "#5D646F"
   rule: "#DCE0E5"
   rule-2: "#C3CAD3"
   edge: "#7C8490"
@@ -21,8 +21,8 @@ colors:
   control-tint: "rgba(43, 89, 195, 0.09)"
   highlight: "#FFE45C"
   highlight-line: "rgba(255, 228, 92, 0.72)"
-  correction: "#C8372A"
-  correction-tint: "rgba(200, 55, 42, 0.09)"
+  correction: "#BE3428"
+  correction-tint: "rgba(190, 52, 40, 0.09)"
   focus: "#2B59C3"
   settle: "rgba(43, 89, 195, 0.28)"
   night-paper: "#14171C"
@@ -249,7 +249,7 @@ A cool paper-and-ink page with one structural blue and three reserved signal col
 - **Control Blue** (control / night-control): the colour of control signals in the figure, and by extension of selection and live state: the active rail item's label, focus rings (except on the rail, where they are plate ink), the text caret, links, the running and waiting status dot, the console's waiting input border, a pipeline's current-cycle column wash, and the Control unit of the datapath. **Control Tint** (control-tint) is the wash for a value changed by the last step, the asserted Control unit, text selection and info notices. **Settle Flash** (settle / night-settle) is the stronger control wash a freshly changed row starts from before it settles to the tint.
 
 ### Tertiary
-- **Highlighter Yellow** (highlight / night-highlight): the PC, and only the PC. The editor's PC line (as **Highlighter Line**, highlight-line), the PC chip above the registers, the PC row in the program-text table and the PC pointer tag in Memory. Text on yellow is always light-theme ink (#1B1F24), in both themes.
+- **Highlighter Yellow** (highlight / night-highlight): the PC, and only the PC. The editor's PC line (as **Highlighter Line**, highlight-line), the PC chip above the registers, the PC row in the program-text table and the PC pointer tag in Memory. Text on yellow is always light-theme ink (#1B1F24), in both themes, whatever its colour elsewhere; on the night plate's dim Highlighter Line it is all ink.
 - **Correction Red** (correction / night-correction): something went wrong or was lost. Breakpoints, assembly and runtime errors, the offline status, cache misses, and lost cycles in the pipeline (a stall block and its "held n" count, a "flushed" note). **Correction Tint** (correction-tint) fills error notices and stall blocks.
 
 ### Neutral
@@ -269,6 +269,8 @@ A cool paper-and-ink page with one structural blue and three reserved signal col
 **The Highlighter Rule.** Yellow marks the PC and nothing else: not a hover, not a selection, not a search match, not a "current cycle". If it is not where the processor is about to execute, it is not yellow.
 
 **The Three Meanings Rule.** Control blue is control, selection and live state; correction red is error, breakpoint, miss and lost cycle; plate blue is structure and the primary action. A new element borrows one of these only if it means the same thing.
+
+**The Contrast Rule.** Text holds 4.5:1 on every ground it is set on, tints included; a control's edge and the focus ring hold 3:1. `frontend/tests/unit/colours.test.ts` computes it for each pair, in both themes.
 
 **The Night Plate Rule.** The dark theme is the same plate inverted, not a new palette: every token keeps its role and its name, lifting in lightness until it holds contrast on ink.
 
