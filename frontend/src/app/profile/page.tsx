@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import Page from '@/components/shell/Page';
+import Sideways from '@/components/ui/Sideways';
 import { lineForAddress, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import { hex } from '@/lib/format';
@@ -133,7 +134,7 @@ export default function ProfilePage() {
         <section aria-labelledby="t6" className="flex flex-col gap-3">
           <p id="t6" className="caption m-0"><b>Table 6.</b> Hot spots: the lines that cost the most cycles. <Link href="/">Open Code</Link> to step through them.</p>
           {st.hot.length === 0 ? <p className="text-[13px] text-ink-3">Nothing has run yet.</p> : (
-            <div className="overflow-x-auto">
+            <Sideways label="Hot spots" rest="the table">
               <table className="w-full min-w-[640px] border-collapse border-y-2 border-ink text-[14px]">
                 <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 font-semibold">Line</th><th className="py-2 font-semibold">Source</th><th className="py-2 font-semibold text-right">Runs</th><th className="py-2 font-semibold text-right">Cycles</th><th className="py-2 font-semibold text-right">Stall</th><th className="py-2 pl-4 font-semibold w-[28%]">Share</th></tr></thead>
                 <tbody>
@@ -152,7 +153,7 @@ export default function ProfilePage() {
                   })}
                 </tbody>
               </table>
-            </div>
+            </Sideways>
           )}
         </section>
       </div>

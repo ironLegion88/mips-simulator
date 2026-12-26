@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Page from '@/components/shell/Page';
+import Sideways from '@/components/ui/Sideways';
 import { EXAMPLES, type Example } from '@/lib/examples';
 import { MARS_DIFFERENCES, REFERENCE, SYSCALLS } from '@/lib/reference';
 import { useStudio } from '@/lib/store';
@@ -102,7 +103,7 @@ export default function LearnPage() {
               <p className="m-0">Reading works the same way: services 5, 6, 7, 8 and 12 read an integer, float, double, string or character. The program pauses, the Console tab opens and says what kind of value it expects; type it and press Send. Integers come back in <code>$v0</code>, floats and doubles in <code>$f0</code>, strings land in the buffer at <code>$a0</code>.</p>
             </Guide>
             <Guide id="figure" title="Reading the datapath figure">
-              <p className="m-0">The figure is the single-cycle datapath from the textbook, redrawn for the instruction at the PC. Black wires and outlined units carry that instruction; grey ones sit idle. Blue lines are control signals, drawn solid when asserted.</p>
+              <p className="m-0">The figure is the single-cycle datapath from the textbook, redrawn for the instruction at the PC. Heavy wires and outlined units carry that instruction; thin grey ones sit idle. Blue lines are control signals, drawn solid when asserted.</p>
               <p className="m-0">Follow a load: the PC addresses instruction memory, the register file reads the base register, the sign-extended offset joins it in the ALU, the sum addresses data memory, and the word read comes back along the bottom into the register file. A store takes the same road to memory and stops there; a branch sends the ALU’s comparison to the adder that picks the next PC.</p>
             </Guide>
           </section>
@@ -114,7 +115,7 @@ export default function LearnPage() {
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="mnemonic or what it does" className="h-10 w-64 px-3 rounded-lg border border-edge bg-sheet text-[14px] text-ink" />
               </label>
             </div>
-            <div className="overflow-x-auto">
+            <Sideways label="Instruction reference" rest="the table">
               <table className="w-full min-w-[640px] border-collapse border-y-2 border-ink text-[14px]">
                 <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 font-semibold">Syntax</th><th className="py-2 font-semibold">Does</th><th className="py-2 font-semibold">Format</th></tr></thead>
                 <tbody>
@@ -128,29 +129,29 @@ export default function LearnPage() {
                   {refs.length === 0 && <tr><td colSpan={3} className="py-4 text-ink-3">No instruction matches “{q}”.</td></tr>}
                 </tbody>
               </table>
-            </div>
+            </Sideways>
           </section>
 
           <section id="syscalls" aria-labelledby="sc-h" className="scroll-mt-6 flex flex-col gap-4">
             <h2 id="sc-h" className="m-0 text-[24px] font-bold tracking-[-0.01em]">Syscalls</h2>
-            <div className="overflow-x-auto">
+            <Sideways label="Syscalls" rest="the table">
               <table className="w-full min-w-[560px] border-collapse border-y-2 border-ink text-[14px]">
-                <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 font-semibold">$v0</th><th className="py-2 font-semibold">Service</th><th className="py-2 font-semibold">Arguments</th><th className="py-2 font-semibold">Result</th></tr></thead>
+                <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 pr-4 font-semibold">$v0</th><th className="py-2 pr-4 font-semibold">Service</th><th className="py-2 pr-4 font-semibold">Arguments</th><th className="py-2 font-semibold">Result</th></tr></thead>
                 <tbody>
                   {SYSCALLS.map((s) => (
                     <tr key={s.code} className="border-b border-rule last:border-b-0">
-                      <td className="py-2 mono">{s.code}</td><td className="py-2 mono font-semibold">{s.name}</td><td className="py-2 text-ink-2">{s.args || '—'}</td><td className="py-2 text-ink-2">{s.result || '—'}</td>
+                      <td className="py-2 pr-4 mono">{s.code}</td><td className="py-2 pr-4 mono font-semibold">{s.name}</td><td className="py-2 pr-4 text-ink-2">{s.args || '—'}</td><td className="py-2 text-ink-2">{s.result || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </Sideways>
           </section>
 
           <section id="mars" aria-labelledby="ms-h" className="scroll-mt-6 flex flex-col gap-4">
             <h2 id="ms-h" className="m-0 text-[24px] font-bold tracking-[-0.01em]">Differences from MARS</h2>
             <p className="m-0 serif text-[16.5px] leading-[1.65] max-w-[70ch]">Opcodile aims to run a program the way MARS 4.5 does, down to the addresses and the error messages. In three places it does something else on purpose. If the two disagree about your program, look here first.</p>
-            <div className="overflow-x-auto">
+            <Sideways label="Differences from MARS" rest="the table">
               <table className="w-full min-w-[720px] border-collapse border-y-2 border-ink text-[14px]">
                 <thead><tr className="text-[12px] text-ink-2 text-left border-b border-rule"><th className="py-2 pr-4 font-semibold w-[19%]">When</th><th className="py-2 pr-4 font-semibold w-[27%]">Opcodile</th><th className="py-2 pr-4 font-semibold w-[24%]">MARS 4.5</th><th className="py-2 font-semibold">Why</th></tr></thead>
                 <tbody>
@@ -161,7 +162,7 @@ export default function LearnPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </Sideways>
           </section>
 
           <section id="faq" aria-labelledby="fq-h" className="scroll-mt-6 flex flex-col gap-2 max-w-[70ch]">

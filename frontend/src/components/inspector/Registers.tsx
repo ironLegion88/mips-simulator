@@ -35,11 +35,11 @@ export default function Registers() {
     <div className="flex flex-col gap-3 min-w-0">
       <div className="flex items-center gap-3 flex-wrap">
         <dl className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-baseline gap-2 h-8 px-2.5 rounded-md bg-highlight/80 text-[#1B1F24]">
+          <div className="flex items-baseline gap-2 h-8 leading-8 px-2.5 rounded-md bg-highlight/80 text-[#1B1F24]">
             <dt className="text-[12px] font-semibold">PC</dt><dd className="mono text-[13px] m-0">{hex(pc)}</dd>
           </div>
           {(['hi', 'lo'] as const).map((k) => (
-            <div key={k} className={`flex items-baseline gap-2 h-8 px-2.5 rounded-md border border-rule ${hiloChanged(k) ? 'bg-control-tint' : ''}`}>
+            <div key={k} className={`flex items-baseline gap-2 h-8 leading-[30px] px-2.5 rounded-md border border-rule ${hiloChanged(k) ? 'bg-control-tint' : ''}`}>
               <dt className="text-[12px] font-semibold uppercase">{k}</dt><dd className="mono text-[13px] m-0">{fmt(hilo(k), f)}</dd>
             </div>
           ))}

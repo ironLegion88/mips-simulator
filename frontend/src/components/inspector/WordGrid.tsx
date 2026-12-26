@@ -1,6 +1,7 @@
 'use client';
 
 import { asciiOf, hex, wordBytes } from '@/lib/format';
+import Sideways from '@/components/ui/Sideways';
 
 export interface WordGridProps {
   base: number;
@@ -17,7 +18,7 @@ export default function WordGrid({ base, words, changed, marks, view = 'words', 
   const rows: { addr: number; cells: (number | undefined)[] }[] = [];
   for (let i = 0; i < words.length; i += perRow) rows.push({ addr: (base + i * 4) >>> 0, cells: words.slice(i, i + perRow) });
   return (
-    <div className="overflow-x-auto">
+    <Sideways label="Memory words" rest="the row">
       <table className="w-full border-collapse border-y border-rule mono text-[13px]">
         <thead>
           <tr className="text-[11.5px] text-ink-3 text-left border-b border-rule font-sans">
@@ -51,6 +52,6 @@ export default function WordGrid({ base, words, changed, marks, view = 'words', 
           ))}
         </tbody>
       </table>
-    </div>
+    </Sideways>
   );
 }

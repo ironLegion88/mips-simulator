@@ -1,0 +1,57 @@
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+import { expect, open, PAGES, test } from './test';
+
+/** Desktop, tablet and phone. */
+const WIDTHS = [1440, 820, 390];
+const FACTORIAL = '?example=factorial&step=22&input=3';
+
+/** What axe finds against WCAG 2.2 A and AA, one line for each element. */
+async function violations(page: Page, where: string) {
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  return violations.flatMap((v) => v.nodes.map((n) => `${where}: ${v.id}: ${n.target.join(' ')}: ${n.any[0]?.message ?? v.help}`));
+}
+
+for (const theme of ['light', 'dark']) {
+  for (const path of Object.keys(PAGES)) {
+    test(`axe finds nothing on ${path}, ${theme}`, async ({ page }) => {
+      const found: string[] = [];
+      for (const program of ['', FACTORIAL]) {
+        await open(page, `${path}${program}${program ? '&' : '?'}theme=${theme}`);
+        for (const width of WIDTHS) {
+          await page.setViewportSize({ width, height: 900 });
+          found.push(...await violations(page, `${program ? 'at step 22' : 'at the start'}, ${width}px`));
+        }
+      }
+      expect(found).toEqual([]);
+    });
+  }
+}
+
+for (const theme of ['light', 'dark']) {
+  test(`axe finds nothing in the other views of the code page and of Convert, ${theme}`, async ({ page }) => {
+    const found: string[] = [];
+    await open(page, `/${FACTORIAL}&theme=${theme}`);
+    for (const tab of ['Stack', 'Data', 'Console', 'FPU', 'CP0']) {
+      await page.getByRole('tab', { name: tab }).click();
+      found.push(...await violations(page, tab));
+    }
+    await open(page, `/?example=factorial&step=6&theme=${theme}`);
+    await page.getByLabel(/^The program is waiting for/).fill('three');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: 'integer' })).toBeVisible();
+    found.push(...await violations(page, 'refused input'));
+
+    await page.locator('.monaco-editor .view-lines').click();
+    await page.keyboard.type('nonsense ');
+    await expect(page.getByRole('region', { name: 'Assembly errors' })).toBeVisible();
+    found.push(...await violations(page, 'assembly errors'));
+
+    await page.getByRole('link', { name: 'Convert' }).click();
+    await page.getByRole('radio', { name: 'Disassemble' }).check();
+    await page.getByRole('textbox').fill('0x24020004\n0x0000000c\nnot a word');
+    await expect(page.getByRole('radio', { name: /^Read the bits of/ }).first()).toBeVisible();
+    found.push(...await violations(page, 'Convert, words to assembly'));
+    expect(found).toEqual([]);
+  });
+}

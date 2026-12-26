@@ -1,6 +1,7 @@
 'use client';
 
 import { hex } from '@/lib/format';
+import Sideways from '@/components/ui/Sideways';
 import { rtl, type Decoded, type FieldKind } from '@/lib/mips';
 
 const KIND: Record<FieldKind, { cell: string; line: string; label: string }> = {
@@ -22,7 +23,7 @@ export default function BitDecoder({ d, address }: { d: Decoded; address?: numbe
         <span className="text-[13px] text-ink-2">{d.format === 'R' ? 'R-format' : d.format === 'I' ? 'I-format' : d.format === 'J' ? 'J-format' : 'Coprocessor 1 format'}</span>
         <span className="mono text-[13px] text-ink-2">{hex(d.word)}{address !== undefined ? ` at ${hex(address)}` : ''}</span>
       </div>
-      <div className="overflow-x-auto">
+      <Sideways label="Bits of the word" rest="the word">
         <div className="grid gap-[2px] min-w-[700px]" style={{ gridTemplateColumns: 'repeat(32, minmax(0, 1fr))' }}>
           {bits.map((b) => <span key={'i' + b.pos} className="text-center mono text-[10px] text-ink-3">{b.pos}</span>)}
           {bits.map((b) => <span key={'b' + b.pos} className={`h-9 grid place-items-center rounded mono text-[15px] ${KIND[b.kind].cell} ${b.v ? 'font-bold' : 'opacity-80'}`}>{b.v}</span>)}
@@ -34,7 +35,7 @@ export default function BitDecoder({ d, address }: { d: Decoded; address?: numbe
           ))}
           {nibbles.map((n, i) => <span key={'n' + i} style={{ gridColumn: 'span 4' }} className="mt-1 h-7 grid place-items-center rounded border border-dashed border-rule-2 mono text-[13px]">{n}</span>)}
         </div>
-      </div>
+      </Sideways>
       <figcaption className="caption">
         <b>Meaning.</b> <span className="mono not-italic text-ink">{rtl(d)}</span>
         <span className="block mt-1 text-[13px] text-ink-3">Blue fields select the operation, outlined fields name registers, grey fields hold constants. The dashed row reads the same 32 bits four at a time, as hex.</span>

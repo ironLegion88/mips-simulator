@@ -243,10 +243,10 @@ The world rejects the category default, a dark editor clone tiled with a wall of
 A cool paper-and-ink page with one structural blue and three reserved signal colours, each mapped to a single meaning in both themes.
 
 ### Primary
-- **Plate Blue** (plate / night-plate): the binding. The mode rail, the primary action (Run, Continue, Pause, Open in Code, Submit input) and the active inspector tab's 2px underline. Hover deepens to **Plate Blue Deep** (plate-2). Text on plate is **Plate Ink** (plate-ink), and resting rail items use **Plate Ink Muted** (plate-ink-2).
+- **Plate Blue** (plate / night-plate): the binding. The mode rail and the primary action (Run, Continue, Pause, Open in Code, Submit input). Hover deepens to **Plate Blue Deep** (plate-2). Text on plate is **Plate Ink** (plate-ink), and resting rail items use **Plate Ink Muted** (plate-ink-2).
 
 ### Secondary
-- **Control Blue** (control / night-control): the colour of control signals in the figure, and by extension of selection and live state: the active rail item's label, focus rings (except on the rail, where they are plate ink), the text caret, links, the running and waiting status dot, the console's waiting input border, a pipeline's current-cycle column wash, and the Control unit of the datapath. **Control Tint** (control-tint) is the wash for a value changed by the last step, the asserted Control unit, text selection and info notices. **Settle Flash** (settle / night-settle) is the stronger control wash a freshly changed row starts from before it settles to the tint.
+- **Control Blue** (control / night-control): the colour of control signals in the figure, and by extension of selection and live state: the active rail item's label, the active inspector tab's 2px underline, focus rings (except on the rail, where they are plate ink), the text caret, links, the running and waiting status dot, the console's waiting input border, a pipeline's current-cycle column wash, and the Control unit of the datapath. **Control Tint** (control-tint) is the wash for a value changed by the last step, the asserted Control unit, text selection and info notices. **Settle Flash** (settle / night-settle) is the stronger control wash a freshly changed row starts from before it settles to the tint.
 
 ### Tertiary
 - **Highlighter Yellow** (highlight / night-highlight): the PC, and only the PC. The editor's PC line (as **Highlighter Line**, highlight-line), the PC chip above the registers, the PC row in the program-text table and the PC pointer tag in Memory. Text on yellow is always light-theme ink (#1B1F24), in both themes, whatever its colour elsewhere; on the night plate's dim Highlighter Line it is all ink.
@@ -315,7 +315,7 @@ On a narrow screen the datapath figure keeps a minimum width (600px compact, 720
 
 The system is flat. Depth is conveyed by tone and rules only: paper is the ground, sheet is a leaf lying on it, figure grey is a filled unit, and a 1px rule separates everything else. There is no shadow vocabulary.
 
-Two gradients ship, and neither is decoration: the edge mask of a figure that scrolls sideways (a fade to show that it goes on) and the Profile bars' 135-degree ink hatching for lost cycles, a print device. The Monaco breakpoint-on-PC glyph uses a 2px solid yellow ring drawn with box-shadow; it is a ring, not elevation.
+Two gradients ship, and neither is decoration: the edge mask of a figure or table that scrolls sideways (a fade to show that it goes on) and the Profile bars' 135-degree ink hatching for lost cycles, a print device. The Monaco breakpoint-on-PC glyph uses a 2px solid yellow ring drawn with box-shadow; it is a ring, not elevation.
 
 ### Named Rules
 **The Printed Page Rule.** If it would not print, it does not ship: no drop shadows, no glows, no blurs, no decorative gradients. A selected thing gets a stronger border or a sheet fill, never a lift.
@@ -346,7 +346,7 @@ Quiet, squared, and bordered like a key on a calculator; only the primary action
 - **Rail:** plate blue, 76px. Items are 62px wide, icon (20px, stroke 1.8) over an 11.5px semibold label, 12px radius. Resting items are plate-ink-2, hover lifts to plate ink on plate-2. The current mode is a paper tile with a control-blue label, as if the page shows through the binding. The theme toggle sits at the foot.
 - **Top bar:** paper with a 1px bottom rule. Product name (bold 15px), a slash, the file picker in mono, a new-file icon, the centred transport, and a live status line coloured by tone (ink-2 quiet, control live with a pulsing dot, ink paused with a solid dot, correction error). The live dot pulses only when motion is allowed; under reduced motion it holds still.
 - **Skip link:** the first stop of the Tab key on every route, "Skip to the content"; a sheet tile with a control edge that shows only while it has the focus.
-- **Inspector tabs:** 40px text tabs on a bottom rule; the selected tab is ink 600 with a 2px plate underline. The arrow keys, Home and End change the tab. Console shows a control-blue dot when it has unread output or is waiting.
+- **Inspector tabs:** 40px text tabs on a bottom rule; the selected tab is ink 600 with a 2px control-blue underline. The arrow keys, Home and End change the tab. Console shows a control-blue dot when it has unread output or is waiting.
 - **Phone:** the rail becomes a bottom tab bar on plate, same active treatment.
 
 ### Ruled Tables
@@ -355,12 +355,13 @@ The default container for machine state.
 - **Headings:** 11.5 to 12px sans 600 in ink-3 or ink-2, sentence case.
 - **Cells:** mono 13px for values and addresses, sans 12px ink-3 for roles. Zero values dim to ink-3.
 - **States:** a row changed by the last step gets the control tint, a settle flash (from the settle token to the tint over 900ms, off under reduced motion) and a semibold value with the old value struck through beneath; the PC row gets highlighter yellow.
+- **Too wide for its column:** it scrolls sideways inside `components/ui/Sideways.tsx`, as the figures do: the keyboard can reach it, an edge fades where it goes on, and a line below says so.
 
 ### Captions: "Figure n." and "Table n."
 Every figure and every data table is numbered and captioned in the serif caption voice, the number set in bold sans ink: "**Figure 1.** slti on the single-cycle datapath..." The caption explains what the reader is looking at in a sentence or two, and tells how to read the drawing when it uses a convention. Empty states use the same caption voice.
 
 ### Struck-Through Old Values
-When a step changes a register, stack word or memory word, the new value is set in ink at 600 weight and the previous value sits beside or beneath it in ink-3, 1px line-through, 400 weight, at about 11px. Flushed pipeline instructions are struck through and drawn at 55% opacity. Nothing is erased.
+When a step changes a register, stack word or memory word, the new value is set in ink at 600 weight and the previous value sits beside or beneath it in ink-3, 1px line-through, 400 weight, at about 11px. Flushed pipeline instructions are struck through in ink-3. Nothing is erased.
 
 ### PC Chip and Pointer Tags
 The PC chip above the registers is a 32px highlighter-yellow tile (6px radius) holding "PC" in sans 600 12px and the address in mono. HI and LO sit beside it as ruled tiles that take the control tint when changed. In Memory and Stack, pointer tags are small mono labels: PC on yellow, $sp and $fp in paper on ink.
@@ -379,7 +380,7 @@ A textbook multi-cycle pipeline diagram: one row per instruction (mono label), o
 - **Narrow screens:** like the datapath figure it scrolls sideways, and the current cycle comes into view.
 - **Current cycle:** the column takes the control tint, its number turns ink, and an ink rule closes it on the right.
 - **Stalls:** length is duration. A stalled decode stretches from its own column to the one before EX, filled with correction tint and outlined in correction red, with "held n" in mono 11px correction red at 600 weight, right-aligned 7px inside the block's right edge.
-- **Flushes:** the instruction is struck through at 55% opacity with a red "flushed" note.
+- **Flushes:** the instruction is struck through in ink-3, its one glyph is drawn like an idle unit of the datapath, and a red "flushed" note follows it.
 
 ## Do's and Don'ts
 

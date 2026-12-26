@@ -135,7 +135,7 @@ export default function ConvertPage() {
             <div className="flex-1 min-h-[420px] max-h-[560px] overflow-auto rounded-lg border border-edge bg-sheet">
               {words.length === 0 ? <p className="caption p-4">{dir === 'asm' ? 'Machine code appears here as you type.' : 'Paste words on the left to read them as instructions.'}</p> : (
                 <table className="w-full border-collapse text-[13px]">
-                  <thead className="sticky top-0 z-10 bg-sheet"><tr className="text-[11.5px] text-ink-3 text-left border-b border-rule"><th className="py-2 pl-3 font-semibold">Address</th><th className="py-2 font-semibold">{dir === 'asm' ? 'Word' : 'Assembly'}</th><th className="py-2 pr-3 font-semibold">{dir === 'asm' ? 'From' : 'Word'}</th></tr></thead>
+                  <thead className="sticky top-0 z-10 bg-sheet"><tr className="text-[11.5px] text-ink-3 text-left border-b border-rule"><th className="py-2 pl-3 pr-4 font-semibold">Address</th><th className="py-2 pr-4 font-semibold">{dir === 'asm' ? 'Word' : 'Assembly'}</th><th className="py-2 pr-3 font-semibold">{dir === 'asm' ? 'From' : 'Word'}</th></tr></thead>
                   <tbody>
                     {words.map((w, i) => {
                       const line = lineOf(i);
@@ -145,12 +145,12 @@ export default function ConvertPage() {
                       return (
                         <tr key={i} onClick={() => setSel(i)}
                           className={`border-b border-rule last:border-b-0 cursor-pointer has-[:focus-visible]:outline-2 -outline-offset-2 outline-(--focus) ${sel === i ? 'bg-control-tint' : 'hover:bg-paper'}`}>
-                          <td className="relative py-1.5 pl-3 mono text-ink-3 whitespace-nowrap align-top">
+                          <td className="relative py-1.5 pl-3 pr-4 mono text-ink-3 whitespace-nowrap align-top">
                             {/* One choice among the words, for the keyboard and screen readers */}
                             <input type="radio" name="word" checked={sel === i} onChange={() => setSel(i)} aria-label={`Read the bits of ${asmText}`} className="sr-only scroll-mt-10 scroll-mb-4" />
                             {hex(TEXT_BASE + i * 4)}
                           </td>
-                          <td className="py-1.5 mono align-top">{dir === 'asm' ? show(w) : asmText}</td>
+                          <td className="py-1.5 pr-4 mono align-top">{dir === 'asm' ? show(w) : asmText}</td>
                           <td className="py-1.5 pr-3 align-top">
                             {dir === 'asm' ? <span className="mono text-ink-2">{from}{pseudo && <span className="ml-2 font-sans text-[11px] px-1.5 rounded border border-rule-2 text-ink-3">pseudo</span>}</span> : <span className="mono text-ink-2">{show(w)}</span>}
                           </td>

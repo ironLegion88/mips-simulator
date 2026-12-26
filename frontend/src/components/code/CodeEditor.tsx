@@ -197,6 +197,7 @@ export default function CodeEditor() {
         lineNumbersMinChars: 3,
         minimap: { enabled: false },
         scrollBeyondLastLine: false,
+        renderFinalNewline: 'on', // on Linux the editor would dim the number of an empty last line
         renderLineHighlight: 'line',
         overviewRulerLanes: 0,
         hideCursorInOverviewRuler: true,

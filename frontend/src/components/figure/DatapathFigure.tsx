@@ -1,7 +1,7 @@
 'use client';
 
 import type { Activation, Control, Decoded } from '@/lib/mips';
-import Sideways from './Sideways';
+import Sideways from '@/components/ui/Sideways';
 
 const WIRES: Record<string, string> = {
   pc_im: 'M70 245 H110',
@@ -183,7 +183,7 @@ export default function DatapathFigure({ decoded, act, variant, inkKey, figureNo
       <figcaption className="caption max-w-[78ch]">
         <b>Figure {figureNo}.</b>{' '}
         {act && decoded ? act.caption : 'The single-cycle datapath. Load a program and step to see which units and wires carry each instruction.'}
-        {full && <span className="block mt-1 text-[13px] text-ink-3">Black wires carry this instruction; grey ones idle. Control lines are blue when asserted.</span>}
+        {full && <span className="block mt-1 text-[13px] text-ink-3">Heavy wires carry this instruction; thin grey ones idle. Control lines are blue when asserted.</span>}
       </figcaption>
     </figure>
   );
