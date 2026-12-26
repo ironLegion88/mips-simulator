@@ -3,7 +3,7 @@
 import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react';
 
 // Served from /public/monaco (copied from node_modules by scripts/copy-monaco.mjs), never a CDN.
-loader.config({ paths: { vs: '/monaco/vs' } });
+loader.config({ paths: { vs: `${process.env.NEXT_PUBLIC_BASE_PATH}/monaco/vs` } });
 import { useEffect, useRef, useState } from 'react';
 import { useStudio, isLive, lineForAddress } from '@/lib/store';
 import { REF_BY_MN } from '@/lib/reference';
