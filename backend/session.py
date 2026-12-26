@@ -18,9 +18,8 @@ import logging
 import threading
 import uuid
 
-from backend.mips_assembler import MipsAssembler
-from backend.mips_disassembler import MipsDisassembler
-from backend.mips_simulator import MAX_STEPS, LoadError, MipsSimulator
+from backend.isa import DEFAULT, module
+from backend.isa.base import MAX_STEPS, LoadError
 from backend.timing_model import ConfigError
 
 logger = logging.getLogger(__name__)
@@ -36,10 +35,12 @@ class BadRequest(ValueError):
 
 
 class Session:
-    def __init__(self, slice_seconds=SLICE):
-        self.assembler = MipsAssembler()
-        self.disassembler = MipsDisassembler()
-        self.simulator = MipsSimulator()
+    def __init__(self, slice_seconds=SLICE, isa=DEFAULT):
+        """isa is the id of the instruction set (backend/isa/__init__.py)."""
+        isa = module(isa)
+        self.assembler = isa.assembler()
+        self.disassembler = isa.disassembler()
+        self.simulator = isa.machine()
         self.run = None             # the id of the latest run
         self._slice = slice_seconds
         self._loop = None           # the latest run's yield_state generator, until that run ends

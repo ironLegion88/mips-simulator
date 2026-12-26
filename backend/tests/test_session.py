@@ -163,7 +163,7 @@ def test_an_error_inside_a_run_is_its_last_state(session, monkeypatch):
     def broken():
         raise RuntimeError("out of order")
 
-    monkeypatch.setattr(session.simulator, "_step_internal", broken)
+    monkeypatch.setattr(session.simulator, "retire_next", broken)
     states = drain(session, run)
     assert [s["state"] for s in states] == ["error"] and "out of order" in states[0]["error"]
 
