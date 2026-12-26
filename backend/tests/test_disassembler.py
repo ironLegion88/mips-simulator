@@ -147,3 +147,20 @@ def test_disassemble_lists_follow_the_pc():
     result = MipsDisassembler().disassemble(["0x1000ffff", "0x08100000", "zz", "c"])
     assert result["assembly_code"].splitlines() == [
         "beq $zero, $zero, 0x00400000", "j 0x00400000", "Error line 3: Invalid hex input", "syscall"]
+
+
+def test_every_bad_line_is_an_error_with_its_number():
+    result = MipsDisassembler().disassemble(["zzzz", "0x00000000", "", " 0x123456789 ", 12, "0x", "0xffffffff"])
+    assert result["errors"] == [
+        {"line": 1, "message": "Not a hexadecimal number: 'zzzz'", "text": "zzzz"},
+        {"line": 4, "message": "Too long for a 32-bit word (at most 8 hex digits): '0x123456789'", "text": " 0x123456789 "},
+        {"line": 5, "message": "Expected a string of hex digits, got 12", "text": "12"},
+        {"line": 6, "message": "Not a hexadecimal number: '0x'", "text": "0x"}]
+    assert result["assembly_code"].splitlines() == [
+        "Error line 1: Invalid hex input", "nop", "Error line 4: Invalid hex input",
+        "Error line 5: Invalid hex input", "Error line 6: Invalid hex input", "Unknown Instruction (opcode=0x3f)"]
+
+
+def test_a_list_without_bad_lines_has_no_errors():
+    assert MipsDisassembler().disassemble(["C", "0X24020005"]) == {
+        "assembly_code": "syscall\naddiu $v0, $zero, 5", "errors": []}
