@@ -27,7 +27,7 @@ for (const [path, name] of Object.entries(PAGES)) {
       await page.addStyleTag({ content: '[aria-label=Editor] { min-height: 540px !important }' });
       // The whole page, up to a point: Learn is long, and its tables say what the instruction table says
       const height = await page.locator('#content').evaluate((el) => window.innerHeight + el.scrollHeight - el.clientHeight);
-      await page.setViewportSize({ width, height: path === '/learn' ? 900 : Math.min(height, 2600) });
+      await page.setViewportSize({ width, height: path === '/learn' ? 900 : Math.min(height, 3200) });
       await page.evaluate(() => document.fonts.ready);
       if (path === '/') await steady(page);
       await expect(page).toHaveScreenshot(`${name.toLowerCase()}-${screen}.png`);
