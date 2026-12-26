@@ -39,9 +39,9 @@ It's a web app built for people learning computer architecture on their own. The
 ### Look inside
 
 - **Datapath:** the single-cycle datapath, with the wires the current instruction uses drawn in black, asserted control lines in blue, and a table of control signals
-- **Pipeline:** a five-stage (IF ID EX MEM WB) diagram showing stalls, forwarding and flushed instructions, with forwarding on or off and four branch predictors (always not taken, always taken, 1-bit, 2-bit)
-- **Memory:** the address space by region (text, data, heap, stack, kernel, memory-mapped I/O), words decoded as instructions, and L1 instruction and data cache sets with hit/miss statistics
-- **Profile:** cycles, CPI, stalls, flushes, branch prediction accuracy and cache hit rates for the run
+- **Pipeline:** a five-stage (IF ID EX MEM WB) diagram showing stalls, forwarding and flushed instructions, with forwarding on or off, four branch predictors (always not taken, always taken, 1-bit, 2-bit), branches resolved in ID, EX or MEM, and multiplications and divisions as slow as you like
+- **Memory:** the address space by region (text, data, heap, stack, kernel, memory-mapped I/O), words decoded as instructions, and L1 instruction and data cache sets with hit/miss statistics, a miss penalty, and LRU, FIFO or random replacement
+- **Profile:** cycles, CPI, stalls, flushes, cycles lost to cache misses and slow instructions, branch prediction accuracy and cache hit rates for the run
 
 <img alt="The Datapath view: the single-cycle datapath for a taken bgtz with its control signals, above a five-stage pipeline diagram showing a load-use stall and a flushed instruction" src="docs/images/datapath.png">
 
@@ -71,7 +71,7 @@ It's a web app built for people learning computer architecture on their own. The
 | Macros | `%macro name(args)` … `%end_macro`; multi-file assembly through the API |
 | Syscalls | 1–17 in the MARS/SPIM numbering: print and read for int, float, double, string and char; `sbrk`; `exit` and `exit2`. File `open`/`read`/`write`/`close` follow MARS's descriptor rules on in-memory files that last until the program is loaded again; descriptor 0 reads the console and 1 and 2 print to it |
 | Memory map | MARS's: 4 MiB each for text, data, stack and the kernel segments, and the memory-mapped I/O page at `0xFFFF0000`; any other access, or one to the text segment, is an address error. No device is attached to the I/O page yet, so it reads as plain memory |
-| Timing model | Trace-driven, in-order five-stage pipeline; forwarding on or off; branches resolved in ID; the four predictors above; LRU, write-allocate L1 instruction and data caches (latency is reported but not added to CPI) |
+| Timing model | Trace-driven, in-order five-stage pipeline; forwarding on or off; branches resolved in ID, EX or MEM; the four predictors above; write-allocate L1 instruction and data caches with LRU, FIFO or random replacement; a miss penalty of 0 to 1000 cycles, and 1 to 100 cycles in EX for multiplications and divisions (by default a miss costs nothing and every instruction spends one cycle in EX) |
 
 Most programs written for MARS 4.5 assemble and run unchanged. The pseudo-instructions MARS also has expand to the same machine words, so addresses line up too; execution starts at `main` when it is declared `.globl`, as with MARS's start-at-main setting; exceptions stop the program with MARS's messages; and `read_string`, `print_float` and `print_double` store and print exactly as MARS does. The backend tests run [23 complete programs](backend/tests/mars_programs/) and compare their output with MARS's. What is missing is mostly less common instructions, such as the unaligned `lwl`, `lwr`, `swl`, `swr` and `ulw` and the overflow-checking `mulo`. As in MARS's default mode, branch delay slots are not simulated, so `jal` links to PC + 4.
 
