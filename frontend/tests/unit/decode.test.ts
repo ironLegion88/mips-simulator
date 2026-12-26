@@ -49,6 +49,8 @@ describe('decoding', () => {
     ['lwc1 $f4, 8($t0)', 0xc5040008, 'Coprocessor 1 format', 'opcode=lwc1 rs=$t0 ft=$f4 immediate=offset 8'],
     ['add.s $f0, $f2, $f4', 0x46041000, 'Coprocessor 1 format', 'opcode=COP1 fmt=single ft=$f4 fs=$f2 fd=$f0 funct=add'],
     ['add $t2, $t0, $t1', 0x01095020, 'R-format', 'opcode=SPECIAL rs=$t0 rt=$t1 rd=$t2 shamt=0 funct=add'],
+    ['break 3', 0x000000cd, 'R-format', 'opcode=SPECIAL code=3 funct=break'],
+    ['break', 0x0000000d, 'R-format', 'opcode=SPECIAL code=0 funct=break'],
     ['bltz $t0, +1', 0x05000001, 'I-format', 'opcode=bltz rs=$t0 rt=condition immediate=1 words'],
   ])('names the fields of %s', (text, word, format, fields) => {
     const d = decode(word);
