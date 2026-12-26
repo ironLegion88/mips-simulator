@@ -11,7 +11,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   reporter: 'list',
   snapshotPathTemplate: 'tests/pages/reference/{arg}{ext}',
-  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.001 } },
+  expect: { toHaveScreenshot: { maxDiffPixels: 100 } }, // two runs of the same page differ in about ten; a changed word in hundreds
   use: { baseURL: `http://127.0.0.1:${PORT}`, channel: 'chrome', viewport: { width: 1440, height: 900 }, contextOptions: { reducedMotion: 'reduce' } },
   webServer: { command: `npx wrangler dev --ip 127.0.0.1 --port ${PORT}`, url: `http://127.0.0.1:${PORT}`, timeout: 120_000, reuseExistingServer: false },
 });
