@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, open, PAGES, test } from './test';
+import { draft, expect, open, PAGES, test } from './test';
 
 /** Desktop, tablet and phone. */
 const WIDTHS = [1440, 820, 390];
@@ -55,3 +55,53 @@ for (const theme of ['light', 'dark']) {
     expect(found).toEqual([]);
   });
 }
+
+test('the hints in empty text boxes are as dark as the quietest text', async ({ page }) => {
+  for (const [path, box] of [['/learn', 'mnemonic or what it does'], ['/memory', '0x10010000']]) {
+    for (const theme of ['light', 'dark']) {
+      await page.goto(`${path}?theme=${theme}`);
+      const [hint, quiet] = await page.getByPlaceholder(box).evaluate((el) => {
+        const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'color: var(--ink-3)' }));
+        const colours = [getComputedStyle(el, '::placeholder').color, getComputedStyle(probe).color];
+        probe.remove();
+        return colours;
+      });
+      expect(hint, `${path}, ${theme}`).toBe(quiet);
+    }
+  }
+});
+
+test('long output and long lists of errors can be read with the keyboard', async ({ page }) => {
+  await draft(page, `.data
+row: .asciiz "a line of output\\n"
+.text
+main: li $s0, 80
+loop: la $a0, row
+ li $v0, 4
+ syscall
+ addi $s0, $s0, -1
+ bnez $s0, loop
+`);
+  await open(page, '/');
+  await page.keyboard.press('F5');
+  await expect(page.locator('header [role=status]')).toHaveText(/^Finished/);
+  await page.getByRole('tab', { name: 'Console' }).click();
+  const output = page.getByRole('log', { name: 'Program output' });
+  const found = await violations(page, 'long output');
+  await output.focus();
+  await page.keyboard.press('Home');
+  await expect.poll(() => output.evaluate((el) => el.scrollTop)).toBe(0);
+  await page.keyboard.press('End');
+  await expect.poll(() => output.evaluate((el) => el.scrollTop)).toBeGreaterThan(500);
+
+  await draft(page, '.text\n' + Array.from({ length: 12 }, (_, i) => `nonsense${i} $t0, $t1\n`).join(''));
+  await page.goto('/');
+  await page.keyboard.press('F10');
+  const errors = page.getByRole('region', { name: 'Assembly errors' });
+  await expect(errors.getByRole('listitem')).toHaveCount(12);
+  found.push(...await violations(page, 'many errors'));
+  await errors.focus();
+  await page.keyboard.press('End');
+  await expect(errors.getByRole('listitem').last()).toBeInViewport();
+  expect(found).toEqual([]);
+});

@@ -15,10 +15,10 @@ function Problems() {
   const problems = useStudio((s) => s.problems);
   if (!problems.length) return null;
   return (
-    <div className="border-t border-correction/30 bg-correction-tint px-4 py-2.5 max-h-40 overflow-auto" role="region" aria-label="Assembly errors">
+    <div className="border-t border-correction/30 bg-correction-tint px-4 py-2.5 max-h-40 overflow-auto" role="region" aria-label="Assembly errors" tabIndex={0}>
       <p className="text-[12.5px] font-semibold text-correction mb-1">{problems.length === 1 ? '1 assembly error' : `${problems.length} assembly errors`}: fix {problems.length === 1 ? 'it' : 'them'} to run</p>
       <ul className="m-0 p-0 list-none flex flex-col gap-0.5">
-        {problems.slice(0, 8).map((p, i) => (
+        {problems.map((p, i) => (
           <li key={i} className="text-[13px] text-ink"><span className="mono text-ink-2 mr-2">{p.line ? `line ${p.line}` : 'file'}</span>{p.message}</li>
         ))}
       </ul>
