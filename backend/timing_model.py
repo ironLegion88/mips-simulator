@@ -86,6 +86,10 @@ class ConfigError(ValueError):
     pass
 
 
+class CycleError(ValueError):
+    """A cycle that the pipeline diagram does not show."""
+
+
 def default_config():
     return copy.deepcopy(DEFAULT_CONFIG)
 
@@ -404,8 +408,9 @@ def _cycles(n):
 
 
 class TimingModel:
-    WINDOW = 16       # recent fetch events kept for the pipeline snapshot / trace
-    TRACE_LEN = 12
+    TRACE_LEN = 12              # rows of the pipeline diagram, the last fetch events
+    WINDOW = TRACE_LEN + 16     # fetch events kept. While the first row is in IF, the 4 stages after it hold older
+                                # ones, or bubbles that these left: 4 instructions, each with up to 3 squashed fetches
 
     def __init__(self, isa, config=None, peek_word=None):
         self.decoder = decoder(isa)
@@ -674,8 +679,8 @@ class TimingModel:
         return {"pc": pc, "word": word, "bubble": bubble, "reason": reason}
 
     def _in_stage(self, stage, cycle):
-        """The fetch event that is in a stage, given as its place in STAGES."""
-        for e in self.events:
+        """The fetch event that is in a stage, given as its place in STAGES. There is one at most."""
+        for e in reversed(self.events):
             if e["at"][stage] <= cycle < e["at"][stage + 1]:
                 return e
         return None
@@ -695,12 +700,24 @@ class TimingModel:
             return self._slot(e["pc"], e["word"], True, "flush")
         return self._slot(e["pc"], 0, True, ("miss", "stall", "busy", "miss")[stage - 1])
 
-    def pipeline_view(self):
+    def shown_cycles(self):
+        """The first and the last cycle of the pipeline diagram, or None if it is empty: from the fetch of its first
+        row to WB of the last instruction executed."""
+        return (self.events[-self.TRACE_LEN:][0]["at"][0], self.cycles) if self.events else None
+
+    def pipeline_view(self, cycle=None):
+        """The pipeline in one of the shown_cycles(), or in the present one, in which the last instruction was fetched.
+        In a later cycle the stages lack what is fetched after that instruction, which is not known yet."""
         last = next((e for e in reversed(self.events) if not e["flushed"]), None)
+        if cycle is not None:
+            first, end = self.shown_cycles() or (1, 0)
+            if not first <= cycle <= end:
+                shows = f"which shows cycles {first} to {end}" if last else "which is empty until an instruction runs"
+                raise CycleError(f"Cycle {cycle} is not in the pipeline diagram, {shows}.")
         if last is None:
             return {"cycle": 0, "stages": {s: None for s in STAGES}, "forwarding": [],
                     "hazard": _empty_hazard(), "trace": []}
-        C = last["at"][0]
+        C = last["at"][0] if cycle is None else cycle
         trace = []
         for e in self.events[-self.TRACE_LEN:]:
             row = {"seq": e["seq"], "pc": e["pc"], "word": e["word"], "flushed": e["flushed"]}
@@ -720,7 +737,7 @@ class TimingModel:
     def _hazard_at(self, C):
         """What holds up the pipeline in a cycle, or the branch or jump that is resolved in it. A stage with
         slow work comes first, then an operand that is missing, then a squashed fetch."""
-        instructions = [e for e in self.events if not e["flushed"]]
+        instructions = [e for e in self.events if e["at"][0] <= C < e["at"][5] and not e["flushed"]]
         for e in instructions:
             _, _, ex, mem, _, _ = e["at"]
             if mem <= C < mem + e["data_wait"]:

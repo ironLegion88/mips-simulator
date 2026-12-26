@@ -86,6 +86,9 @@ class Machine(Protocol):
     def read_memory_window(self, address: int, words: int) -> tuple:
         """(address of the first word, the words)."""
 
+    def read_pipeline(self, cycle: int) -> dict:
+        """The pipeline of the state, but in one cycle of its diagram. Raises CycleError for any other cycle."""
+
 
 class IsaModule(Protocol):
     id: str                         # also the name of its directories

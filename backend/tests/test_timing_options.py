@@ -130,6 +130,53 @@ def test_no_waits_are_reported_where_nothing_waits():
     assert "waits" in build("nop", {"l1d": {"miss_penalty": 1}}).run()["stats"]
 
 
+# --------------------------------------------------------------------------- one cycle of the pipeline diagram
+
+def test_a_cycle_between_two_steps():
+    sim = build("""
+        lw $t0, -4($sp)
+        add $t1, $t0, $t0
+        bne $t1, $zero, away
+        nop
+        away: nop
+    """, ONE_BLOCK)
+    for _ in range(3):
+        state = sim.step()
+
+    def look(cycle):
+        view = sim.read_pipeline(cycle)
+        held = [(s["reason"] if s["bubble"] else (s["pc"] - TEXT_START) // 4) if s else None for s in view["stages"].values()]
+        return held, view["hazard"]["text"], [(f["from"], f["to"]) for f in view["forwarding"]]
+
+    #                 IF ID EX MEM WB
+    # lw               1  2  3  4  5
+    # add              2  3  5  6  7
+    # bne              3  5  7  8  9, resolved in ID in cycle 6
+    # nop              5  7  8  9 10
+    assert state["pipeline"]["cycle"] == 3
+    assert look(2) == ([1, 0, None, None, None], None, [])
+    assert look(3) == ([2, 1, 0, None, None], "add needs $t0 from lw at 0x00400000; stalls 1 cycle", [])
+    assert look(4) == ([2, 1, "stall", 0, None], None, [])
+    assert look(5) == ([None, 2, 1, "stall", 0],
+                       "bne needs $t1 from add at 0x00400004 (branch compares in ID); stalls 1 cycle",
+                       [("MEM/WB", "A"), ("MEM/WB", "B")])
+    assert look(6)[0] == [None, 2, "stall", 1, "stall"] and look(6)[2] == [("EX/MEM", "A")]
+    assert look(9) == ([None, None, None, None, 2], None, [])
+    assert sim.get_state() == state         # looking changes nothing
+    sim.step()
+    assert look(5)[0] == [3, 2, 1, "stall", 0]      # fetched since
+
+
+def test_a_note_does_not_repeat_what_its_kind_says():
+    source = "lw $t0, -4($sp)\nadd $t1, $t0, $t0\nbeq $zero, $zero, there\nnop\nthere: nop"
+    for config, stalls in (({}, "stalls 1 cycle"), ({"forwarding": False}, "(forwarding off); stalls 2 cycles")):
+        sim = build(source, {**ONE_BLOCK, **config})
+        end = sim.run()["pipeline"]["trace"][-1]["wb"]
+        notes = {h["kind"]: h["text"] for h in (sim.read_pipeline(cycle)["hazard"] for cycle in range(1, end + 1))}
+        assert notes["load-use"] == f"add needs $t0 from lw at 0x00400000{'; ' if not config else ' '}{stalls}"
+        assert notes["mispredict"] == "beq at 0x00400008 was predicted not taken; fetch at 0x0040000c squashed (1 cycle)"
+
+
 # --------------------------------------------------------------------------- the stage that resolves branches
 
 TAKEN = """

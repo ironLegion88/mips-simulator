@@ -206,3 +206,7 @@ class MachineBase:
             out.append(int.from_bytes(bytes(self.memory.get((a + j) & MASK32, 0) & 0xFF for j in range(4)),
                                       'little'))
         return base, out
+
+    def read_pipeline(self, cycle):
+        """The pipeline in one cycle of its diagram (no side effects). Raises CycleError for any other cycle."""
+        return self.timing.pipeline_view(cycle)
