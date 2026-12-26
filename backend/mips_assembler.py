@@ -73,6 +73,13 @@ class MipsAssembler:
         self.current_address = self.base_text_address
         self.in_data_segment = False
         self.auto_align = True
+        self._file = None
+
+    def _enter_file(self, name):
+        """Goes on to a line of the named file. Every file starts in .text, as in MARS."""
+        if name != self._file:
+            self._file = name
+            self._enter_section(data=False)
 
     def _entry_point(self):
         """Where execution starts: main, when the program declares it .globl and it labels an
@@ -301,7 +308,7 @@ class MipsAssembler:
 
         logger.debug("--- Starting First Pass ---")
         for line_obj in lines_data:
-            self._file = line_obj['filename']
+            self._enter_file(line_obj['filename'])
             line_num = line_obj['line_num']
             line = line_obj['text']
             parsed = self._parse_line(line, line_num)
@@ -428,7 +435,7 @@ class MipsAssembler:
         # --- Pass 2a: Expand Pseudo Instructions, Calculate Final Addresses, Build Data Segment ---
         logger.debug("--- Pass 2a: Expanding Pseudo-instructions, Calculating Addresses, Building Data ---")
         for parsed_line in self.parsed_lines:
-            self._file = parsed_line["filename"]
+            self._enter_file(parsed_line["filename"])
             line_num = parsed_line["line_num"]
             original_text = parsed_line["original_text"]
 
