@@ -28,6 +28,9 @@ export class HttpEngine implements Engine {
    * Replies and pushed states travel separately, so states of these runs can still turn up; they are dropped.
    */
   private over = new Set<string>();
+  /** How many loads, resets and pauses are without a reply, and the last states of runs that came meanwhile. */
+  private endings = 0;
+  private held: SimState[] = [];
 
   constructor(private origin: string) {}
 
@@ -108,6 +111,8 @@ export class HttpEngine implements Engine {
   private deliver(s: SimState) {
     const run = s.run ?? null;
     if (run && this.over.has(run)) return;
+    // Probably the end that a load, reset or pause gave the run, pushed before the reply that says so
+    if (run && s.state !== 'running' && this.endings) { this.held.push(s); return; }
     if (run && s.state === 'running') this.follow(run);
     else if (run) this.end(run);
     this.on?.onState(s);
@@ -129,11 +134,17 @@ export class HttpEngine implements Engine {
   /** A request whose reply is the end of the run in progress. */
   private async ending(path: string, json: unknown) {
     const before = this.active;
-    const s = await this.request<SimState>(path, json);
-    // Not this.active: by now that may be a run which another client started after this reply was written
-    if (before) this.end(before);
-    if (s.run) this.end(s.run);
-    return s;
+    this.endings++;
+    try {
+      const s = await this.request<SimState>(path, json);
+      // Not this.active: by now that may be a run which another client started after this reply was written
+      if (before) this.end(before);
+      if (s.run) this.end(s.run);
+      return s;
+    } finally {
+      // A state of another run, or of this one if the request was refused, is still news
+      if (--this.endings === 0) this.held.splice(0).forEach((s) => this.deliver(s));
+    }
   }
 
   /** Sees a run to its end when pushed states stop, because the socket is blocked, dropped or the server went away. */
