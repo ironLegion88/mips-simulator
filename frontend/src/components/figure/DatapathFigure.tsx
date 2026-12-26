@@ -95,7 +95,7 @@ export default function DatapathFigure({ decoded, act, variant, inkKey, figureNo
           ))}
           {JUNCTIONS.filter(([id]) => w(id)).map(([id, x, y]) => <circle key={id + x} cx={x} cy={y} r={3.2} className="dot" />)}
         </g>
-        <text x={88} y={69} className="sig">4</text>
+        <text x={98} y={59} className="sig">4</text>
 
         <Unit id="pc" on={on('pc')}><rect x={30} y={200} width={40} height={90} rx={2} /></Unit>
         <Label x={50} y={250} on={on('pc')}>PC</Label>
@@ -155,7 +155,7 @@ export default function DatapathFigure({ decoded, act, variant, inkKey, figureNo
         {/* control signals into each unit (blue when asserted) */}
         {full && c && (
           <g>
-            <Stub d="M297 262 V274" on={asserted('RegDst')} label="RegDst" value={sig('RegDst')} x={297} y={256} />
+            <Stub d="M297 262 V274" on={asserted('RegDst')} label="RegDst" value={sig('RegDst')} x={302} y={256} />
             <Stub d="M395 166 V180" on={asserted('RegWrite')} label="RegWrite" value={sig('RegWrite')} x={402} y={162} />
             <Stub d="M507 278 V290" on={asserted('ALUSrc')} label="ALUSrc" value={sig('ALUSrc')} x={512} y={272} />
             <Stub d="M576 180 V199" on={c.ALUOp !== 'X'} label="ALUOp" value={sig('ALUOp')} x={590} y={176} />
