@@ -105,3 +105,6 @@ jobs:
 
       - name: Check the built site in Chrome
         run: node --no-warnings scripts/check-site.mjs
+
+      - name: Test the pages in Chrome
+        run: npm run test:pages

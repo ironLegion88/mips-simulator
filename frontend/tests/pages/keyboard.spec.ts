@@ -1,0 +1,110 @@
+import { expect, open, PAGES, test } from './test';
+
+const FACTORIAL = '?example=factorial&step=22&input=3';
+
+test('every page has a title and one main heading of its own', async ({ page }) => {
+  const titles = new Set<string>();
+  for (const path of Object.keys(PAGES)) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+    titles.add(await page.title());
+  }
+  expect([...titles]).toEqual(['Opcodile, a MIPS32 simulator', 'Datapath · Opcodile', 'Memory · Opcodile', 'Run profile · Opcodile', 'Convert · Opcodile', 'Learn · Opcodile']);
+});
+
+test('the first Tab offers to skip the navigation', async ({ page }) => {
+  await open(page, '/learn');
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', { name: 'Skip to the content' });
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('main').locator(':focus')).toHaveCount(1);
+});
+
+test('the arrow keys change the inspector tab', async ({ page }) => {
+  await open(page, '/');
+  const tab = (name: string) => page.getByRole('tab', { name });
+  await tab('Registers').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tab('Stack')).toBeFocused();
+  await expect(tab('Stack')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel', { name: 'Stack' })).toBeVisible();
+  await page.keyboard.press('End');
+  await expect(tab('CP0')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(tab('Registers')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(tab('CP0')).toBeFocused();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Tab'); // one stop for all tabs
+  await expect(page.getByRole('tabpanel', { name: 'Registers' })).toBeFocused();
+});
+
+test('a choice is one stop, and the arrow keys change it', async ({ page }) => {
+  await open(page, `/${FACTORIAL}`);
+  const row = page.getByRole('row').filter({ hasText: '$sp' });
+  await expect(row).toContainText('0x7FFFEF');
+  await page.getByRole('tabpanel').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('radio', { name: 'Hex' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: 'Signed', exact: true })).toBeChecked();
+  await expect(row).toContainText('21474');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('tabpanel')).toBeFocused();
+
+  await open(page, `/memory${FACTORIAL}`);
+  const caches = page.getByRole('radiogroup', { name: 'Cache' });
+  await caches.getByRole('radio', { name: 'L1 data' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(caches.getByRole('radio', { name: 'L1 instruction' })).toBeChecked();
+  await expect(page.getByLabel('Write policy')).toHaveCount(0);
+});
+
+test('the words of Convert are one choice', async ({ page }) => {
+  await open(page, '/convert');
+  const words = page.getByRole('radio', { name: /^Read the bits of/ }), bits = page.getByRole('region', { name: 'Bit fields of the selected word' });
+  await words.first().focus();
+  await expect(bits).toContainText('addiu $v0, $zero, 4');
+  await page.keyboard.press('ArrowDown');
+  await expect(words.nth(1)).toBeFocused();
+  await expect(bits).toContainText('lui $at, 0x1001');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('button', { name: '.bin' })).toBeFocused();
+  await page.getByRole('row').nth(4).click();
+  await expect(words.nth(3)).toBeChecked();
+});
+
+test('the pipeline diagram shows the current cycle and scrolls with the arrow keys', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, `/datapath${FACTORIAL}`);
+  const diagram = page.getByRole('region', { name: /^Pipeline diagram/ });
+  const inView = () => diagram.evaluate((el) => {
+    const column = el.querySelector('.sig.on')!.getBoundingClientRect(), box = el.getBoundingClientRect();
+    return column.left >= box.left && column.right <= box.right;
+  });
+  expect(await inView()).toBe(true);
+  const before = await diagram.evaluate((el) => el.scrollLeft);
+  await diagram.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => diagram.evaluate((el) => el.scrollLeft)).toBeLessThan(before);
+  await page.keyboard.press('Home');
+  await page.keyboard.press('F10');
+  await expect(page.locator('header [role=status]')).toHaveText(/step 23$/);
+  await expect.poll(inView).toBe(true);
+});
+
+test('Tab can leave the editor', async ({ page }) => {
+  await open(page, '/');
+  const editor = page.locator('.monaco-editor');
+  await editor.locator('.view-lines').click();
+  await expect(editor.locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('Control+M');
+  await page.keyboard.press('Tab');
+  await expect(editor.locator(':focus')).toHaveCount(0);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Control+M');
+});
