@@ -74,7 +74,8 @@ class CacheSet:
         elif self.replacement_policy == 'FIFO':
             return min(self.lines, key=lambda l: l.fifo_counter)
         elif self.replacement_policy == 'Random':
-            return random.choice(self.lines)
+            # From the counter, so that the same accesses always leave the same blocks, also after an undo
+            return random.Random(self.counter).choice(self.lines)
         else:
             raise ValueError(f"Unknown replacement policy: {self.replacement_policy}")
 
