@@ -974,10 +974,9 @@ def test_other_instructions_stop_at_the_first_bad_operand(assembler):
 
 def test_misaligned_branch_targets_are_reported(assembler):
     data = ".data\n.byte 1\nodd: .byte 2\n.text\n"
-    assert errors_of(assembler, data + "beq $t0, $t1, odd") == [
-        "Branch target address 0x10010001 for label 'odd' is not word-aligned relative to PC+4 (0x00400004)"]
-    # bc1f and bc1t keep their shorter wording
-    assert errors_of(assembler, data + "bc1t odd") == ["Branch target 'odd' is not word-aligned"]
+    for branch in ("beq $t0, $t1, odd", "bltzal $t0, odd", "bc1t odd", "bc1f odd"):
+        assert errors_of(assembler, data + branch) == [
+            "Branch target address 0x10010001 for label 'odd' is not word-aligned relative to PC+4 (0x00400004)"], branch
 
 
 def test_branch_target_too_far(assembler):

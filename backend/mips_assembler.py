@@ -11,11 +11,8 @@ from backend.isa import codec
 from backend.isa.mips32._table import FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
 import struct
 
-# Two instructions keep behaviour of their own that the table does not describe:
-# jalr reads both of its operands before giving up, so `jalr $foo, $bar` reports both bad names,
+# jalr reads both of its operands before giving up, so `jalr $foo, $bar` reports both bad names
 _PARSE_EVERY_OPERAND = {"jalr"}
-# and bc1f/bc1t report a misaligned branch target in fewer words than the other branches do.
-_SHORT_ALIGNMENT_MESSAGE = {"bc1f", "bc1t"}
 
 # Data directives that are automatically aligned to their natural size (MARS turns this off with .align 0)
 AUTO_ALIGN_DIRECTIVES = {'.half': 2, '.word': 4, '.float': 4, '.double': 8}
@@ -609,7 +606,7 @@ class MipsAssembler:
         self._add_error(line_num, f"Invalid CP0 register: '{reg_str}'", instruction_text)
         return None
 
-    def _branch_offset(self, label, instr, address, bits, line_num, original_text):
+    def _branch_offset(self, label, address, bits, line_num, original_text):
         """The word offset from address + 4 to label, as a bits-wide field value, or None on error."""
         target_addr = self._resolve_label(label, address, line_num, original_text)
         if target_addr is None:
@@ -617,12 +614,8 @@ class MipsAssembler:
         pc_plus_4 = address + 4
         byte_offset = target_addr - pc_plus_4
         if byte_offset % 4 != 0:
-            if instr in _SHORT_ALIGNMENT_MESSAGE:
-                message = f"Branch target '{label}' is not word-aligned"
-            else:
-                message = (f"Branch target address 0x{target_addr:08x} for label '{label}' is not word-aligned "
-                           f"relative to PC+4 (0x{pc_plus_4:08x})")
-            self._add_error(line_num, message, original_text)
+            self._add_error(line_num, f"Branch target address 0x{target_addr:08x} for label '{label}' is not word-aligned "
+                                      f"relative to PC+4 (0x{pc_plus_4:08x})", original_text)
             return None
         word_offset = byte_offset >> 2
         if not (-(1 << (bits - 1)) <= word_offset <= (1 << (bits - 1)) - 1):
@@ -668,7 +661,7 @@ class MipsAssembler:
                     signed = True
             return self._parse_immediate(text, line_num, original_text, bits=bits, signed=signed)
         if kind == "pcrel":
-            return self._branch_offset(text, instr, address, spec["bits"], line_num, original_text)
+            return self._branch_offset(text, address, spec["bits"], line_num, original_text)
         if kind == "pseudodirect":
             return self._jump_target(text, address, line_num, original_text)
         raise ValueError(f"operand type '{type_name}' cannot be assembled")
