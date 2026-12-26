@@ -1,0 +1,38 @@
+5: Waiting for an integer in the console
+5
+The program is waiting for an integer, like 5 or -12
+Send
+[Program output]
+
+6: Waiting for a decimal number in the console
+5-3 6
+The program is waiting for a decimal number, like 3.75
+Send
+[Program output]
+
+7: Waiting for a decimal number in the console
+5-3
+62.5
+7
+The program is waiting for a decimal number, like 3.75
+Send
+[Program output]
+
+8: Waiting for a line of text in the console
+5-3
+62.5
+71e3
+8
+The program is waiting for a line of text
+Send
+[Program output]
+
+12: Waiting for a single character in the console
+5-3
+62.5
+71e3
+8word
+12
+The program is waiting for a single character
+Send
+[Program output]

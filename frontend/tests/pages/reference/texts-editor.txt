@@ -1,0 +1,53 @@
+addi: addi rt, rs, imm · I-format
+rt ← rs + sign-extended imm
+Traps on signed overflow; addiu does not.
+
+$sp: $sp · register 29
+stack pointer
+
+la: la rt, label · pseudo-instruction
+rt ← the address of label
+Becomes lui + ori. la rt, label(rs) adds rs as well.
+
+jal: jal label · J-format
+$ra ← PC + 4, then PC ← label
+How procedures are called.
+
+$ra: $ra · register 31
+return address
+
+# factorial.s: recursive n! with stack frames <comment>
+.data <directive>
+prompt: <type.identifier> .asciiz <directive> "n = " <string>
+.text <directive>
+main: <type.identifier>
+li <keyword> $v0 <variable> , <delimiter> 4 <number> # print_string <comment>
+la <keyword> $a0 <variable> , <delimiter> prompt <identifier>
+syscall <keyword>
+li <keyword> $v0 <variable> , <delimiter> 5 <number> # read_int <comment>
+syscall <keyword>
+move <keyword> $a0 <variable> , <delimiter> $v0 <variable>
+jal <keyword> fact <identifier> # $v0 = fact(n) <comment>
+move <keyword> $a0 <variable> , <delimiter> $v0 <variable>
+li <keyword> $v0 <variable> , <delimiter> 1 <number> # print_int <comment>
+syscall <keyword>
+li <keyword> $v0 <variable> , <delimiter> 10 <number> # exit <comment>
+syscall <keyword>
+
+fact: <type.identifier>
+addi <keyword> $sp <variable> , <delimiter> $sp <variable> , <delimiter> -8 <number> # push a frame <comment>
+sw <keyword> $ra <variable> , <delimiter> 4 <number> ( <delimiter> $sp <variable> ) <delimiter>
+sw <keyword> $a0 <variable> , <delimiter> 0 <number> ( <delimiter> $sp <variable> ) <delimiter>
+slti <keyword> $t0 <variable> , <delimiter> $a0 <variable> , <delimiter> 2 <number> # n < 2 ? <comment>
+beq <keyword> $t0 <variable> , <delimiter> $zero <variable> , <delimiter> recurse <identifier>
+li <keyword> $v0 <variable> , <delimiter> 1 <number> # base case <comment>
+addi <keyword> $sp <variable> , <delimiter> $sp <variable> , <delimiter> 8 <number>
+jr <keyword> $ra <variable>
+recurse: <type.identifier>
+addi <keyword> $a0 <variable> , <delimiter> $a0 <variable> , <delimiter> -1 <number>
+jal <keyword> fact <identifier> # $v0 = fact(n - 1) <comment>
+lw <keyword> $a0 <variable> , <delimiter> 0 <number> ( <delimiter> $sp <variable> ) <delimiter> # pop n <comment>
+lw <keyword> $ra <variable> , <delimiter> 4 <number> ( <delimiter> $sp <variable> ) <delimiter>
+mul <keyword> $v0 <variable> , <delimiter> $a0 <variable> , <delimiter> $v0 <variable>
+addi <keyword> $sp <variable> , <delimiter> $sp <variable> , <delimiter> 8 <number>
+jr <keyword> $ra <variable>
