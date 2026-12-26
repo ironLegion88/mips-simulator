@@ -219,6 +219,19 @@ def test_random_replacement_repeats_itself():
     assert "h" not in reads(order)[0] and hits.count("h") > 10
 
 
+def test_each_row_says_how_long_it_waits_by_itself():
+    def waits(state):
+        return [(t.get("fetch_wait"), t.get("busy")) for t in state["pipeline"]["trace"]]
+
+    source = "div $t0, $t1\nnop\nnop"
+    config = {"l1i": {"block": 8, "miss_penalty": 3}, "ex_cycles": {"divide": 9}}
+    # The first and the third fetch miss. The third is held in IF for longer, by the division
+    state = build(source, config).run()
+    assert rows(state)[2][:2] == (6, 15) and waits(state) == [(3, 8), (None, None), (3, None)]
+    # Where nothing costs cycles the rows have neither field
+    assert waits(run(source, {})) == [(None, None)] * 3
+
+
 # --------------------------------------------------------------------------- undo and replay
 
 SLOW = {"branch_stage": "MEM", "ex_cycles": {"multiply": 6, "divide": 20}, "predictor": "2bit",
@@ -243,3 +256,18 @@ def test_step_back_and_a_change_of_options(config):
     late.run()
     late.apply_config(config)
     assert late.timing.view() == sim.timing.view()
+
+
+def test_a_run_that_cannot_be_timed_again_says_that_its_options_are_pending(monkeypatch):
+    monkeypatch.setattr("backend.isa.mips32.machine.MAX_RETAINED_TRACE", 3)
+    sim = build(UNDO_PROG)
+    sim.step(3)
+    assert sim.apply_config({"ex_cycles": {"divide": 2}})["replayed"] and "config_pending" not in sim.get_state()
+    sim.step()
+    before = sim.timing.view()
+    assert sim.apply_config({"ex_cycles": {"divide": 9}})["pending"]
+    state = sim.get_state()
+    assert state["config_pending"] is True and state["config"]["ex_cycles"]["divide"] == 9
+    assert sim.timing.view() == before
+    sim.reset()
+    assert "config_pending" not in sim.get_state()

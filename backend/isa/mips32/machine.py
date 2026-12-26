@@ -951,6 +951,8 @@ class MipsSimulator(MachineBase):
         state_data["stats"] = timing_view["stats"]
         state_data["cache"] = timing_view["cache"]
         state_data["config"] = copy.deepcopy(self.config)
+        if self.config_pending: # The timing above is still that of the configuration before
+            state_data["config_pending"] = True
         # Add termination reason only if finished
         if self.state == "finished":
             state_data["termination_reason"] = self.termination_reason

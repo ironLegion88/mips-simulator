@@ -710,6 +710,7 @@ class TimingModel:
                 row |= {name: at for name, at in zip(("id", "ex"), e["at"][1:]) if at < end}
             else:
                 row |= {**dict(zip(("if", "id", "ex", "mem", "wb"), e["at"])), "stall": e["stall"]}
+                row |= {name: e[name] for name in ("fetch_wait", "busy") if e[name]}
             trace.append(row)
         return {"cycle": C, "stages": {s: self._slot_at(n, C) for n, s in enumerate(STAGES)},
                 "forwarding": [{"from": frm, "to": port, "reg": reg} for e in self.events if not e["flushed"]
