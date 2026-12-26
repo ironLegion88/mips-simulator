@@ -60,11 +60,10 @@ export function asciiOf(v: number): string {
   return wordBytes(v).map((b) => (b >= 32 && b < 127 ? String.fromCharCode(b) : '·')).join('');
 }
 
+/** An address typed by hand: hex, as addresses are everywhere in the app, with or without 0x. */
 export function parseAddress(text: string): number | null {
-  const t = text.trim().toLowerCase().replace(/_/g, '');
-  if (!t) return null;
-  const n = t.startsWith('0x') ? parseInt(t.slice(2), 16) : /^[0-9a-f]+$/.test(t) && /[a-f]/.test(t) ? parseInt(t, 16) : parseInt(t, 10);
-  return Number.isFinite(n) ? u32(n) : null;
+  const digits = text.trim().toLowerCase().replace(/_/g, '').replace(/^0x/, '');
+  return /^[0-9a-f]{1,8}$/.test(digits) ? parseInt(digits, 16) : null;
 }
 
 export function segmentOf(addr: number): string {
