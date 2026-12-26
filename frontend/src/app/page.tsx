@@ -42,7 +42,7 @@ export default function CodePage() {
         <div className="flex-1 min-h-0"><CodeEditor /></div>
         <Problems />
         <p className="px-4 py-2 border-t border-rule text-[12px] text-ink-3 bg-paper">
-          Click a line number to set a breakpoint (F9). F5 runs or continues, F10 steps, Shift+F10 steps back.
+          Click a line number to set a breakpoint (F9). F5 runs or continues, F10 steps, Shift+F10 steps back. Ctrl+M (Mac: Ctrl+Shift+M) lets Tab leave the editor.
         </p>
       </section>
       <div className="min-h-[360px] lg:min-h-0 min-w-0 flex flex-col lg:col-start-2 lg:row-start-2"><Inspector /></div>
