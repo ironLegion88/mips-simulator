@@ -3,6 +3,8 @@
 step_backward exactness, the state JSON contract and the new REST endpoints."""
 import json
 import re
+import threading
+import time
 
 import pytest
 
@@ -1365,6 +1367,26 @@ def test_loading_during_a_run_leaves_one_loop_stepping(client, pushed):
     client.post("/api/simulate/run", json={"steps": 3000})
     last = pushed(1.0)[-1]
     assert last["state"] == "paused" and last["steps"] == 3000
+
+
+def test_no_running_state_is_sent_after_pause_has_answered(client, pushed, monkeypatch):
+    from backend import app as app_module
+    advance, taken = app_module.session.advance, threading.Event()
+
+    def slow_advance(run):      # leaves time for a request between taking a state and sending it
+        state = advance(run)
+        if state is not None and state["state"] == "running":
+            taken.set()
+            time.sleep(0.2)
+        return state
+
+    monkeypatch.setattr(app_module.session, "advance", slow_advance)
+    load_via_api(client, INFINITE)
+    client.post("/api/simulate/run", json={})
+    assert taken.wait(5)
+    assert client.post("/api/simulate/pause", json={}).get_json()["state"] == "paused"
+    pushed(0)
+    assert "running" not in [state["state"] for state in pushed(0.5)]
 
 
 def test_pause_replies_with_the_paused_state_and_every_state_names_its_run(client, pushed):
