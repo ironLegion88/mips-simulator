@@ -243,7 +243,7 @@ The world rejects the category default, a dark editor clone tiled with a wall of
 A cool paper-and-ink page with one structural blue and three reserved signal colours, each mapped to a single meaning in both themes.
 
 ### Primary
-- **Plate Blue** (plate / night-plate): the binding. The mode rail and the primary action (Run, Continue, Pause, Open in Code, Submit input). Hover deepens to **Plate Blue Deep** (plate-2). Text on plate is **Plate Ink** (plate-ink), and resting rail items use **Plate Ink Muted** (plate-ink-2).
+- **Plate Blue** (plate / night-plate): the binding. The mode rail and the primary action (Run, Continue, Pause, Open in Code, Send). Hover deepens to **Plate Blue Deep** (plate-2). Text on plate is **Plate Ink** (plate-ink), and resting rail items use **Plate Ink Muted** (plate-ink-2).
 
 ### Secondary
 - **Control Blue** (control / night-control): the colour of control signals in the figure, and by extension of selection and live state: the active rail item's label, the active inspector tab's 2px underline, focus rings (except on the rail, where they are plate ink), the text caret, links, the running and waiting status dot, the console's waiting input border, a pipeline's current-cycle column wash, and the Control unit of the datapath. **Control Tint** (control-tint) is the wash for a value changed by the last step, the asserted Control unit, text selection and info notices. **Settle Flash** (settle / night-settle) is the stronger control wash a freshly changed row starts from before it settles to the tint.
@@ -285,14 +285,14 @@ All three are self-hosted variable woff2 files in `frontend/src/fonts`, split la
 **Character:** A legibility-first sans and its mono twin do the working, and a book serif does the explaining. The serif never labels a control; the sans never captions a figure.
 
 ### Hierarchy
-- **Display** (mono 600, clamp(26px, 2.8vw, 40px), 1.25, -0.01em): the instruction at the PC, once per Code view. When nothing is loaded it falls back to sans 600 at clamp(22px, 2.2vw, 30px).
+- **Display** (mono 600, clamp(26px, 2.8vw, 40px), 1.25, -0.01em): the instruction at the PC, once per view, on Code and on Datapath. When nothing is loaded it falls back to sans 600 at clamp(22px, 2.2vw, 30px).
 - **Headline** (sans 700, 24px, -0.01em): route titles (Run profile, Convert) and Learn section heads. Learn's page title alone is 34px, -0.02em.
 - **Title** (sans 700, 20px, -0.01em): panel and subsection heads (Five-stage pipeline, a Memory address view, a guide's title).
 - **Body** (sans 400, 14px, 1.45, tabular figures): the default. Notices run at 13.5px; the RTL line under the display instruction at 14.5px.
 - **Control** (sans, 13px): buttons, the status line, inspector tabs (13.5px), file picker (mono 13px). The primary button is 600 at 13.5px.
 - **Meta** (sans, 12.5px and 12px): explanatory footnotes under tables, register roles, segmented options.
 - **Label** (sans 600, 11.5px; 10.5px on the phone tab bar): rail labels and table headings. Sentence case, never tracked uppercase.
-- **Code** (mono, 13px; 13.5px in the console and editors; ligatures off): registers, addresses, words, assembly. Figure values are mono 11.5px; signal names mono 11px.
+- **Code** (mono, 13px; 13.5px in the console and Convert's text box, 14px in the code editor; ligatures off): registers, addresses, words, assembly. Figure values are mono 11.5px; signal names mono 11px.
 - **Caption** (serif, 14px, 1.5, ink-2): every "Figure n." and "Table n." line, and empty-state explanations. The number is set in bold sans ink at 0.01em.
 - **Prose** (serif, 16.5px, 1.65): Learn's reading text, at most 68 to 80ch. Example summaries and answers at 16px; the lede at 18px, 1.6.
 
@@ -329,7 +329,7 @@ Corners are small and consistent. Controls, inputs, the console and cards are ge
 ### Buttons
 Quiet, squared, and bordered like a key on a calculator; only the primary action is filled.
 - **Shape:** gently rounded (8px), 36px tall in the top bar, 32px for secondary actions, 40px in the console and Learn.
-- **Primary:** plate blue fill, plate ink text, 600 weight, 16px side padding, with a leading icon (Play/Pause at 16px, stroke 2.2). One per view: Run, Continue, Run again or Pause in the transport.
+- **Primary:** plate blue fill, plate ink text, 600 weight, 16px side padding, with a leading icon (Play/Pause at 16px, stroke 2.2). One in the transport: Run, Continue, Run again or Pause. Besides it only the console's Send, which works while the program waits for input, and Learn's Open in Code, one per example.
 - **Transport and secondary:** sheet fill, 1px control-edge border, ink text, 17px icons at stroke 1.8. Hover strengthens the border to ink-3 and drops the fill to paper. Disabled at 40% opacity.
 - **Ghost icon buttons:** no border, ink-2 icon; hover fills with figure grey.
 - **Focus:** a 2px control-blue outline at 2px offset, everywhere but on plate blue, where it is plate ink.
@@ -337,6 +337,9 @@ Quiet, squared, and bordered like a key on a calculator; only the primary action
 ### Segmented Radiogroups
 - **Style:** a figure-grey track (8px radius, 2px inset) holding options at 28 or 32px. Unselected options are ink-2 text on the track; the selected option is a sheet tile with a 1px control-edge ring and ink text at 600 weight.
 - **Semantics:** real radio buttons under their labels in a `role="radiogroup"` (`components/ui/Segmented.tsx`), so Tab reaches the choice once and the arrow keys change it. Used for number format, precision, word/byte view, cache and conversion direction. A tab list is only for views that fill the panel below it.
+
+### Filter Chips
+Learn filters its examples by topic with a row of toggle buttons that wraps: 32px tall, fully rounded, a 1px control-edge border and ink-2 text; the chosen one is filled with ink, with paper text. They are for a filter with more options than a segmented track holds on a phone, and are the only controls with full rounds.
 
 ### Inputs / Fields
 - **Style:** sheet fill, 1px control-edge border, 8px radius, 36 or 40px tall; mono for addresses and values, sans for search. Selects match.
@@ -351,14 +354,14 @@ Quiet, squared, and bordered like a key on a calculator; only the primary action
 
 ### Ruled Tables
 The default container for machine state.
-- **Style:** full-width, border-collapse, a rule above and below the block and a 1px rule under each row; no cell borders, no zebra, no card.
+- **Style:** full-width, border-collapse, a rule above and below the block and a 1px rule under each row; no cell borders, no zebra, no card. The one table in a box is Convert's output, a sheet as high as the text box beside it, which scrolls under its headings.
 - **Headings:** 11.5 to 12px sans 600 in ink-3 or ink-2, sentence case.
 - **Cells:** mono 13px for values and addresses, sans 12px ink-3 for roles. Zero values dim to ink-3.
 - **States:** a row changed by the last step gets the control tint, a settle flash (from the settle token to the tint over 900ms, off under reduced motion) and a semibold value with the old value struck through beneath; the PC row gets highlighter yellow.
 - **Too wide for its column:** it scrolls sideways inside `components/ui/Sideways.tsx`, as the figures do: the keyboard can reach it, an edge fades where it goes on, and a line below says so.
 
 ### Captions: "Figure n." and "Table n."
-Every figure, and every table of the Profile page, is numbered and captioned in the serif caption voice, the number set in bold sans ink: "**Figure 1.** slti on the single-cycle datapath..." The caption explains what the reader is looking at in a sentence or two, and tells how to read the drawing when it uses a convention. Empty states use the same caption voice.
+Every figure, and every table of the Profile page, is numbered (but not Convert's row of bits, a reading of the selected word whose caption starts with "**Meaning.**") and captioned in the serif caption voice, the number set in bold sans ink: "**Figure 1.** slti on the single-cycle datapath..." The caption explains what the reader is looking at in a sentence or two, and tells how to read the drawing when it uses a convention. Empty states use the same caption voice.
 
 ### Struck-Through Old Values
 When a step changes a register, stack word or memory word, the new value is set in ink at 600 weight and the previous value sits beside or beneath it in ink-3, 1px line-through, 400 weight, at about 11px. Flushed pipeline instructions are struck through in ink-3. Nothing is erased.
@@ -378,6 +381,7 @@ The live single-cycle datapath, an SVG on a 940 by 440 plate, in a compact varia
 A textbook multi-cycle pipeline diagram: one row per instruction (mono label), one 62px column per clock cycle, columns divided by rules.
 - **Glyphs:** IM, Reg, ALU, DM and Reg (write-back) drawn as small units (42 by 24px, 2px radius) with the ALU as the notched trapezoid. A shaded right half of Reg means a register read, a shaded left half a write, a fully shaded DM a memory access, all in rule-strong.
 - **Narrow screens:** like the datapath figure it scrolls sideways, and the current cycle comes into view.
+- **Stages above it:** five tiles, IF to WB, name the instruction in each stage of the current cycle: sheet fill and a 1px rule-strong border (8px radius), dashed and in ink-3 italics when the stage is empty or holds a bubble.
 - **Current cycle:** the column takes the control tint, its number turns ink, and an ink rule closes it on the right.
 - **Stalls:** length is duration. A stalled decode stretches from its own column to the one before EX, filled with correction tint and outlined in correction red, with "held n" in mono 11px correction red at 600 weight, right-aligned 7px inside the block's right edge.
 - **Flushes:** the instruction is struck through in ink-3, its one glyph is drawn like an idle unit of the datapath, and a red "flushed" note follows it.
