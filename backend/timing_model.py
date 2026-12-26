@@ -30,8 +30,8 @@ pipeline (IF ID EX MEM WB):
   is reported but does not add pipeline cycles, so CPI is pipeline-only.
 * All functional units have single-cycle EX (FP and mult/div included).
 
-Register identifiers used in hazards/forwarding: 0-31 GPRs, 32-63 FPRs ($f0-$f31),
-64 = HI, 65 = LO, 66 = FP condition flag.
+Register identifiers used in hazards/forwarding: each register file's timing_base plus the register's
+number, so 0-31 GPRs, 32-63 FPRs ($f0-$f31), 64 = HI, 65 = LO, 66 = FP condition flag.
 
 record() returns an undo token that undo() uses to restore the model exactly
 (pipeline window, statistics, predictor tables and cache contents).
@@ -42,19 +42,15 @@ from collections import deque
 from backend import trace
 from backend.cache_simulator import CacheLevel
 from backend.isa import codec
-from backend.isa.mips32._table import DECODE, FORMATS, INSTRUCTIONS, OPERAND_TYPES
+from backend.isa.mips32._table import (
+    DECODE, FORMATS, INSTRUCTIONS, OPCODE_NAMES, OPERAND_TYPES, REGISTERS, UNMATCHED_CLASSES,
+)
 
 MASK32 = 0xFFFFFFFF
 
-REG_FPR_BASE = 32
-REG_HI = 64
-REG_LO = 65
-REG_FCC = 66
-
-GPR_NAMES = ["$zero", "$at", "$v0", "$v1", "$a0", "$a1", "$a2", "$a3",
-             "$t0", "$t1", "$t2", "$t3", "$t4", "$t5", "$t6", "$t7",
-             "$s0", "$s1", "$s2", "$s3", "$s4", "$s5", "$s6", "$s7",
-             "$t8", "$t9", "$k0", "$k1", "$gp", "$sp", "$fp", "$ra"]
+# Register names by timing id. A file without a timing_base (CP0) is not tracked.
+REG_NAMES = {file["timing_base"] + number: name for file in REGISTERS.values() if file["timing_base"] is not None
+             for number, name in file["names"].items()}
 
 STAGES = ("IF", "ID", "EX", "MEM", "WB")
 MIX_KEYS = ("alu", "load", "store", "branch", "jump", "muldiv", "fp", "syscall", "other")
@@ -73,13 +69,7 @@ MAX_ASSOC = 256
 
 
 def reg_name(reg):
-    if reg is None:
-        return "?"
-    if 0 <= reg < 32:
-        return GPR_NAMES[reg]
-    if REG_FPR_BASE <= reg < REG_FPR_BASE + 32:
-        return f"$f{reg - REG_FPR_BASE}"
-    return {REG_HI: "HI", REG_LO: "LO", REG_FCC: "FCC"}.get(reg, f"r{reg}")
+    return "?" if reg is None else REG_NAMES.get(reg, f"r{reg}")
 
 
 # ---------------------------------------------------------------------------
@@ -193,23 +183,19 @@ class InstrInfo:
         return (pc + 4 + (self.simm << 2)) & MASK32
 
 
-# Timing ids of registers an instruction uses without naming them ("file.number" in the table).
-# CP0 registers are not tracked.
-_IMPLICIT_REGISTER = {"hilo.0": REG_HI, "hilo.1": REG_LO, "fcc.0": REG_FCC}
-
-
 def _register_ids(file, number, pair=False):
-    """Timing ids of a register, and of the next one when it holds half of a double."""
-    if file == "fpr":
-        return [REG_FPR_BASE + number, REG_FPR_BASE + ((number + 1) & 31)] if pair else [REG_FPR_BASE + number]
-    return [number]
+    """Timing ids of a register, and of the next one when it holds half of a double. A register in a file that
+    is not tracked has none."""
+    base = REGISTERS[file]["timing_base"]
+    if base is None:
+        return []
+    return [base + number, base + ((number + 1) & 31)] if pair else [base + number]
 
 
 def _implicit_ids(item):
-    if item in _IMPLICIT_REGISTER:
-        return [_IMPLICIT_REGISTER[item]]
+    """Timing ids of a register that an instruction uses without naming it, a "file.number" of the table."""
     file, _, number = item.partition(".")
-    return [] if file == "cp0" else _register_ids(file, int(number))
+    return _register_ids(file, int(number))
 
 
 CACHE_LIMIT = 1 << 14        # words that a cache of decoded instructions holds; more than a program has
@@ -238,7 +224,8 @@ def analyze(word):
     index = codec.lookup(DECODE, word)
     if index is None:
         # A word that matches no instruction: name the coprocessor it belongs to, if any
-        info.mnemonic, info.kind = {0x11: ("cop1", "fp"), 0x10: ("cop0", "other")}.get(op, ("unknown", "other"))
+        info.mnemonic = OPCODE_NAMES[op].lower() if op in UNMATCHED_CLASSES else "unknown"
+        info.kind = UNMATCHED_CLASSES.get(op, "other")
     else:
         entry = INSTRUCTIONS[index]
         info.mnemonic, info.kind = entry["name"], entry["class"]
@@ -253,8 +240,6 @@ def analyze(word):
         for n, item in enumerate(reads):
             if item in operands:
                 spec, field = operands[item]
-                if spec["file"] == "cp0":
-                    continue
                 reads_gpr_operand = reads_gpr_operand or spec["file"] == "gpr"
                 ids = _register_ids(spec["file"], codec.extract(word, fmt["fields"][field]), spec.get("even", False))
                 # The format's first source field feeds ALU input A, the second input B
@@ -268,8 +253,6 @@ def analyze(word):
         for item in entry["writes"]:
             if item in operands:
                 spec, field = operands[item]
-                if spec["file"] == "cp0":
-                    continue
                 number = codec.extract(word, fmt["fields"][field])
                 ids = _register_ids(spec["file"], number, spec.get("even", False))
             else:
