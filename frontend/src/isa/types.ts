@@ -1,5 +1,5 @@
 import type { languages } from 'monaco-editor';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { SimState } from '@/lib/types';
 import type { Environment, IsaTable, RegisterFileSpec } from './table';
 
@@ -51,6 +51,8 @@ export interface StageUse { reads: boolean; alu: boolean; mem: boolean; writes: 
 
 /** The assembly language, as the editor colours it and the pages quote it. */
 export interface Language {
+  /** What its programmers call it. */
+  name: string;
   /** Monaco's name for it. */
   id: string;
   /** What a comment starts with. */
@@ -81,6 +83,18 @@ export interface Panel {
   label: string;
   /** It gets the state instead of asking the store, which imports the modules and so cannot be imported by them. */
   Component: ComponentType<{ sim: SimState | null }>;
+}
+
+/** Where a program runs differently here than in the simulator that learners may know. */
+export interface Differences {
+  /** The other simulator, its version, and what the link to this list on Learn ends with. */
+  from: string;
+  version: string;
+  anchor: string;
+  intro: string;
+  /** What the other one does with input that Opcodile refuses and asks for again. */
+  refusedInput: string;
+  rows: readonly { when: string; here: string; there: string; why: string }[];
 }
 
 /** Everything the pages know about one instruction set. */
@@ -120,4 +134,11 @@ export interface IsaModule {
   examples: readonly Example[];
   /** The text of a new program. */
   newFile: string;
+  /** What the console shows before a program has printed something. */
+  nothingPrinted: string;
+
+  // Learn
+  guides: readonly { id: string; title: string; body: ReactNode }[];
+  questions: readonly { q: string; a: string }[];
+  differences: Differences;
 }

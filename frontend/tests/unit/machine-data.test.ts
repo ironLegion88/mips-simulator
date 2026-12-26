@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { REG_NAMES } from '@/isa/mips32/decode';
 import { ENVIRONMENT, REGISTERS } from '@/isa/mips32/table.generated';
 import { firstRegisters, nameOf, regionOf, registerName, stackPointers } from '@/isa/derive';
-import { SYSCALLS } from '@/lib/reference';
 
 /**
  * The registers and the environment of MIPS32 (isa/mips32/registers.toml and environment.toml): the generated data and
@@ -61,6 +60,5 @@ describe('the environment', () => {
     expect(Object.fromEntries(ENVIRONMENT.exception_causes.map((c) => [c.code, c.text]))).toEqual(expected.causes);
     expect(ENVIRONMENT.syscalls.map(({ number, name, args, result, input }) => ({ code: number, name, args, result, input }))).toEqual(expected.syscalls);
     expect(nameOf({ registers: REGISTERS }, ENVIRONMENT.syscall_number)).toBe('$v0');
-    expect(SYSCALLS).toEqual(ENVIRONMENT.syscalls.map(({ number, name, args, result }) => ({ code: number, name, args, result })));
   });
 });

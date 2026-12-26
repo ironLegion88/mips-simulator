@@ -4,6 +4,7 @@ import { decode, formatName, rtl } from './decode';
 import { EXAMPLES, NEW_FILE } from './examples';
 import Figure from './Figure';
 import { language } from './language';
+import { DIFFERENCES, GUIDES, QUESTIONS } from './learn';
 import { Cp0, extraRegisters, Fpu } from './panels';
 import { ENVIRONMENT, MIPS32, REGISTERS } from './table.generated';
 
@@ -21,4 +22,8 @@ export const mips32: IsaModule = {
   language,
   examples: EXAMPLES,
   newFile: NEW_FILE,
+  nothingPrinted: 'Nothing printed yet. Text from print_int, print_string, print_char and print_float appears here.',
+  guides: GUIDES,
+  questions: QUESTIONS,
+  differences: DIFFERENCES,
 };
