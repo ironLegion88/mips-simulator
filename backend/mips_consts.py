@@ -1,17 +1,18 @@
 # backend/mips_consts.py
+import re
 
-from backend.isa.mips32._table import ENVIRONMENT, REGISTERS
+from backend.isa.mips32._table import ENVIRONMENT, INSTRUCTIONS, REGISTERS
+from backend.mips_fpu import double_to_bits64, float_to_bits32
 
 # The number of each general register, by the names that assembly accepts: $t0 or $8
 REGISTER_MAP = {name: number for number, name in REGISTERS["gpr"]["names"].items()}
 REGISTER_MAP.update({f"{REGISTERS['gpr']['numeric']}{number}": number for number in REGISTERS["gpr"]["names"]})
+FP_REGISTER_MAP = {name: number for number, name in REGISTERS["fpr"]["names"].items()}
 
 # --- Pseudo Instructions and Handlers ---
-# Map pseudo instruction name to a handler function in MipsAssembler
-# These functions will take (parsed_line, symbol_table, current_address)
-# and return a list of *base* instruction dictionaries or None on error.
+# A handler takes (parsed_line, symbol_table, current_address) and returns a list of *base* instruction
+# dictionaries, or on an error its message, or None for the assembler to word it.
 
-# Placeholder: Define the actual functions in MipsAssembler class
 def _expand_move(parsed_line, symbol_table, current_address):
     # move $dst, $src -> addu $dst, $zero, $src (as MARS expands it)
     ops = parsed_line["operands"]
@@ -330,18 +331,11 @@ DIRECTIVES = {
 }
 
 
-# =====================================================================
-# Coprocessor 1 (FPU), Coprocessor 0 and SPECIAL2 definitions
-# =====================================================================
-import struct as _struct
-import re as _re
-
-from backend.isa.mips32._table import INSTRUCTIONS as _ISA_INSTRUCTIONS
-
+# --- Numbers, operands and addresses ---
 _CHAR_ESCAPES = {'n': 10, 't': 9, 'r': 13, '0': 0, '\\': 92, "'": 39, '"': 34}
 
 
-_NUMBER = _re.compile(r"([+-]?)(0[xX][0-9a-fA-F]+|[0-9]+)")
+_NUMBER = re.compile(r"([+-]?)(0[xX][0-9a-fA-F]+|[0-9]+)")
 
 
 def parse_int(text):
@@ -349,7 +343,7 @@ def parse_int(text):
     such as 'a' or '\\n'. 08 cannot be octal and is decimal, though not after a sign. Raises
     ValueError otherwise."""
     t = text.strip()
-    m = _re.fullmatch(r"'(\\[ntr0\\'\"]|[^\\'])'", t)
+    m = re.fullmatch(r"'(\\[ntr0\\'\"]|[^\\'])'", t)
     if m:
         c = m.group(1)
         return _CHAR_ESCAPES[c[1]] if len(c) == 2 else ord(c)
@@ -388,30 +382,11 @@ def split_operands(text):
     parts.append(''.join(current))
     return [p.strip() for p in parts if p.strip()]
 
-FP_REGISTER_MAP = {name: number for number, name in REGISTERS["fpr"]["names"].items()}
-
-def float_to_bits32(value):
-    """IEEE-754 single bit pattern of a Python float (overflow rounds to +/-inf). A NaN is always the
-    canonical one, as in MARS; the bits Python's own arithmetic leaves depend on the host processor."""
-    if value != value:
-        return 0x7FC00000
-    try:
-        return _struct.unpack('<I', _struct.pack('<f', value))[0]
-    except OverflowError:
-        return 0x7F800000 if value > 0 else 0xFF800000
-
-
-def double_to_bits64(value):
-    """IEEE-754 double bit pattern of a Python float; a NaN is always the canonical one."""
-    if value != value:
-        return 0x7FF8000000000000
-    return _struct.unpack('<Q', _struct.pack('<d', value))[0]
-
 
 def _resolve_address_operand(target, symbol_table):
     """Resolves 'label', 'label+N', 'label-N' or an absolute integer address. Returns int or None."""
     target = target.strip()
-    m = _re.match(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:([+-])\s*(0x[0-9a-fA-F]+|[0-9]+))?$', target)
+    m = re.match(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:([+-])\s*(0x[0-9a-fA-F]+|[0-9]+))?$', target)
     if m and m.group(1) in symbol_table:
         addr = symbol_table[m.group(1)]
         if m.group(2):
@@ -424,8 +399,8 @@ def _resolve_address_operand(target, symbol_table):
         return None
 
 
-_ADDRESS_OPERAND = _re.compile(r'^(.*?)\s*\(\s*(\$\w+)\s*\)$')
-_LABEL_EXPRESSION = _re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:[+-]\s*(?:0x[0-9a-fA-F]+|[0-9]+))?$')
+_ADDRESS_OPERAND = re.compile(r'^(.*?)\s*\(\s*(\$\w+)\s*\)$')
+_LABEL_EXPRESSION = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:[+-]\s*(?:0x[0-9a-fA-F]+|[0-9]+))?$')
 
 
 def _split_address(text):
@@ -559,7 +534,7 @@ def _handler_key(name):
     return "_expand_" + name.replace(".", "_")
 
 
-_PSEUDO_ENTRIES = [e for e in _ISA_INSTRUCTIONS if e["kind"] == "pseudo"]
+_PSEUDO_ENTRIES = [e for e in INSTRUCTIONS if e["kind"] == "pseudo"]
 # Pseudo-instruction name -> handler key; the assembler tries these before the base instructions
 PSEUDO_INSTRUCTIONS = {e["name"]: _handler_key(e["name"]) for e in _PSEUDO_ENTRIES}
 PSEUDO_HANDLERS = {_handler_key(e["name"]): _EXPANDERS[e["expander"]](e["name"]) for e in _PSEUDO_ENTRIES}

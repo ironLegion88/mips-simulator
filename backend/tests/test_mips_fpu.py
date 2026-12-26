@@ -1,7 +1,8 @@
 import math
 
 from backend.mips_assembler import MipsAssembler
-from backend.mips_simulator import MipsSimulator, bits_to_double, bits_to_float32
+from backend.mips_fpu import bits_to_double, bits_to_float32
+from backend.mips_simulator import MipsSimulator
 
 
 def run(src):

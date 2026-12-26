@@ -13,7 +13,7 @@ from backend.isa.mips32 import MODULE
 from backend.mips_assembler import MipsAssembler
 from backend.mips_disassembler import MipsDisassembler
 from backend.mips_simulator import LoadError, MipsSimulator, TEXT_START, DATA_START
-from backend.mips_consts import float_to_bits32, double_to_bits64
+from backend.mips_fpu import float_to_bits32, double_to_bits64
 from backend.timing_model import ConfigError, default_config
 
 

@@ -1,4 +1,33 @@
+"""The registers of coprocessor 1, and floating-point numbers as the bits they hold."""
 import math
+import struct
+
+
+def float_to_bits32(value):
+    """IEEE-754 single bit pattern of a Python float (overflow rounds to +/-inf). A NaN is always the
+    canonical one, as in MARS; the bits Python's own arithmetic leaves depend on the host processor."""
+    if value != value:
+        return 0x7FC00000
+    try:
+        return struct.unpack('<I', struct.pack('<f', value))[0]
+    except OverflowError:
+        return 0x7F800000 if value > 0 else 0xFF800000
+
+
+def double_to_bits64(value):
+    """IEEE-754 double bit pattern of a Python float; a NaN is always the canonical one."""
+    if value != value:
+        return 0x7FF8000000000000
+    return struct.unpack('<Q', struct.pack('<d', value))[0]
+
+
+def bits_to_float32(bits):
+    return struct.unpack('<f', struct.pack('<I', bits & 0xFFFFFFFF))[0]
+
+
+def bits_to_double(bits64):
+    return struct.unpack('<d', struct.pack('<Q', bits64 & 0xFFFFFFFFFFFFFFFF))[0]
+
 
 class MipsFPU:
     """
