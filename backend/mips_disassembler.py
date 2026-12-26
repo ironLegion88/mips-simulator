@@ -2,12 +2,10 @@
 from backend.mips_consts import REGISTER_MAP_REV
 from backend.isa import codec
 from backend.isa.mips32._table import DECODE, FORMATS, INSTRUCTIONS, OPERAND_TYPES
-import logging
 import re
 
-logger = logging.getLogger(__name__)
-
 _OPERAND_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_HEX_DIGITS = re.compile(r"[0-9a-f]+")
 
 # What a word that matches no instruction disassembles to, by its opcode group
 _UNKNOWN = {
@@ -20,9 +18,6 @@ _UNKNOWN = {
 
 
 class MipsDisassembler:
-    def __init__(self):
-        self.errors = [] # Store errors encountered during disassembly
-
     def _get_reg_name(self, reg_num):
         """Gets the canonical register name ($zero, $t0, etc.) from number."""
         return REGISTER_MAP_REV.get(reg_num, f"$?{reg_num}") # Fallback for unknown
@@ -51,12 +46,6 @@ class MipsDisassembler:
 
     def disassemble_instruction(self, machine_code_int, pc=0x00400000):
         """ Disassembles a single 32-bit machine code integer. Uses PC for branch/jump label calculation. """
-        self.errors = [] # Clear errors for this specific instruction
-
-        if not isinstance(machine_code_int, int):
-             self.errors.append({"message": "Invalid machine code format, expected integer"})
-             return "Error: Invalid input type"
-
         index = codec.lookup(DECODE, machine_code_int)
         if index is None:
             opcode = (machine_code_int >> 26) & 0x3F
@@ -79,45 +68,38 @@ class MipsDisassembler:
         rendered = [_OPERAND_NAME.sub(lambda m: texts[m.group(0)], token) for token in tokens]
         return " ".join([entry["name"], ", ".join(rendered)]) if rendered else entry["name"]
 
+    @staticmethod
+    def _parse_word(line):
+        """The word that a line of hex holds, padded on the left. Raises ValueError for anything else."""
+        if not isinstance(line, str):
+            raise ValueError(f"Expected a string of hex digits, got {line!r}")
+        digits = line.strip().lower().removeprefix("0x")
+        if not _HEX_DIGITS.fullmatch(digits):
+            raise ValueError(f"Not a hexadecimal number: '{line.strip()}'")
+        if len(digits) > 8:
+            raise ValueError(f"Too long for a 32-bit word (at most 8 hex digits): '{line.strip()}'")
+        return int(digits, 16)
+
     def disassemble(self, machine_code_hex_lines):
-        """ Main method to disassemble list of hex strings. Returns dict with 'assembly_code' and 'errors'. """
+        """The text of a list of hex words, and an error for each line that is not a word.
+
+        Returns 'assembly_code', with one line for each word and an "Error line N" line in place of a bad
+        one, and 'errors', each with 'line', 'message' and 'text' like the assembler's. Empty lines are skipped.
+        """
         assembly_lines = []
-        self.errors = [] # Clear errors from previous runs
-        # Assume base address for PC calculations if needed for context
+        errors = []
         current_pc = 0x00400000 # Base text address for context
 
-        for i, hex_line in enumerate(machine_code_hex_lines):
-            line_num = i + 1
+        for line_num, line in enumerate(machine_code_hex_lines, 1):
+            if isinstance(line, str) and not line.strip():
+                continue
             try:
-                # Sanitize input hex string
-                hex_line = hex_line.strip().lower()
-                if not hex_line: continue # Skip empty lines
-                if hex_line.startswith("0x"): hex_line = hex_line[2:]
-
-                # Validate hex format and length
-                if len(hex_line) > 8: raise ValueError(f"Invalid hex length: '{hex_line}' (max 8 digits)")
-                if not all(c in '0123456789abcdef' for c in hex_line): raise ValueError(f"Invalid hex character found: '{hex_line}'")
-
-                # Pad if necessary (e.g., user enters 'c' instead of '0000000c')
-                machine_code_int = int(hex_line.zfill(8), 16) # Pad with leading zeros to 8 digits
-
-                # Disassemble the single instruction, passing current PC
-                asm_line = self.disassemble_instruction(machine_code_int, current_pc)
-
-                if self.errors: # Check if disassemble_instruction added errors for this line
-                    # Use the specific error message if available
-                    assembly_lines.append(f"Error line {line_num}: {self.errors[-1]['message']}")
-                else:
-                    assembly_lines.append(asm_line)
-
-                current_pc += 4 # Increment PC for the next instruction's context
-
+                word = self._parse_word(line)
             except ValueError as e:
-                self.errors.append({"line": line_num, "message": f"Invalid hex format/value: {e}"})
+                errors.append({"line": line_num, "message": str(e), "text": str(line)})
                 assembly_lines.append(f"Error line {line_num}: Invalid hex input")
-            except Exception as e:
-                 logger.error(f"Unexpected error during disassembly on line {line_num}: {e}", exc_info=True)
-                 self.errors.append({"line": line_num, "message": f"Internal error during disassembly: {e}"})
-                 assembly_lines.append(f"Error line {line_num}: Internal error")
+                continue
+            assembly_lines.append(self.disassemble_instruction(word, current_pc))
+            current_pc += 4
 
-        return {"assembly_code": "\n".join(assembly_lines), "errors": self.errors}
+        return {"assembly_code": "\n".join(assembly_lines), "errors": errors}
