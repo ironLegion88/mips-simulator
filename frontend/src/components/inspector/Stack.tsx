@@ -15,7 +15,7 @@ export default function Stack() {
   const bottom = Math.max(sp - 16, top - 4 * 48);
   const rows: number[] = [];
   for (let a = top - 4; a >= bottom; a -= 4) rows.push(a >>> 0);
-  const used = Math.max(0, top - sp);
+  const used = Math.max(0, STACK_TOP - sp); // a push moves $sp first, so nothing is in the word it starts at
 
   if (!live) {
     return <p className="caption py-6">The stack appears once the program is running. <b>$sp</b> starts at {hex(STACK_TOP)} and the stack grows toward lower addresses as procedures push frames.</p>;
