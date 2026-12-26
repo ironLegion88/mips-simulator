@@ -19,3 +19,20 @@ test('only the content of a page scrolls, not the page around it', async ({ page
     }
   }
 });
+
+test('a cache table that is too wide scrolls inside its panel', async ({ page }) => {
+  await open(page, '/memory?example=matrix&step=300');
+  const width = () => page.locator('#content').evaluate((el) => el.scrollWidth - el.clientWidth);
+  await page.getByLabel('Ways').selectOption('8');
+  await expect(page.getByRole('region', { name: 'Cache sets, scrolls sideways' })).toBeVisible();
+  expect(await width()).toBe(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await width()).toBe(0);
+});
+
+test('Learn lists its sections on a phone too', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, '/learn');
+  await page.getByRole('navigation', { name: 'On this page' }).getByRole('link', { name: 'Differences from MARS' }).click();
+  await expect(page.getByRole('heading', { name: 'Differences from MARS' })).toBeInViewport();
+});

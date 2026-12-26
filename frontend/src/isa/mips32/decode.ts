@@ -156,12 +156,14 @@ function frFields(b: Bits, stem: string, suffix: string): Field[] {
   ];
 }
 
+const wordsAway = (n: number) => `${n} ${Math.abs(n) === 1 ? 'word' : 'words'} from PC+4`;
+
 /** What an instruction's immediate means, from the type of the operand held there. */
-function immediateNote(spec: InstrSpec, b: Bits, fromPc4 = false): string {
+function immediateNote(spec: InstrSpec, b: Bits): string {
   const operand = spec.operands.find(([, , field]) => field === 'imm');
   if (!operand) return String(b.simm);
   const t = T.operand_types[operand[1]];
-  if (t.kind === 'pcrel') return `${b.simm} words${fromPc4 ? ' from PC+4' : ''}`;
+  if (t.kind === 'pcrel') return wordsAway(b.simm);
   if (!isSigned(t)) return `${hex(b.imm, 4)} ${spec.path === 'lui' ? '→ upper half' : '(zero-extended)'}`;
   return spec.memory ? `offset ${b.simm}` : `${b.simm} (sign-extended)`;
 }
@@ -209,13 +211,13 @@ const fbranchFields = (b: Bits, target: string): Field[] => [
 function fieldsOf(spec: InstrSpec, b: Bits): Field[] {
   switch (spec.format) {
     case 'J': return jFields(b, spec.name);
-    case 'I': return iFields(b, spec.name, r(b.rt), immediateNote(spec, b, true));
+    case 'I': return iFields(b, spec.name, r(b.rt), immediateNote(spec, b));
     case 'REGIMM': return iFields(b, spec.name, 'condition', immediateNote(spec, b));
     case 'FR': return frFields(b, ...splitFp(spec.name));
     case 'CODE': return codeFields(b, spec.name);
     case 'FMEM': return iFields(b, spec.name, f(b.rt), immediateNote(spec, b)).map((x) => (x.name === 'rt' ? { ...x, name: 'ft' } : x));
     case 'FMOVE': return fmoveFields(b, spec.name);
-    case 'FBRANCH': return fbranchFields(b, immediateNote(spec, b, true));
+    case 'FBRANCH': return fbranchFields(b, immediateNote(spec, b));
     case 'COP0': return cop0Fields(b, spec.name);
     default: return rFields(b, spec.name);
   }
@@ -244,7 +246,7 @@ function unknown(b: Bits): Decoded {
     case 0: return { ...b, mnemonic: '?', format: 'R', klass: 'unknown', text: word, fields: rFields(b, '?') };
     case 0x01: {
       const mn = T.opcode_names[0x01].toLowerCase();
-      return { ...b, mnemonic: mn, format: 'I', klass: 'branch', text: `${mn} ${r(b.rs)}, ${offset(b.simm)}`, fields: iFields(b, mn, 'condition', `${b.simm} words`) };
+      return { ...b, mnemonic: mn, format: 'I', klass: 'branch', text: `${mn} ${r(b.rs)}, ${offset(b.simm)}`, fields: iFields(b, mn, 'condition', wordsAway(b.simm)) };
     }
     case 0x10: {
       // A COP0 word with funct 0x18 is eret, whatever its other bits hold.
