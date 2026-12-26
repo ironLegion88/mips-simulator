@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useStudio, isLive, lineForAddress } from '@/lib/store';
 import { EXAMPLES } from '@/lib/examples';
+import { wanted } from '@/lib/format';
 
 const MODES = [
   { href: '/', label: 'Code', icon: CodeXml },
@@ -54,7 +55,7 @@ function useStatus() {
       case 'loaded': return { tone: 'quiet' as const, text: `Loaded · stopped before ${where}` };
       case 'running': return { tone: 'live' as const, text: 'Running…' };
       case 'paused': return { tone: 'now' as const, text: `Paused at ${where}${steps}` };
-      case 'input_wait': return { tone: 'live' as const, text: `Waiting for ${sim.input_kind ?? 'input'} in the console` };
+      case 'input_wait': return { tone: 'live' as const, text: `Waiting for ${wanted(sim.input_kind)} in the console` };
       case 'finished': return { tone: 'quiet' as const, text: `Finished${sim.exit_code !== null && sim.exit_code !== undefined ? `, exit ${sim.exit_code}` : ''}${steps}` };
       case 'error': return { tone: 'error' as const, text: `Stopped with an error at ${where}` };
       default: return { tone: 'quiet' as const, text: sim.state };
@@ -112,6 +113,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const notice = useStudio((s) => s.notice);
   const engineStatus = useStudio((s) => s.engineStatus);
   const theme = useStudio((s) => s.theme);
+  const waitingFor = useStudio((s) => (isLive(s) && s.sim?.state === 'input_wait' ? wanted(s.sim.input_kind, true) : null));
   const status = useStatus();
 
   useEffect(() => {
@@ -200,6 +202,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {(engineStatus.phase === 'slow' || engineStatus.phase === 'failed') && (
           <Notice kind={engineStatus.phase === 'failed' ? 'error' : 'info'} text={engineStatus.message}>
             <button onClick={() => useStudio.getState().restartEngine()} className="h-8 px-3 -my-1 shrink-0 rounded-lg border border-edge bg-sheet text-[12.5px] font-semibold hover:border-ink-3 hover:bg-paper">Restart the simulator</button>
+          </Notice>
+        )}
+        {waitingFor && showTransport && path !== '/' && (
+          <Notice kind="info" text={`The program is waiting for ${waitingFor}. The console is on Code.`}>
+            <Link href="/" className="shrink-0 font-semibold text-control">Open the console</Link>
           </Notice>
         )}
         {notice && (
