@@ -113,7 +113,8 @@ class Script:
         ask("idle: state", "state")
         for op in ("step", "step_back", "run", "pause", "input", "reset"):
             ask(f"idle: {op}", op)
-        for op in ("assemble", "disassemble", "load", "input", "config", "breakpoints", "memory"):
+        ask("idle: a cycle", "pipeline", {"cycle": 1})
+        for op in ("assemble", "disassemble", "load", "input", "config", "breakpoints", "memory", "pipeline"):
             for params in ({}, {"nothing": 1}) + (([1],) if op != "memory" else ()):
                 ask(f"{op}: {json.dumps(params)}", op, params)
         ask("assemble: a number", "assemble", {"assembly": 5})
@@ -144,8 +145,13 @@ class Script:
         ask("count: seven steps", "step", {"count": 7})
         for count in (0, -1, 5001, "3", True, 2.0):
             ask(f"count: {count!r} steps", "step", {"count": count})
+        for cycle in (*range(16), "9", " 9 ", "nine", 9.0, True, None, -1):
+            ask(f"count: cycle {cycle!r}", "pipeline", {"cycle": cycle})
         self.run("count: five more", {"steps": 5})
         self.run("count: to its end", {"steps": "many"})
+        shown = ask("count: at its end", "state")["pipeline"]["trace"]
+        for cycle in range(shown[0]["if"] - 1, shown[-1]["wb"] + 2):
+            ask(f"count: cycle {cycle} at its end", "pipeline", {"cycle": cycle}, brief=True)
         self.load("break", COUNT)
         ask("break: set", "breakpoints", {"breakpoints": [0x00400010, "0x00400014"], "watchpoints": []})
         for i in range(3):
@@ -162,8 +168,9 @@ class Script:
 
         self.load("loop", LOOP)
         ask("loop: run", "run")
-        for op in ("run", "step", "step_back", "input", "config"):
-            ask(f"loop: {op} while running", op, {"input_data": "1"} if op == "input" else {"forwarding": True} if op == "config" else None)
+        for op, params in (("run", None), ("step", None), ("step_back", None), ("input", {"input_data": "1"}),
+                           ("config", {"forwarding": True}), ("pipeline", {"cycle": 1})):
+            ask(f"loop: {op} while running", op, params)
         self.session.request("reset")
         for ended_by in (("pause",), ("reset",), ("load", {"machine_code": [{"hex": "0x0"}], "data_segment": ""})):
             self.load("loop", LOOP)

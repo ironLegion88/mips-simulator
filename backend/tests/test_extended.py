@@ -1334,6 +1334,18 @@ def test_memory_window_endpoint(client):
         assert client.get(f"/api/simulate/memory?{query}").status_code == 400
 
 
+def test_pipeline_endpoint(client):
+    assert client.get("/api/simulate/pipeline?cycle=1").status_code == 400
+    load_via_api(client, LOOP3)
+    shown = client.post("/api/simulate/step", json={"count": 3}).get_json()["pipeline"]
+    assert client.get(f"/api/simulate/pipeline?cycle={shown['cycle']}").get_json() == shown
+    first = client.get("/api/simulate/pipeline?cycle=1")
+    assert first.status_code == 200 and first.get_json()["stages"]["IF"]["pc"] == TEXT_START
+    for query in ("", "?cycle=", "?cycle=x", "?cycle=0", "?cycle=99"):
+        resp = client.get(f"/api/simulate/pipeline{query}")
+        assert resp.status_code == 400 and "cycle" in resp.get_json()["error"].lower()
+
+
 def test_run_endpoint_streams_throttled_updates_and_final_state(client):
     import time
     from backend import app as app_module

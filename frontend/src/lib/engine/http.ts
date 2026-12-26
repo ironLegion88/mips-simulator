@@ -1,5 +1,5 @@
 import type { Socket } from 'socket.io-client';
-import type { AssembleResult, ConfigPatch, SimState } from '../types';
+import type { AssembleResult, ConfigPatch, PipelineState, SimState } from '../types';
 import { EngineError, type DisassembleResult, type Engine, type EngineEvents, type EngineStatus, type MemoryWindow } from './types';
 
 /** How long a run may push nothing before the server is asked for its state; it pushes about every 50 ms. */
@@ -90,6 +90,7 @@ export class HttpEngine implements Engine {
   reset() { return this.ending('/simulate/reset', {}); }
   input(line: string) { return this.request<SimState>('/simulate/provide_input', { input_data: line }); }
   async setBreakpoints(addresses: number[]) { await this.request('/debug/breakpoints', { breakpoints: addresses }); }
+  pipeline(cycle: number) { return this.request<PipelineState>(`/simulate/pipeline?cycle=${cycle}`); }
   memory(addr: number, words: number) { return this.request<MemoryWindow>(`/simulate/memory?addr=${addr >>> 0}&words=${words}`); }
   setConfig(c: ConfigPatch) { return this.request<SimState & { message?: string }>('/simulate/config', c); }
 
