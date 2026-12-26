@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CornerDownLeft } from 'lucide-react';
-import { useStudio } from '@/lib/store';
+import { isLive, useStudio } from '@/lib/store';
 
 const KIND_HINT: Record<string, string> = {
   int: 'an integer, like 5 or -12',
@@ -18,7 +18,7 @@ export default function Console() {
   const [value, setValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLPreElement>(null);
-  const waiting = sim?.state === 'input_wait';
+  const waiting = useStudio((s) => isLive(s) && s.sim?.state === 'input_wait');
   // The backend keeps waiting after input it cannot parse and says why in `error`.
   const rejected = waiting && !!sim?.error;
   const kind = sim?.input_kind ?? null;

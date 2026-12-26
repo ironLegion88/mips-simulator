@@ -258,6 +258,38 @@ describe('running', () => {
   });
 });
 
+describe('changing the program during a run', () => {
+  it('ends the run, whose program is gone from the editor', async () => {
+    const { app, engine, isLive } = await openWith(THREE);
+    await app().run();
+    engine.report({ steps: 1 });
+    expect(isLive(app())).toBe(true);
+    app().setSource(`${THREE} #`);
+    await settled();
+    expect(engine.pause).toHaveBeenCalledTimes(1);
+    expect(isLive(app())).toBe(false);
+    app().setSource(THREE); // undone: the machine is where the edit stopped it
+    expect(isLive(app())).toBe(true);
+    expect(app().sim).toMatchObject({ state: 'paused', steps: 1 });
+  });
+
+  it('ends it for a new program too', async () => {
+    const { app, engine } = await openWith(THREE);
+    await app().run();
+    app().newFile();
+    await settled();
+    expect(engine.pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a stopped program alone', async () => {
+    const { app, engine } = await openWith(THREE);
+    await app().step();
+    app().setSource('first');
+    await settled();
+    expect(engine.pause).not.toHaveBeenCalled();
+  });
+});
+
 describe('breakpoints', () => {
   it('stop at the first instruction of their line', async () => {
     const { app, engine } = await openWith('first\nla two words\nthird');

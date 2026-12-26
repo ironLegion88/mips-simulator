@@ -78,6 +78,9 @@ export const setStuckOn = (source: string) => { stuckOn = source; };
 let lostLink: URLSearchParams | null = null;
 const unreachable = (e: unknown) => e instanceof EngineError && e.kind === 'unreachable';
 
+/** Whether the machine holds the program in the editor. After an edit it does not, until the program is loaded again. */
+export const isLive = (s: Pick<Store, 'sim' | 'loadedFor' | 'source'>): boolean => !!s.sim && s.sim.state !== 'idle' && s.loadedFor === s.source;
+
 export const lineForAddress = (r: AssembleResult | null, addr: number): number | null => {
   if (!r) return null;
   const v = r.address_map[String(addr >>> 0)];
@@ -149,6 +152,11 @@ export const useStudio = create<Store>((set, get) => {
     } catch { /* interrupted again; the next "ready" does this over */ }
   };
 
+  /** After a change of the program: a run of the old one has nothing left to show. */
+  const endOldRun = () => {
+    if (get().sim?.state === 'running' && !isLive(get())) void get().pause();
+  };
+
   /** The engine stopped or starts anew: the machine and its program are gone. */
   const forgetMachine = () => {
     if (get().sim) set({ sim: null, prev: null, loadedFor: null });
@@ -209,6 +217,7 @@ export const useStudio = create<Store>((set, get) => {
       safeSet(SOURCE_KEY, JSON.stringify({ fileName, source: text, exampleId, breakpoints }));
       if (assembleTimer) clearTimeout(assembleTimer);
       assembleTimer = setTimeout(() => { void get().assemble(); }, 450);
+      endOldRun();
     },
 
     openExample: (id) => {
@@ -224,6 +233,7 @@ export const useStudio = create<Store>((set, get) => {
       set({ fileName: 'untitled.s', source: src, exampleId: null, breakpoints: [], loadedFor: null });
       safeSet(SOURCE_KEY, JSON.stringify({ fileName: 'untitled.s', source: src, exampleId: null, breakpoints: [] }));
       void get().assemble();
+      endOldRun();
     },
 
     assemble: () => assembling ??= (async () => {

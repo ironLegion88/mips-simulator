@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import { activate, decode } from './mips';
 import { STACK_TOP } from './format';
-import { changedRegisters, lineForAddress, useStudio, wordAt } from './store';
+import { changedRegisters, isLive, lineForAddress, useStudio, wordAt } from './store';
 
 /** Everything a view needs about "now": the instruction at the PC and what the last step changed. */
 export function useMachine() {
@@ -15,8 +15,8 @@ export function useMachine() {
   const changeTick = useStudio((s) => s.changeTick);
 
   return useMemo(() => {
-    const live = !!sim && sim.state !== 'idle' && loadedFor === source;
-    const ended = sim?.state === 'finished' || sim?.state === 'error';
+    const live = isLive({ sim, loadedFor, source });
+    const ended = live && (sim!.state === 'finished' || sim!.state === 'error');
     const pc = live ? sim!.pc : 0x00400000;
     const word = wordAt(assembled, pc);
     const decoded = word !== null && !ended ? decode(word) : null;
