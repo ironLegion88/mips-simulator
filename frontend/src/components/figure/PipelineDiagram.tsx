@@ -1,26 +1,39 @@
 'use client';
 
 import { useIsa } from '@/lib/store';
-import type { PipelineState } from '@/lib/types';
+import { pipelineLayout, type Block } from '@/lib/timing';
+import type { PipelineState, StageName } from '@/lib/types';
 import Sideways from '@/components/ui/Sideways';
 
 const COL = 62, ROW = 40, TOP = 34, GW = 42, GH = 24;
 
-function Glyph({ kind, x, y, shade, idle = false }: { kind: 'IM' | 'Reg' | 'ALU' | 'DM' | 'WB'; x: number; y: number; shade: 'none' | 'left' | 'right' | 'full'; idle?: boolean }) {
-  const gx = x + (COL - GW) / 2, gy = y + (ROW - GH) / 2;
-  if (kind === 'ALU') {
-    const p = `M${gx} ${gy} L${gx + GW} ${gy + 6} L${gx + GW} ${gy + GH - 6} L${gx} ${gy + GH} L${gx} ${gy + 15} L${gx + 6} ${gy + 12} L${gx} ${gy + 9} Z`;
-    return <g><path d={p} className="unit shade" /><text x={gx + GW / 2 + 3} y={gy + 16} textAnchor="middle" className="ulabel sm">ALU</text></g>;
-  }
-  const label = kind === 'WB' ? 'Reg' : kind;
+const UNIT: Record<StageName, string> = { IF: 'IM', ID: 'Reg', EX: 'ALU', MEM: 'DM', WB: 'Reg' };
+
+/** An instruction in a stage. Length is duration: its block runs from its first cycle to its last. */
+function Glyph({ block: { stage, col, cols, held, late }, y, shade, idle, breaks }: { block: Block; y: number; shade?: 'left' | 'right' | 'full'; idle: boolean; breaks: number[] }) {
+  const gx = col * COL + (COL - GW) / 2, gy = y + (ROW - GH) / 2, w = cols * COL - (COL - GW), base = gy + 16;
+  const red = late && !idle, inset = red && shade === 'full' ? 0.75 : 0; // the shade leaves the red outline free
+  const unit = red ? { style: { fill: 'var(--correction-tint)', stroke: 'var(--correction)', strokeWidth: 1.5 } } : { className: idle ? 'unit idle' : 'unit' };
+  const line = red ? 'var(--correction)' : idle ? 'var(--wire-idle)' : 'var(--ink)';
   return (
     <g>
-      <rect x={gx} y={gy} width={GW} height={GH} rx={2} className={idle ? 'unit idle' : 'unit'} />
-      {shade === 'full' && <rect x={gx} y={gy} width={GW} height={GH} rx={2} style={{ fill: 'var(--rule-2)' }} />}
-      {shade === 'right' && <rect x={gx + GW / 2} y={gy} width={GW / 2} height={GH} style={{ fill: 'var(--rule-2)' }} />}
-      {shade === 'left' && <rect x={gx} y={gy} width={GW / 2} height={GH} style={{ fill: 'var(--rule-2)' }} />}
-      <rect x={gx} y={gy} width={GW} height={GH} rx={2} className={idle ? 'unit idle' : 'unit'} style={{ fill: 'none' }} />
-      <text x={gx + GW / 2} y={gy + 16} textAnchor="middle" className={idle ? 'ulabel sm idle' : 'ulabel sm'}>{label}</text>
+      {stage === 'EX'
+        ? <path d={`M${gx} ${gy} L${gx + w} ${gy + 6} L${gx + w} ${gy + GH - 6} L${gx} ${gy + GH} L${gx} ${gy + 15} L${gx + 6} ${gy + 12} L${gx} ${gy + 9} Z`} {...unit} />
+        : <rect x={gx} y={gy} width={w} height={GH} rx={2} {...unit} />}
+      {shade && <rect x={gx + (shade === 'right' ? GW / 2 : inset)} y={gy + inset} width={(shade === 'full' ? GW : GW / 2) - inset} height={GH - 2 * inset} rx={shade === 'full' ? 2 : undefined}
+        style={{ fill: 'var(--rule-2)', opacity: red ? 0.8 : undefined }} />}
+      {stage !== 'EX' && !red && <rect x={gx} y={gy} width={w} height={GH} rx={2} {...unit} style={{ fill: 'none' }} />}
+      <text x={gx + GW / 2 + (stage === 'EX' ? 3 : 0)} y={base} textAnchor="middle" className={idle ? 'ulabel sm idle' : 'ulabel sm'}>{UNIT[stage]}</text>
+      {held > 0 && !idle && <text x={gx + w - 7} y={base} textAnchor="end" className="sig" style={red ? { fill: 'var(--correction)', fontWeight: 600 } : { fill: 'var(--ink-2)' }}>held {held}</text>}
+      {breaks.map((c) => {
+        const x = (c + 0.5) * COL, top = gy - 3, foot = gy + GH + 3;
+        return (
+          <g key={c} strokeWidth={1.5}>
+            <path d={`M${x - 6} ${foot} L${x} ${top} L${x + 6} ${top} L${x} ${foot} Z`} fill="var(--paper)" />
+            <path d={`M${x - 6} ${foot} L${x} ${top} M${x} ${foot} L${x + 6} ${top}`} fill="none" stroke={line} />
+          </g>
+        );
+      })}
     </g>
   );
 }
@@ -29,11 +42,10 @@ export default function PipelineDiagram({ p, figureNo }: { p: PipelineState; fig
   const { decode, stageUse } = useIsa();
   const entries = p.trace;
   if (!entries.length) return <p className="caption">The pipeline fills as soon as the first instruction runs. Step once to see it.</p>;
-  const start = Math.min(...entries.map((e) => e.if));
-  const last = Math.max(p.cycle, ...entries.map((e) => e.wb ?? e.mem ?? e.ex ?? e.id ?? e.if));
-  const cols = last - start + 1;
-  const W = cols * COL + 12, H = TOP + entries.length * ROW + 8;
-  const cx = (c: number) => (c - start) * COL;
+  const { columns, rows, now } = pipelineLayout(p);
+  const breaks = columns.flatMap((c, i) => (c.cut ? [i] : []));
+  const behind = rows.some(({ entry, blocks }) => !entry.flushed && blocks.some((b) => b.held && !b.late));
+  const W = columns.length * COL + 12, H = TOP + entries.length * ROW + 8;
 
   return (
     <figure className="m-0 flex flex-col gap-2 min-w-0">
@@ -48,42 +60,29 @@ export default function PipelineDiagram({ p, figureNo }: { p: PipelineState; fig
             })}
           </ol>
         </div>
-        <Sideways label="Pipeline diagram" rest="the pipeline" part={[cx(p.cycle) / W, (cx(p.cycle) + COL) / W]} now={p.cycle}>
+        <Sideways label="Pipeline diagram" rest="the pipeline" part={[now * COL / W, (now + 1) * COL / W]} now={p.cycle}>
           <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="fig max-w-none" role="img" aria-label={`Multi-cycle pipeline diagram ending at cycle ${p.cycle}`}>
-            {Array.from({ length: cols }, (_, i) => {
-              const c = start + i;
-              const now = c === p.cycle;
+            {columns.map(({ cycle, cut }, i) => {
+              const x = i * COL, on = i === now;
               return (
-                <g key={c}>
-                  {now && <rect x={cx(c)} y={TOP - 6} width={COL} height={H - TOP + 2} style={{ fill: 'var(--control-tint)' }} />}
-                  {now && <line x1={cx(c) + COL} x2={cx(c) + COL} y1={TOP - 6} y2={H} style={{ stroke: 'var(--ink)', strokeWidth: 1.5 }} />}
-                  <text x={cx(c) + COL / 2} y={18} textAnchor="middle" className={now ? 'sig on' : 'sig'} style={now ? { fill: 'var(--ink)' } : undefined}>{c}</text>
-                  <line x1={cx(c)} x2={cx(c)} y1={TOP - 6} y2={H} style={{ stroke: 'var(--rule)' }} />
+                <g key={cycle}>
+                  {on && <rect x={x} y={TOP - 6} width={COL} height={H - TOP + 2} style={{ fill: 'var(--control-tint)' }} />}
+                  {on && <line x1={x + COL} x2={x + COL} y1={TOP - 6} y2={H} style={{ stroke: 'var(--ink)', strokeWidth: 1.5 }} />}
+                  <text x={x + COL / 2} y={18} textAnchor="middle" className={on ? 'sig on' : 'sig'} style={on ? { fill: 'var(--ink)' } : undefined}>{cut ? '…' : cycle}</text>
+                  <line x1={x} x2={x} y1={TOP - 6} y2={H} style={{ stroke: 'var(--rule)' }} />
                 </g>
               );
             })}
-            {entries.map((e, row) => {
-              const d = decode(e.word);
-              const use = stageUse(d);
-              const y = TOP + row * ROW;
+            {rows.map(({ entry: e, blocks }, row) => {
+              const use = stageUse(decode(e.word));
+              const shade: Partial<Record<StageName, 'left' | 'right' | 'full'>> = e.flushed ? {} : {
+                IF: 'full', ID: use.reads ? 'right' : undefined, MEM: use.mem ? 'full' : undefined, WB: use.writes ? 'left' : undefined,
+              };
+              const y = TOP + row * ROW, end = blocks[blocks.length - 1];
               return (
                 <g key={e.seq}>
-                  <Glyph kind="IM" x={cx(e.if)} y={y} shade={e.flushed ? 'none' : 'full'} idle={e.flushed} />
-                  {e.flushed && <text x={cx(e.if) + COL + 6} y={y + ROW / 2 + 4} className="sig" style={{ fill: 'var(--correction)' }}>flushed</text>}
-                  {!e.flushed && e.id !== null && (e.stall > 0 && e.ex !== null ? (
-                    // Length is duration: the decode stage holds the instruction for every stalled cycle,
-                    // so its block stretches from its own column to the one before EX.
-                    <g>
-                      <rect x={cx(e.id) + (COL - GW) / 2} y={y + (ROW - GH) / 2} width={(e.ex - e.id) * COL - (COL - GW)} height={GH} rx={2}
-                        style={{ fill: 'var(--correction-tint)', stroke: 'var(--correction)', strokeWidth: 1.5 }} />
-                      {use.reads && <rect x={cx(e.id) + COL / 2} y={y + (ROW - GH) / 2} width={GW / 2} height={GH} style={{ fill: 'var(--rule-2)', opacity: 0.8 }} />}
-                      <text x={cx(e.id) + COL / 2} y={y + (ROW - GH) / 2 + 16} textAnchor="middle" className="ulabel sm">Reg</text>
-                      <text x={cx(e.id) + (COL - GW) / 2 + (e.ex - e.id) * COL - (COL - GW) - 7} y={y + (ROW - GH) / 2 + 16} textAnchor="end" className="sig" style={{ fill: 'var(--correction)', fontWeight: 600 }}>held {e.stall}</text>
-                    </g>
-                  ) : <Glyph kind="Reg" x={cx(e.id)} y={y} shade={use.reads ? 'right' : 'none'} />)}
-                  {!e.flushed && e.ex !== null && <Glyph kind="ALU" x={cx(e.ex)} y={y} shade="none" />}
-                  {!e.flushed && e.mem !== null && <Glyph kind="DM" x={cx(e.mem)} y={y} shade={use.mem ? 'full' : 'none'} />}
-                  {!e.flushed && e.wb !== null && <Glyph kind="WB" x={cx(e.wb)} y={y} shade={use.writes ? 'left' : 'none'} />}
+                  {blocks.map((b) => <Glyph key={b.stage} block={b} y={y} shade={shade[b.stage]} idle={e.flushed} breaks={breaks.filter((c) => c >= b.col && c < b.col + b.cols)} />)}
+                  {e.flushed && <text x={(end.col + end.cols) * COL + 6} y={y + ROW / 2 + 4} className="sig" style={{ fill: 'var(--correction)' }}>flushed</text>}
                 </g>
               );
             })}
@@ -92,7 +91,9 @@ export default function PipelineDiagram({ p, figureNo }: { p: PipelineState; fig
       </div>
       <figcaption className="caption max-w-[80ch]">
         <b>Figure {figureNo}.</b> The last {entries.length} instructions through the five-stage pipeline, one column per clock cycle; the highlighted column is cycle {p.cycle}.
-        A shaded half of <span className="mono not-italic">Reg</span> means read (right) or write (left), a shaded <span className="mono not-italic">DM</span> means memory is used, and a stall stretches as long as it lasts.
+        A shaded half of <span className="mono not-italic">Reg</span> means read (right) or write (left), a shaded <span className="mono not-italic">DM</span> means memory is used, and a stage that takes several cycles is as long as it lasts.
+        {behind && ' It is red where the instruction waits for a value, a cache or a slow unit, and grey where the instruction ahead is in its way.'}
+        {breaks.length > 0 && ' Under “…” the diagram leaves out cycles in which nothing moves.'}
       </figcaption>
     </figure>
   );
