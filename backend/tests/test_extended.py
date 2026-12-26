@@ -1392,12 +1392,13 @@ def test_no_running_state_is_sent_after_pause_has_answered(client, pushed, monke
 def test_pause_replies_with_the_paused_state_and_every_state_names_its_run(client, pushed):
     load_via_api(client, INFINITE)
     run = client.post("/api/simulate/run", json={}).get_json()["run"]
-    before = pushed(0.15)
+    states = pushed(0.15)
     paused = client.post("/api/simulate/pause", json={}).get_json()
     assert paused["state"] == "paused" and paused["steps"] > 0
-    after = pushed()
-    assert after == [paused]
-    assert run and {s["run"] for s in before + after} == {run}
+    states += pushed()          # the program ran on until the pause, so a running state may come first
+    assert states[-1] == paused
+    assert all(s["state"] == "running" for s in states[:-1])
+    assert run and {s["run"] for s in states} == {run}
 
 
 def test_a_state_that_cannot_be_sent_ends_the_run(client, pushed, monkeypatch):
