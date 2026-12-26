@@ -50,6 +50,7 @@ MASK32 = 0xFFFFFFFF
 # Executed-instruction records retained (since load) so a config change can be replayed.
 MAX_RETAINED_TRACE = 200000
 HISTORY_DEPTH = 1000
+CONSOLE_LIMIT = 100_000     # characters of output kept, because every state carries them
 # Memory writes of the last step that get_state lists, for the "what changed" highlight
 SHOWN_WRITES = 64
 
@@ -231,7 +232,8 @@ class MipsSimulator:
         self.termination_reason = None # Stores reason for 'finished' state
 
         # For handling simulated I/O (syscalls)
-        self.persistent_output = "" # Accumulates output across steps
+        self.persistent_output = "" # What the console shows
+        self.output_dropped = 0     # Characters printed before that and no longer kept
         self.output_buffer = ""     # Per-step output (used by get_state)
         self.input_needed = False   # Flag set when a read syscall is encountered
         self.input_buffer = ""      # Buffer to hold input provided by external source (e.g., frontend)
@@ -502,7 +504,8 @@ class MipsSimulator:
             "state": self.state,
             "hi": self.hi,
             "lo": self.lo,
-            "persistent_output": self.persistent_output,
+            "printed": "",      # what the instruction added to the console
+            "dropped": "",      # and what the console dropped for it
             "exit_code": self.exit_code,
             "termination_reason": self.termination_reason,
             "error_message": self.error_message,
@@ -586,12 +589,9 @@ class MipsSimulator:
         if self.coproc0.written:
             record.cp0 = tuple([(n, self.coproc0.registers[n]) for n in sorted(self.coproc0.written)])
         record.trap = self._last_trap
-        env, shown = self._last_env, self.persistent_output
-        if shown is not delta["persistent_output"]:
-            # Only the console adds text while an input line is taken in
-            text = shown[len(delta["persistent_output"]):]
-            if text:
-                env["echo" if "in" in env else "out"] = text
+        env = self._last_env
+        if delta["printed"]:    # Only the console adds text while an input line is taken in
+            env["echo" if "in" in env else "out"] = delta["printed"]
         if delta["blocks"]:
             env["mem"] = tuple((start, bytes(self.memory[start + i] for i in range(len(old))))
                                for start, old in delta["blocks"])
@@ -613,7 +613,10 @@ class MipsSimulator:
         self.state = delta["state"]
         self.hi = delta["hi"]
         self.lo = delta["lo"]
-        self.persistent_output = delta["persistent_output"]
+        if delta["printed"]:
+            shown = delta["dropped"] + self.persistent_output
+            self.persistent_output = shown[:len(shown) - len(delta["printed"])]
+            self.output_dropped -= len(delta["dropped"])
         self.exit_code = delta["exit_code"]
         self.termination_reason = delta["termination_reason"]
         self.error_message = delta.get("error_message")
@@ -836,22 +839,21 @@ class MipsSimulator:
             address += 1
 
     def _execute_syscall(self):
-        """Handles MIPS syscalls based on $v0. Appends to persistent_output. Returns next PC."""
+        """Handles MIPS syscalls based on $v0. Returns next PC."""
         syscall_code = self.registers[2] # Get syscall code from $v0
         pc_next = self.pc + 4 # Default: PC advances after syscall
 
         logger.debug(f"Syscall triggered: code={syscall_code}")
-        # Note: persistent_output is appended to, output_buffer (per-step) is cleared in step()
 
         try:
             if syscall_code == 1: # print_int ($a0)
                 val_to_print = to_signed_32(self.registers[4])
-                output_str = str(val_to_print); self.persistent_output += output_str
+                output_str = str(val_to_print); self._print(output_str)
                 logger.info(f"Syscall print_int: {val_to_print}")
             elif syscall_code == 2: # print_float ($f12)
-                self.persistent_output += format_float32(self.fpu.registers[12])
+                self._print(format_float32(self.fpu.registers[12]))
             elif syscall_code == 3: # print_double ($f12/$f13)
-                self.persistent_output += format_double(self.fpu.registers[12] | (self.fpu.registers[13] << 32))
+                self._print(format_double(self.fpu.registers[12] | (self.fpu.registers[13] << 32)))
             elif syscall_code == 4: # print_string (address in $a0)
                  # No length limit, as in MARS: a string with no NUL runs into an address error at the
                  # end of its segment, after the characters before it are printed
@@ -859,7 +861,7 @@ class MipsSimulator:
                  try:
                      self._read_c_string(self.registers[4], string_bytes)
                  finally:
-                     self.persistent_output += string_bytes.decode('latin-1') # one character per byte, as print_char
+                     self._print(string_bytes.decode('latin-1')) # one character per byte, as print_char
             elif syscall_code in (5, 6, 7, 12): # read_int / read_float / read_double / read_char
                  logger.info(f"Syscall {syscall_code}: Waiting for {INPUT_SYSCALLS[syscall_code]} input.")
                  self.state = "input_wait"; self.input_needed = True; pc_next = self.pc # Halt PC
@@ -882,7 +884,7 @@ class MipsSimulator:
                  logger.info(self.termination_reason); pc_next = self.pc # Stop PC
             elif syscall_code == 11: # print_char ($a0)
                  char_val = self.registers[4] & 0xFF # Lower byte
-                 output_char = chr(char_val); self.persistent_output += output_char
+                 output_char = chr(char_val); self._print(output_char)
                  logger.info(f"Syscall print_char: '{output_char}' (ASCII {char_val})")
             elif syscall_code == 17: # exit2 (with exit code in $a0)
                  self.state = "finished"; self.exit_code = to_signed_32(self.registers[4])
@@ -909,7 +911,7 @@ class MipsSimulator:
                      data.append(self.memory.get(buf + i, 0))
                  written = self._files().write(fd, bytes(data))
                  if fd in (STDOUT, STDERR):
-                     self.persistent_output += data.decode('latin-1')
+                     self._print(data.decode('latin-1'))
                  self._set_register(2, written)
             elif syscall_code == 16: # close (fd in $a0); returns nothing, as in MARS
                  self._files().close(self.registers[4])
@@ -926,6 +928,18 @@ class MipsSimulator:
              pc_next = self.pc # Stop PC
 
         return pc_next # Return the calculated next PC value
+
+    def _print(self, text):
+        """Adds text to the console. When that has more than CONSOLE_LIMIT characters, the oldest go until
+        nine tenths are left, as in MARS, which keeps ten times as many."""
+        shown = self.persistent_output + text
+        extra = len(shown) - CONSOLE_LIMIT * 9 // 10 if len(shown) > CONSOLE_LIMIT else 0
+        self.persistent_output = shown[extra:]
+        self.output_dropped += extra
+        delta = self.current_delta
+        if delta is not None:
+            delta["printed"] += text
+            delta["dropped"] += shown[:extra]
 
     def provide_input(self, input_data):
         """Provides input data to the simulator when it's waiting.
@@ -955,24 +969,24 @@ class MipsSimulator:
                 if not (-(1 << 31) <= value < (1 << 31)):
                     raise RejectedInput(f"{value} does not fit in 32 bits. Enter an integer from {-(1 << 31)} to {(1 << 31) - 1}.")
                 self._set_register(2, value) # Store result in $v0
-                self.persistent_output += input_data.strip(_TRIMMED) + "\n" # Echo input
+                self._print(input_data.strip(_TRIMMED) + "\n") # Echo input
                 success = True
                 logger.info(f"Syscall read_int: Received '{input_data}', stored {value} in $v0.")
             elif syscall_code == 6: # read_float -> $f0
                 value = _parse_float_input(input_data.strip(_TRIMMED))
                 self._set_fpr(0, float_to_bits32(value))
-                self.persistent_output += input_data.strip(_TRIMMED) + "\n"
+                self._print(input_data.strip(_TRIMMED) + "\n")
                 success = True
             elif syscall_code == 7: # read_double -> $f0/$f1
                 value = _parse_float_input(input_data.strip(_TRIMMED))
                 self._set_fpr_double(0, value)
-                self.persistent_output += input_data.strip(_TRIMMED) + "\n"
+                self._print(input_data.strip(_TRIMMED) + "\n")
                 success = True
             elif syscall_code == 12: # read_char -> $v0
                 if not input_data:
                     raise RejectedInput("Enter a character.")
                 self._set_register(2, ord(input_data[0]) & 0xFF)
-                self.persistent_output += input_data[0]
+                self._print(input_data[0])
                 success = True
             elif syscall_code == 8: # read_string
                  # As MARS: at most $a1 - 1 characters, then a newline if there is room, then a NUL.
@@ -981,7 +995,7 @@ class MipsSimulator:
                  room = to_signed_32(self.registers[5]) - 1
                  text = input_data[:max(room, 0)]
                  stored = text + ("\n" if len(text) < room else "") + ("\0" if room >= 0 else "")
-                 self.persistent_output += input_data + "\n" # Echo the line as typed
+                 self._print(input_data + "\n") # Echo the line as typed
                  logger.info(f"Syscall read_string: Received '{input_data}', storing {stored!r}")
                  self._store_bytes(buffer_addr, bytes(ord(char) & 0xFF for char in stored))
                  success = True
@@ -990,7 +1004,7 @@ class MipsSimulator:
                  files = self._files()
                  files.stdin = bytes(ord(char) & 0xFF for char in input_data + "\n")   # as read_string stores it
                  data = files.read(STDIN, self.registers[6])
-                 self.persistent_output += input_data + "\n"
+                 self._print(input_data + "\n")
                  self._set_register(2, len(data))
                  self._store_bytes(self.registers[5], data)
                  success = True
@@ -1202,7 +1216,8 @@ class MipsSimulator:
             "state": self.state,
             "error": self.error_message,
             "exit_code": self.exit_code,
-            "output": self.persistent_output, # Return accumulated output
+            "output": self.persistent_output, # What the console shows
+            "output_dropped": self.output_dropped, # Characters before that which are no longer kept
             "input_needed": self.input_needed,
             "memory_view": mem_view,
             "steps": self.steps_executed,

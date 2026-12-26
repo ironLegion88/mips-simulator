@@ -62,6 +62,8 @@ export interface SimState {
   exit_code: number | null;
   termination_reason?: string;
   output: string;
+  /** Characters printed before `output` that are no longer kept. */
+  output_dropped?: number;
   input_needed: boolean;
   memory_view: Record<string, number>;
   steps?: number;
