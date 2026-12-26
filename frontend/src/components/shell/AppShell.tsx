@@ -63,6 +63,11 @@ function useStatus() {
   }, [sim, assembled, loadedFor, source, engineStatus, problems, applying]);
 }
 
+/** A button that keeps the keyboard focus while it cannot be used: `disabled` would drop it at each step. */
+function Control({ off, onClick, ...props }: { off: boolean } & React.ComponentProps<'button'>) {
+  return <button {...props} aria-disabled={off || undefined} tabIndex={off ? -1 : undefined} onClick={off ? undefined : onClick} />;
+}
+
 function Transport({ compact = false }: { compact?: boolean }) {
   const sim = useStudio((s) => (isLive(s) ? s.sim : null));
   const busy = useStudio((s) => s.busy || s.applying || s.engineStatus.phase === 'failed');
@@ -70,27 +75,27 @@ function Transport({ compact = false }: { compact?: boolean }) {
   const running = sim?.state === 'running';
   const canBack = (sim?.history_depth ?? (sim && sim.state !== 'loaded' ? 1 : 0)) > 0 && !running;
   const primary = running ? 'Pause' : sim?.state === 'paused' || sim?.state === 'input_wait' ? 'Continue' : sim?.state === 'finished' || sim?.state === 'error' ? 'Run again' : 'Run';
-  const btn = 'h-9 min-w-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-edge bg-sheet text-ink text-[13px] hover:border-ink-3 hover:bg-paper disabled:opacity-40 disabled:hover:border-edge transition-colors';
+  const btn = 'h-9 min-w-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-edge bg-sheet text-ink text-[13px] hover:border-ink-3 hover:bg-paper aria-disabled:opacity-40 aria-disabled:hover:border-edge transition-colors';
   return (
     <div className="flex items-center gap-1.5" role="toolbar" aria-label="Run controls">
-      <button className={btn} onClick={() => void stepBack()} disabled={!canBack || busy} title="Step back (Shift+F10)" aria-label="Step back">
+      <Control className={btn} onClick={() => void stepBack()} off={!canBack || busy} title="Step back (Shift+F10)" aria-label="Step back">
         <StepBack size={17} strokeWidth={1.8} />{!compact && <span className="hidden xl:inline">Back</span>}
-      </button>
-      <button
-        className="h-9 px-4 inline-flex items-center gap-2 rounded-lg bg-plate text-plate-ink font-semibold text-[13.5px] hover:bg-plate-2 disabled:opacity-50 transition-colors"
+      </Control>
+      <Control
+        className="h-9 px-4 inline-flex items-center gap-2 rounded-lg bg-plate text-plate-ink font-semibold text-[13.5px] hover:bg-plate-2 aria-disabled:opacity-50 transition-colors"
         onClick={() => void (running ? pause() : run())}
-        disabled={busy && !running}
+        off={busy && !running}
         title={`${primary} (F5)`}
       >
         {running ? <Pause size={16} strokeWidth={2.2} /> : <Play size={16} strokeWidth={2.2} />}
         <span>{primary}</span>
-      </button>
-      <button className={btn} onClick={() => void step()} disabled={running || busy} title="Step one instruction (F10)" aria-label="Step">
+      </Control>
+      <Control className={btn} onClick={() => void step()} off={running || busy} title="Step one instruction (F10)" aria-label="Step">
         <StepForward size={17} strokeWidth={1.8} />{!compact && <span className="hidden xl:inline">Step</span>}
-      </button>
-      <button className={btn} onClick={() => void reset()} disabled={busy} title="Reset to the start (Shift+F5)" aria-label="Reset">
+      </Control>
+      <Control className={btn} onClick={() => void reset()} off={busy} title="Reset to the start (Shift+F5)" aria-label="Reset">
         <RotateCcw size={16} strokeWidth={1.8} />
-      </button>
+      </Control>
     </div>
   );
 }

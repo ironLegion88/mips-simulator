@@ -76,6 +76,36 @@ test('the arrow keys go past the console while a program waits for input', async
   await expect(input).toBeFocused();
 });
 
+test('the run controls and the console keep the focus after each use', async ({ page }) => {
+  await open(page, `/${FACTORIAL}`);
+  const status = page.locator('header [role=status]');
+  const press = async (name: string, ...steps: number[]) => {
+    const button = page.getByRole('button', { name, exact: true });
+    await button.focus();
+    for (const n of steps) {
+      await page.keyboard.press('Enter');
+      await expect(status).toHaveText(new RegExp(` · step ${n}$`));
+      await expect(button).toBeFocused();
+      await expect(button).toBeEnabled();
+    }
+  };
+  await press('Step', 23, 24);
+  await press('Step back', 23, 22);
+  await open(page, '/?example=factorial&step=6');
+  const input = page.getByLabel(/^The program is waiting for/);
+  await expect(input).toBeFocused();
+  await page.keyboard.type('3');
+  await page.keyboard.press('Enter');
+  await expect(status).toHaveText(/^Paused/);
+  const closed = page.getByLabel(/^Input opens when/);
+  await expect(closed).toBeFocused();
+  await expect(closed).toBeDisabled();
+  await page.keyboard.type('4');
+  await expect(closed).toHaveValue('');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Send' })).not.toBeFocused(); // closed controls are no stop
+});
+
 test('a choice is one stop, and the arrow keys change it', async ({ page }) => {
   await open(page, `/${FACTORIAL}`);
   const row = page.getByRole('row').filter({ hasText: '$sp' });

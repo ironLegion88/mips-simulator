@@ -21,6 +21,9 @@ export default function Console() {
   useEffect(() => { if (waiting && !document.activeElement?.matches('#tab-console:focus-visible')) inputRef.current?.focus(); }, [waiting]);
   useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight }); }, [output]);
 
+  // Not `disabled`, which would drop the keyboard focus as soon as the program goes on
+  const closed = { 'aria-disabled': !waiting || undefined, tabIndex: waiting ? undefined : -1 };
+
   const send = () => {
     if (!waiting) return;
     void useStudio.getState().provideInput(value);
@@ -41,14 +44,14 @@ export default function Console() {
           <span className={`text-[12.5px] ${waiting ? 'text-control font-semibold' : 'text-ink-3'}`}>
             {waiting ? `The program is waiting for ${wanted(kind, true)}` : 'Input opens when the program calls a read syscall'}
           </span>
-          <input ref={inputRef} value={value} onChange={(e) => setValue(e.target.value)} disabled={!waiting}
+          <input ref={inputRef} value={value} onChange={(e) => setValue(e.target.value)} readOnly={!waiting} {...closed}
             inputMode={kind === 'int' ? 'numeric' : kind === 'float' || kind === 'double' ? 'decimal' : 'text'}
             maxLength={kind === 'char' ? 1 : undefined}
             aria-invalid={rejected ? true : undefined} aria-describedby={rejected ? 'console-input-error' : undefined}
-            className={`h-10 px-3 rounded-lg border bg-sheet mono text-[14px] disabled:opacity-60 ${rejected ? 'border-correction ring-2 ring-correction/20' : waiting ? 'border-control ring-2 ring-control/20' : 'border-edge'}`} />
+            className={`h-10 px-3 rounded-lg border bg-sheet mono text-[14px] aria-disabled:opacity-60 ${rejected ? 'border-correction ring-2 ring-correction/20' : waiting ? 'border-control ring-2 ring-control/20' : 'border-edge'}`} />
           {rejected && <span id="console-input-error" role="alert" className="text-[12.5px] text-correction">{sim?.error}</span>}
         </label>
-        <button type="submit" disabled={!waiting} className="h-10 px-4 inline-flex items-center gap-2 rounded-lg bg-plate text-plate-ink font-semibold text-[13px] disabled:opacity-40">
+        <button type="submit" {...closed} className="h-10 px-4 inline-flex items-center gap-2 rounded-lg bg-plate text-plate-ink font-semibold text-[13px] aria-disabled:opacity-40">
           Send <CornerDownLeft size={15} />
         </button>
       </form>
