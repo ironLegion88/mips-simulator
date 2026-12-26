@@ -212,6 +212,7 @@ def _implicit_ids(item):
     return [] if file == "cp0" else _register_ids(file, int(number))
 
 
+CACHE_LIMIT = 1 << 14        # words that a cache of decoded instructions holds; more than a program has
 _ANALYZE_CACHE = {}
 
 
@@ -278,6 +279,8 @@ def analyze(word):
 
     info.srcs = tuple((r, p) for r, p in srcs if r != 0)
     info.dests = tuple(dests)
+    if len(_ANALYZE_CACHE) >= CACHE_LIMIT:
+        _ANALYZE_CACHE.clear()
     _ANALYZE_CACHE[word] = info
     return info
 

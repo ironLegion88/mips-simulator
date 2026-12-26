@@ -6,6 +6,7 @@ import re
 
 import pytest
 
+from backend import mips_simulator, timing_model
 from backend.mips_assembler import MipsAssembler
 from backend.mips_disassembler import MipsDisassembler
 from backend.mips_simulator import LoadError, MipsSimulator, TEXT_START, DATA_START
@@ -990,6 +991,16 @@ def test_step_backward_restores_stats_cache_fpu_exactly(config):
     # ...and forward again reproduces the same states
     for expected in snapshots[1:]:
         assert sim.step() == expected
+
+
+def test_caches_of_decoded_words_are_bounded(monkeypatch):
+    for module, cache in ((mips_simulator, mips_simulator._SEMANTIC_CACHE), (timing_model, timing_model._ANALYZE_CACHE)):
+        monkeypatch.setattr(module, "CACHE_LIMIT", 8)
+        cache.clear()
+    sim = build("\n".join(f"addiu $t0, $t0, {n}" for n in range(50)))
+    state = sim.run()
+    assert state["registers"][8] == sum(range(50))
+    assert 0 < len(mips_simulator._SEMANTIC_CACHE) <= 8 and 0 < len(timing_model._ANALYZE_CACHE) <= 8
 
 
 def test_config_change_replays_trace_and_keeps_undo_consistent():

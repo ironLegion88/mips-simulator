@@ -18,7 +18,7 @@ from backend.isa.mips32.semantics import (  # noqa: F401 (AddressError and to_si
 )
 from backend.vfs import STDERR, STDIN, STDOUT, VirtualFileSystem
 from backend.trace import RetireRecord
-from backend.timing_model import TimingModel, default_config, merge_config, ConfigError  # noqa: F401 (re-exported)
+from backend.timing_model import CACHE_LIMIT, TimingModel, default_config, merge_config, ConfigError  # noqa: F401 (re-exported)
 
 class HardwareException(Exception):
     """Raised internally once an exception has been recorded in CP0; execute() stops at it."""
@@ -172,7 +172,7 @@ def format_double(bits64):
     return _format_special(value) or _java_text(value, repr(value), lambda t: float(t) == value)
 
 
-# Semantic function of each instruction word seen so far
+# Semantic function of each instruction word seen lately; emptied when it has CACHE_LIMIT words
 _SEMANTIC_CACHE = {}
 
 
@@ -704,6 +704,8 @@ class MipsSimulator:
             if semantic is None:
                 index = codec.lookup(DECODE, instruction)
                 semantic = DISPATCH[index] if index is not None else unimplemented
+                if len(_SEMANTIC_CACHE) >= CACHE_LIMIT:
+                    _SEMANTIC_CACHE.clear()
                 _SEMANTIC_CACHE[instruction] = semantic
             target = semantic(self, decoded)
             if target is not None:
