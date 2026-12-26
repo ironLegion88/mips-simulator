@@ -18,7 +18,7 @@ import { Client, contract, limited, PROGRAMS, refusal, sleep } from './engine-co
 const ROOT = join(__dirname, '..', '..', '..');
 const PYTHON = process.env.PYTHON
   ?? ['backend/venv/Scripts/python.exe', 'backend/venv/bin/python'].map((p) => join(ROOT, p)).find(existsSync) ?? 'python';
-const SERVE = "import sys; from backend.app import app, socketio; socketio.run(app, host='127.0.0.1', port=int(sys.argv[1]))";
+const SERVE = "import sys; from backend.app import serve; serve(int(sys.argv[1]))";
 
 const cleanUp: (() => void)[] = [];
 process.on('exit', () => cleanUp.forEach((f) => f()));
@@ -93,7 +93,7 @@ async function check(name: string, body: () => Promise<void>) {
 const NETWORKS: Network[] = [
   { name: 'ordinary network' },
   { name: 'pushed states arrive late', pushDelay: 150 },
-  { name: 'replies arrive late', replyDelay: (path) => (path.endsWith('/run') ? 200 : path.endsWith('/state') ? 500 : 0) },
+  { name: 'replies arrive late', replyDelay: (path) => (path.endsWith('/run') ? 200 : path.endsWith('/state') ? 500 : /\/(load|reset|pause)$/.test(path) ? 60 : 0) },
   { name: 'no socket', blockSocket: true },
 ];
 
@@ -137,6 +137,18 @@ const outages = (async () => {
     await first.end('paused', 100);
     first.engine.dispose();
     second.engine.dispose();
+  });
+
+  await check('a refused load does not lose the end of the run', async () => {
+    const slowLoad = await through(server, { name: 'load answers late', replyDelay: (path) => (path.endsWith('/load') ? 1500 : 0) });
+    const client = new Client(new HttpEngine(slowLoad));
+    await client.open(PROGRAMS.brief);
+    const program = await client.engine.assemble(PROGRAMS.tiny);
+    await client.engine.run();
+    await refusal(client.engine.load({ ...program, entry_point: 4 }), 'refused');
+    assert.equal(client.ends().length, 1); // at once, not only when the server is asked for its state
+    await client.end('finished', 100);
+    client.engine.dispose();
   });
 
   for (const answer of [{ status: 502, body: '<h1>Bad Gateway</h1>' }, { status: 500, body: '{"error": "Internal server error"}' }]) {
