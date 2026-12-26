@@ -30,8 +30,12 @@ export const test = base.extend<{ page: Page }, { warm: BrowserContext }>({
   },
 });
 
-/** Opens an address and waits until the simulator has the program: assembled, or where the link steps to. */
+/** Opens an address and waits until the simulator has the program, assembled or where the link steps to, and the page shows it. */
 export async function open(page: Page, address: string) {
+  const { pathname, searchParams: link } = new URL(address, 'http://page');
   await page.goto(address);
-  await expect(page.locator('header [role=status]')).toHaveText(address.includes('?') ? /^(Paused|Finished|Waiting for \w+ in|Stopped)/ : /^Ready · /, { timeout: 60_000 });
+  // With input in the link, the program waits for it for a moment on its way to the step
+  const there = link.has('input') ? new RegExp(` · step ${link.get('step')}$`) : link.has('step') ? /^(Paused|Finished|Waiting for \w+ in|Stopped)/ : /^Ready · /;
+  await expect(page.locator('header [role=status]')).toHaveText(there, { timeout: 60_000 });
+  if (pathname === '/convert') await expect(page.getByRole('radio', { name: /^Read the bits of/ }).first()).toBeAttached(); // assembled on its own
 }

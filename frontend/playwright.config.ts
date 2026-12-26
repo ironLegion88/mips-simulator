@@ -7,6 +7,7 @@ export default defineConfig({
   testDir: 'tests/pages',
   fullyParallel: true,
   workers: 2,
+  timeout: 60_000,
   forbidOnly: !!process.env.CI,
   reporter: 'list',
   use: { baseURL: `http://127.0.0.1:${PORT}`, channel: 'chrome', viewport: { width: 1440, height: 900 }, contextOptions: { reducedMotion: 'reduce' } },
