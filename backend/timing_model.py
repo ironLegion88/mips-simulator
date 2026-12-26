@@ -244,17 +244,19 @@ class Decoder:
         operands = {name: (type_name, field) for name, type_name, field in entry["operands"]}
         srcs, dests = [], []
         reads = entry["reads"]
-        reads_gpr_operand = False
+        reads_gpr = False
         for n, item in enumerate(reads):
             if item in operands:
                 type_name, field = operands[item]
-                reads_gpr_operand = reads_gpr_operand or table.OPERAND_TYPES[type_name]["file"] == "gpr"
+                file = table.OPERAND_TYPES[type_name]["file"]
                 ids = self._operand_ids(word, fmt, operands[item])
                 # The format's first source field feeds ALU input A, the second input B
                 port = "A" if fmt["sources"] and field == fmt["sources"][0] else "B"
             else:
+                file = item.partition(".")[0]
                 ids = self._implicit_ids(item)
                 port = "A" if n == 0 else "B"
+            reads_gpr = reads_gpr or file == "gpr"
             if len(reads) == 1 and entry["class"] != "alu":
                 port = "A"      # the only value a non-ALU instruction reads goes in on A (mtc1, mfc1, mtc0)
             srcs += [(r, port) for r in ids]
@@ -262,7 +264,7 @@ class Decoder:
             dests += self._operand_ids(word, fmt, operands[item]) if item in operands else self._implicit_ids(item)
         info.srcs = tuple((r, p) for r, p in srcs if r not in self._zeros)
         info.dests = tuple(r for r in dests if r not in self._zeros)
-        info.id_resolve = info.is_branch or (info.is_jump and reads_gpr_operand)
+        info.id_resolve = info.is_branch or (info.is_jump and reads_gpr)
 
         for type_name, field in operands.values():
             spec = table.OPERAND_TYPES[type_name]

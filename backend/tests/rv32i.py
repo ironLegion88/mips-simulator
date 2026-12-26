@@ -80,8 +80,11 @@ def rv32i():
 class Rv32i:
     """An IsaModule (backend/isa/base.py) with the tables that the generator writes, but no code to run programs."""
 
-    def __init__(self):
+    def __init__(self, *more):
+        """`more` are further instructions."""
+        raw = rv32i()
+        raw["instruction"] += more
         self.table = ModuleType("_table")
-        exec(gen_isa.render_python(gen_isa.build(rv32i()), "rv32i.py"), vars(self.table))
+        exec(gen_isa.render_python(gen_isa.build(raw), "rv32i.py"), vars(self.table))
         self.id, self.name = self.table.ID, self.table.NAME
         self.registers, self.environment = self.table.REGISTERS, self.table.ENVIRONMENT
