@@ -88,7 +88,7 @@ class Machine(Protocol):
 
 
 class IsaModule(Protocol):
-    id: str                         # "mips32", also the name of its directories
+    id: str                         # also the name of its directories
     name: str                       # "MIPS32"
     table: InstructionTable
     registers: dict                 # REGISTERS of the generated tables

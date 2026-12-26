@@ -2,10 +2,9 @@
 
 Two comments in a program let it do what the assembler has no notation for:
 
-    #! text_base: 0x80000000        on a line of its own: the program is loaded there. In the kernel
-                                    text segment, word 96 is where exception handlers start. The code
-                                    cannot use absolute text addresses (j, jal, or la of a text label)
-    nop   #= 0x00294842  rotr       the word after #= takes the place of the instruction on this line
+    #! text_base: 0x........        on a line of its own: the program is loaded there, for example where
+                                    exception handlers are. The code cannot use absolute text addresses
+    nop   #= 0x........  a note     the word after #= takes the place of the instruction on this line
 """
 import re
 
