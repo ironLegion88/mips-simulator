@@ -20,6 +20,7 @@ npm run dev -- --port 3000     # serves http://localhost:3000
 ```bash
 npx tsc --noEmit
 npm run lint
+npm test                                      # unit tests, in tests/unit
 npm run build
 node --no-warnings scripts/check-site.mjs    # opens every page and runs every example of the built site in Chrome
 ```

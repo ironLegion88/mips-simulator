@@ -77,8 +77,8 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
-      - name: Check the client decoder against the golden words
-        run: npx tsc -p scripts/tsconfig.isa.json && node .isa-check/scripts/check-isa-golden.js
+      - name: Run unit tests
+        run: npm test
 
       - uses: actions/setup-python@v7
         with:

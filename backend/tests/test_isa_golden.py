@@ -3,7 +3,7 @@
 
 tools/gen_isa.py writes one word per encodable instruction into golden.json, with the instruction's
 name and operand values. The client decoder is checked against the same file in CI
-(frontend/scripts/check-isa-golden.ts), so the two languages cannot drift apart.
+(frontend/tests/unit/decode.test.ts), so the two languages cannot drift apart.
 """
 import json
 import os

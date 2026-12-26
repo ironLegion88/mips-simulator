@@ -9,7 +9,8 @@
     "static": "node scripts/copy-monaco.mjs && node scripts/copy-notices.mjs",
     "build": "next build",
     "start": "wrangler dev --port 3000",
-    "lint": "next lint",
+    "lint": "next lint --dir src --dir tests",
+    "test": "vitest run",
     "predev": "npm run static && npm run engine",
     "predev:http": "npm run static",
     "prebuild": "npm run static && node scripts/copy-engine.mjs"
@@ -28,7 +29,7 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4.3.3",
-    "@types/node": "^20",
+    "@types/node": "^22.20.8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
@@ -37,6 +38,7 @@
     "postcss": "^8.5.28",
     "tailwindcss": "^4.3.3",
     "typescript": "^5",
+    "vitest": "^5.1.2",
     "wrangler": "^4.177.0"
   }
 }
