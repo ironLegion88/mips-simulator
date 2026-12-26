@@ -24,7 +24,9 @@ export default function ConvertPage() {
   const storeSource = useStudio((s) => s.source);
   const fileName = useStudio((s) => s.fileName);
   const [dir, setDir] = useState<'asm' | 'dis'>('asm');
-  const [src, setSrc] = useState(storeSource);
+  // The program of the editor until this text is edited; on a fresh load the draft arrives after the first render
+  const [own, setOwn] = useState<string | null>(null);
+  const src = own ?? storeSource;
   const [result, setResult] = useState<AssembleResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [format, setFormat] = useState<Fmt>('hex');
@@ -104,13 +106,13 @@ export default function ConvertPage() {
               <h2 className="m-0 text-[15px] font-bold mr-auto">{dir === 'asm' ? 'Assembly' : 'Machine code'}</h2>
               {dir === 'asm' ? (
                 <>
-                  <button onClick={() => setSrc(storeSource)} className="h-8 px-3 rounded-lg border border-edge bg-sheet text-[12.5px] hover:border-ink-3">Use {fileName}</button>
+                  <button onClick={() => setOwn(null)} className="h-8 px-3 rounded-lg border border-edge bg-sheet text-[12.5px] hover:border-ink-3">Use {fileName}</button>
                   <button onClick={() => download(fileName.endsWith('.s') ? fileName : `${fileName}.s`, src)} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge bg-sheet text-[12.5px] hover:border-ink-3"><Download size={14} /> .s</button>
                 </>
               ) : <span className="text-[12.5px] text-ink-3">One 32-bit word per line, hex</span>}
             </div>
             <label className="sr-only" htmlFor="conv-in">{dir === 'asm' ? 'Assembly source' : 'Hex words'}</label>
-            <textarea id="conv-in" spellCheck={false} value={dir === 'asm' ? src : hexIn} onChange={(e) => (dir === 'asm' ? setSrc(e.target.value) : setHexIn(e.target.value))}
+            <textarea id="conv-in" spellCheck={false} value={dir === 'asm' ? src : hexIn} onChange={(e) => (dir === 'asm' ? setOwn(e.target.value) : setHexIn(e.target.value))}
               className="min-h-[420px] flex-1 p-4 rounded-lg border border-edge bg-sheet mono text-[13.5px] leading-6 resize-y" />
             {dir === 'asm' && problems.length > 0 && (
               <ul className="m-0 p-3 list-none rounded-lg bg-correction-tint text-[13px] flex flex-col gap-1">
