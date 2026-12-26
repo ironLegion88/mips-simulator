@@ -58,7 +58,7 @@ export default function ProfilePage() {
                 <input type="checkbox" checked={cfg.forwarding} onChange={(e) => void useStudio.getState().setConfig({ forwarding: e.target.checked })} className="w-4 h-4 accent-[var(--plate)]" /> Forwarding
               </label>
               <label className="inline-flex items-center gap-2 text-[13.5px]">Predictor
-                <select value={cfg.predictor} onChange={(e) => void useStudio.getState().setConfig({ predictor: e.target.value as SimConfig['predictor'] })} className="h-9 px-2.5 rounded-lg border border-rule-2 bg-sheet text-[13.5px]">
+                <select value={cfg.predictor} onChange={(e) => void useStudio.getState().setConfig({ predictor: e.target.value as SimConfig['predictor'] })} className="h-9 px-2.5 rounded-lg border border-edge bg-sheet text-[13.5px]">
                   <option value="not-taken">Always not taken</option><option value="taken">Always taken</option><option value="1bit">1-bit history</option><option value="2bit">2-bit saturating</option>
                 </select>
               </label>

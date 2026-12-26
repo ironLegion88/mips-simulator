@@ -17,9 +17,10 @@
   --sheet: #FCFCFB;
   --ink: #1B1F24;
   --ink-2: #454C57;
-  --ink-3: #656C77;
+  --ink-3: #5D646F;
   --rule: #DCE0E5;
   --rule-2: #C3CAD3;
+  --edge: #7C8490;
   --figure: #E6EAEF;
   --figure-ink: #656C77; /* idle labels keep 4.9:1; idleness reads from wire weight, not faded text */
   --plate: #23408E;
@@ -30,8 +31,8 @@
   --control-tint: rgba(43, 89, 195, 0.09);
   --highlight: #FFE45C;
   --highlight-line: rgba(255, 228, 92, 0.72);
-  --correction: #C8372A;
-  --correction-tint: rgba(200, 55, 42, 0.09);
+  --correction: #BE3428;
+  --correction-tint: rgba(190, 52, 40, 0.09);
   --wire-idle: #BEC5CE;
   --focus: #2B59C3;
   --settle: rgba(43, 89, 195, 0.28);
@@ -46,6 +47,7 @@
   --ink-3: #8C94A1;
   --rule: #2A3038;
   --rule-2: #3A424D;
+  --edge: #68717E;
   --figure: #20252D;
   --figure-ink: #8C94A1;
   --plate: #192C5E;
@@ -71,6 +73,7 @@
   --color-ink-3: var(--ink-3);
   --color-rule: var(--rule);
   --color-rule-2: var(--rule-2);
+  --color-edge: var(--edge);
   --color-figure: var(--figure);
   --color-plate: var(--plate);
   --color-plate-2: var(--plate-2);
@@ -160,6 +163,7 @@
 
 /* ---------- Monaco: same paper, same ink ---------- */
 .monaco-editor .pc-line { background: var(--highlight-line); }
+:root[data-theme="dark"] .monaco-editor .pc-text { color: var(--ink) !important; } /* the other colours are too faint on it */
 .monaco-editor .pc-glyph::before { content: ""; display: block; width: 0; height: 0; margin: 6px 0 0 6px; border-left: 8px solid var(--ink); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
 .monaco-editor .bp-glyph::before { content: ""; display: block; width: 10px; height: 10px; border-radius: 50%; background: var(--correction); margin: 5px 0 0 4px; }
 .monaco-editor .bp-glyph.pc-glyph::before { border: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--correction); box-shadow: 0 0 0 2px var(--highlight); }

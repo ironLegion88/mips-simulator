@@ -103,7 +103,7 @@ export default function DatapathPage() {
                 <label className="inline-flex items-center gap-2 text-[13.5px]">
                   Branch predictor
                   <select value={cfg.predictor} onChange={(e) => void useStudio.getState().setConfig({ predictor: e.target.value as SimConfig['predictor'] })}
-                    className="h-9 px-2.5 rounded-lg border border-rule-2 bg-sheet text-[13.5px]">
+                    className="h-9 px-2.5 rounded-lg border border-edge bg-sheet text-[13.5px]">
                     {PREDICTORS.map((x) => <option key={x.v} value={x.v}>{x.label}</option>)}
                   </select>
                 </label>

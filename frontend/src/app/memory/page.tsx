@@ -38,7 +38,7 @@ function AddressMap({ target, go }: { target: number; go: (a: number) => void })
           return (
             <li key={s.id}>
               <button onClick={() => go(s.id === 'stack' ? Math.max(0, (regs[29] >>> 0) - 32) : s.base)}
-                className={`w-full text-left rounded-lg border px-3 py-2.5 flex flex-col gap-0.5 transition-colors ${on ? 'border-ink bg-sheet' : 'border-rule hover:border-rule-2 hover:bg-sheet'}`}>
+                className={`w-full text-left rounded-lg border px-3 py-2.5 flex flex-col gap-0.5 transition-colors ${on ? 'border-ink bg-sheet' : 'border-edge hover:border-ink-3 hover:bg-sheet'}`}>
                 <span className="flex items-baseline gap-2">
                   <span className="text-[13.5px] font-semibold">{s.name}</span>
                   <span className="flex-1" />
@@ -72,11 +72,11 @@ function TextView({ base }: { base: number }) {
           const line = lineForAddress(assembled, a);
           const now = live && a === pc;
           return (
-            <tr key={a} className={`border-b border-rule last:border-b-0 ${now ? 'bg-highlight/60' : ''}`}>
-              <td className="py-1 pl-3 mono text-ink-3">{hex(a)}</td>
+            <tr key={a} className={`border-b border-rule last:border-b-0 ${now ? 'bg-highlight text-[#1B1F24]' : ''}`}>
+              <td className={`py-1 pl-3 mono ${now ? '' : 'text-ink-3'}`}>{hex(a)}</td>
               <td className="py-1 mono">{hex(word).slice(2)}</td>
               <td className="py-1 mono">{decode(word).text}</td>
-              <td className="py-1 pr-3 text-ink-3"><span className="text-[12px] mr-2">{line ? `line ${line}` : ''}</span><span className="mono text-[12.5px]">{line ? sourceLines[line - 1]?.split('#')[0].trim() : ''}</span></td>
+              <td className={`py-1 pr-3 ${now ? '' : 'text-ink-3'}`}><span className="text-[12px] mr-2">{line ? `line ${line}` : ''}</span><span className="mono text-[12.5px]">{line ? sourceLines[line - 1]?.split('#')[0].trim() : ''}</span></td>
             </tr>
           );
         })}
@@ -121,7 +121,7 @@ function CachePanel() {
         ].map((f) => (
           <label key={f.key} className="flex flex-col gap-1 text-[12px] text-ink-2">
             {f.label}
-            <select value={f.v} onChange={(e) => update({ [f.key]: Number(e.target.value) })} className="h-9 px-2 rounded-lg border border-rule-2 bg-sheet text-[13px] text-ink">
+            <select value={f.v} onChange={(e) => update({ [f.key]: Number(e.target.value) })} className="h-9 px-2 rounded-lg border border-edge bg-sheet text-[13px] text-ink">
               {f.opts.map((o) => <option key={o} value={o}>{f.show(o)}</option>)}
             </select>
           </label>
@@ -129,7 +129,7 @@ function CachePanel() {
         {level === 'l1d' && (
           <label className="flex flex-col gap-1 text-[12px] text-ink-2">
             Write policy
-            <select value={cfg.l1d.write_policy} onChange={(e) => update({ write_policy: e.target.value as 'write-back' | 'write-through' })} className="h-9 px-2 rounded-lg border border-rule-2 bg-sheet text-[13px] text-ink">
+            <select value={cfg.l1d.write_policy} onChange={(e) => update({ write_policy: e.target.value as 'write-back' | 'write-through' })} className="h-9 px-2 rounded-lg border border-edge bg-sheet text-[13px] text-ink">
               <option value="write-back">write-back</option><option value="write-through">write-through</option>
             </select>
           </label>
@@ -238,9 +238,9 @@ export default function MemoryPage() {
             </div>
             <form onSubmit={(e) => { e.preventDefault(); const a = parseAddress(goto); if (a !== null) { setFollow(false); setTarget(a); } }} className="flex items-end gap-2">
               <label className="flex flex-col gap-1 text-[12px] text-ink-2">Go to address
-                <input value={goto} onChange={(e) => setGoto(e.target.value)} placeholder="0x10010000" className="h-9 w-40 px-2.5 rounded-lg border border-rule-2 bg-sheet mono text-[13px] text-ink" />
+                <input value={goto} onChange={(e) => setGoto(e.target.value)} placeholder="0x10010000" className="h-9 w-40 px-2.5 rounded-lg border border-edge bg-sheet mono text-[13px] text-ink" />
               </label>
-              <button className="h-9 px-3 rounded-lg border border-rule-2 bg-sheet text-[13px] hover:border-ink-3">Show</button>
+              <button className="h-9 px-3 rounded-lg border border-edge bg-sheet text-[13px] hover:border-ink-3">Show</button>
             </form>
             {!isText && (
               <div role="radiogroup" aria-label="Show as" className="inline-flex p-0.5 rounded-lg bg-figure">
@@ -254,8 +254,8 @@ export default function MemoryPage() {
             </label>
           </div>
           <div className="flex gap-2">
-            <button onClick={() => setTarget(Math.max(0, base - WORDS * 4))} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-rule text-[12.5px] hover:bg-sheet"><ArrowUp size={14} aria-hidden="true" />Lower addresses</button>
-            <button onClick={() => setTarget(base + WORDS * 4)} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-rule text-[12.5px] hover:bg-sheet"><ArrowDown size={14} aria-hidden="true" />Higher addresses</button>
+            <button onClick={() => setTarget(Math.max(0, base - WORDS * 4))} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge text-[12.5px] hover:border-ink-3 hover:bg-sheet"><ArrowUp size={14} aria-hidden="true" />Lower addresses</button>
+            <button onClick={() => setTarget(base + WORDS * 4)} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge text-[12.5px] hover:border-ink-3 hover:bg-sheet"><ArrowDown size={14} aria-hidden="true" />Higher addresses</button>
           </div>
           {isText ? <TextView base={base} /> : <WordGrid base={base} words={words} changed={changed} marks={marks} view={view} tick={changeTick} />}
           {fetchErr && !isText && <p className="text-[12.5px] text-ink-3">{fetchErr}</p>}
