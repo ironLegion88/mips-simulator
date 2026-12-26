@@ -58,7 +58,8 @@ describe('memory', () => {
     expect(parseAddress('  0X7FFFEFFC ')).toBe(STACK_TOP);
     expect(parseAddress('0x1001_0000')).toBe(DATA_BASE);
     expect(parseAddress('7fffeffc')).toBe(STACK_TOP);
-    expect(parseAddress('')).toBeNull();
-    expect(parseAddress('main')).toBeNull();
+    expect(parseAddress('10010000')).toBe(DATA_BASE); // hex, although all its digits are decimal ones
+    expect(parseAddress('FFFFFFFF')).toBe(0xffffffff);
+    for (const text of ['', '0x', 'main', '1001000g', '$sp', '-4', '0x110010000']) expect(parseAddress(text)).toBeNull();
   });
 });
