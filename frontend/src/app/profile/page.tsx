@@ -81,7 +81,7 @@ export default function ProfilePage() {
                 <tr className="border-b border-rule"><td className="py-2 pl-5">Stalls, waiting for a value</td><td className="py-2 text-right mono">{st.stalls}</td><td className="py-2 text-right mono">{pct(st.stalls)}</td></tr>
                 <tr className="border-b border-rule"><td className="py-2 pl-5">Flushes after jumps and mispredicted branches</td><td className="py-2 text-right mono">{st.flushes}</td><td className="py-2 text-right mono">{pct(st.flushes)}</td></tr>
                 <tr className="border-b border-rule"><td className="py-2 pl-5">Filling the pipeline</td><td className="py-2 text-right mono">{fill}</td><td className="py-2 text-right mono">{pct(fill)}</td></tr>
-                <tr><td className="py-2 font-semibold">Total · cycles per instruction</td><td className="py-2 text-right mono font-semibold">{st.cycles}</td><td className="py-2 text-right mono font-semibold">CPI {st.cpi?.toFixed(2) ?? '—'}</td></tr>
+                <tr><td className="py-2 font-semibold">Total · cycles per instruction</td><td className="py-2 text-right mono font-semibold">{st.cycles}</td><td className="py-2 text-right mono font-semibold whitespace-nowrap">CPI {st.cpi?.toFixed(2) ?? '—'}</td></tr>
               </tbody>
             </table>
           </div>
