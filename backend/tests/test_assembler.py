@@ -546,6 +546,26 @@ def test_leading_zeros_in_offsets_and_counts(assembler):
     assert errors_of(assembler, ".data\n.float 1_0") == ["Invalid value for .float: '1_0'"]
 
 
+@pytest.mark.parametrize("line, address", [      # where MARS 4.5 puts b
+    (".space 0x10", 0x10010011), (".space 010", 0x10010009), (".space 0", 0x10010001), (".space +4", 0x10010005),
+    (".space 'a'", 0x10010062), (".align 0x2", 0x10010004), (".align 0x0", 0x10010001), (".align 3", 0x10010008),
+])
+def test_space_and_align_take_any_number(assembler, line, address):
+    result = assembler.assemble(f".data\na: .byte 1\n{line}\nb: .byte 7")
+    assert not result["errors"] and assembler.symbol_table["b"] == address
+    assert bytes.fromhex(result["data_segment"]) == b"\1".ljust(address - 0x10010000, b"\0") + b"\7"
+
+
+@pytest.mark.parametrize("line, message", [
+    (".space -4", "Invalid size for .space: -4"), (".space n", "Invalid size for .space: n"),
+    (".space", ".space expects one argument (size in bytes)"),
+    (".space 4, 5", ".space expects one argument (size in bytes)"),
+    (".align -1", "Invalid alignment value for .align: -1 (must be 0-14)"),
+])
+def test_space_and_align_refuse_other_operands(assembler, line, message):
+    assert errors_of(assembler, f".data\na: .byte 1\n{line}\nb: .byte 7") == [message]
+
+
 def test_character_literals_are_immediates_and_data(assembler):
     code = r"""
     .data
