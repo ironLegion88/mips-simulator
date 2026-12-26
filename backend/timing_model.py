@@ -733,12 +733,11 @@ class TimingModel:
         for e in reversed(instructions):
             if e["hz"] and e["free"] - 1 <= C < e["at"][2] - 1:
                 h = e["hz"]
-                what = "load-use" if h["kind"] == "load-use" else "RAW hazard"
                 where = " (branch compares in ID)" if e["in_id"] else ""
                 fw = "" if self.forwarding else " (forwarding off)"
                 return {"kind": h["kind"], "reg": h["reg"],
-                        "text": f"{what}: {e['mn']} needs {self.decoder.register_name(h['reg'])} from "
-                                f"{h['prod_mn']} at 0x{h['prod_pc']:08x}{where}{fw}; stalls {e['stall']} cycle(s)"}
+                        "text": f"{e['mn']} needs {self.decoder.register_name(h['reg'])} from "
+                                f"{h['prod_mn']} at 0x{h['prod_pc']:08x}{where}{fw}; stalls {_cycles(e['stall'])}"}
         for e in instructions:
             if e["squashed"] and e["redirect"] == C:
                 many = f"{e['squashed']} fetches from" if e["squashed"] > 1 else "fetch at"
@@ -746,8 +745,8 @@ class TimingModel:
                 if e["cause"] == "jump":
                     text = f"{e['mn']} at 0x{e['pc']:08x} redirects fetch in {e['stage']}; {what}"
                 else:
-                    text = (f"{e['mn']} at 0x{e['pc']:08x} mispredicted "
-                            f"(predicted {'taken' if e['branch'][0] else 'not taken'}); {what}")
+                    text = (f"{e['mn']} at 0x{e['pc']:08x} was predicted "
+                            f"{'taken' if e['branch'][0] else 'not taken'}; {what}")
                 return {"kind": e["cause"], "reg": None, "text": text}
         for e in instructions:
             if e["at"][0] <= C < e["at"][0] + e["fetch_wait"]:
