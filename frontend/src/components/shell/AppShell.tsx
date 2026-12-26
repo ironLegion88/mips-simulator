@@ -148,9 +148,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const showTransport = !path.startsWith('/learn');
 
   return (
-    <div className="h-dvh grid grid-cols-1 md:grid-cols-[76px_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[auto_minmax(0,1fr)]">
+    <div className="h-dvh grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] md:not-short:grid-cols-[76px_minmax(0,1fr)] md:not-short:grid-rows-[auto_minmax(0,1fr)] short:grid-rows-[minmax(0,1fr)_auto]">
       <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:top-2 focus:left-2 focus:px-4 focus:py-2.5 focus:rounded-lg focus:border focus:border-edge focus:bg-sheet text-[13.5px] font-semibold">Skip to the content</a>
-      <nav aria-label="Modes" className="hidden md:flex row-span-2 flex-col items-center gap-1 bg-plate text-plate-ink py-3 [--focus:var(--plate-ink)]">
+      <nav aria-label="Modes" className="hidden md:not-short:flex row-span-2 flex-col items-center gap-1 bg-plate text-plate-ink py-3 [--focus:var(--plate-ink)]">
         <Link href="/" className="mb-3 grid place-items-center w-11 h-11 rounded-xl text-plate-ink hover:bg-plate-2" aria-label="Opcodile home">
           <AluMark />
         </Link>
@@ -173,75 +173,78 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       </nav>
 
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 md:px-5 py-2.5 border-b border-rule bg-paper min-w-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link href="/" className="md:hidden text-control" aria-label="Opcodile home"><AluMark size={24} /></Link>
-          <span className="font-bold text-[15px] tracking-[-0.01em] hidden sm:inline">Opcodile</span>
-          <span className="text-rule-2 hidden sm:inline" aria-hidden="true">/</span>
-          <label className="relative flex items-center">
-            <span className="sr-only">Open an example program</span>
-            <select
-              value={exampleId ?? ''}
-              onChange={(e) => e.target.value && useStudio.getState().openExample(e.target.value)}
-              className="appearance-none h-9 pl-3 pr-8 rounded-lg border border-transparent hover:border-edge bg-transparent mono text-[13px] text-ink cursor-pointer max-w-[46vw]"
-            >
-              {!exampleId && <option value="">{fileName}</option>}
-              {examples.map((x) => <option key={x.id} value={x.id}>{x.file}  ·  {x.title}</option>)}
-            </select>
-            <span aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 left-0 right-7 flex items-center pl-3 mono text-[13px] text-ink bg-paper rounded-lg truncate">{fileName}</span>
-            <svg className="pointer-events-none absolute right-2.5 text-ink-3" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-          </label>
-          <button onClick={() => useStudio.getState().newFile()} className="h-9 w-9 grid place-items-center rounded-lg text-ink-2 hover:bg-figure hover:text-ink" title="New empty program" aria-label="New empty program">
-            <FilePlus size={17} strokeWidth={1.8} />
+      {/* Two rows of the grid; in a short window one area that scrolls, so that the header makes room for the content */}
+      <div className="contents short:block short:relative short:overflow-y-auto">
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 md:px-5 py-2.5 border-b border-rule bg-paper min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link href="/" className="md:not-short:hidden text-control" aria-label="Opcodile home"><AluMark size={24} /></Link>
+            <span className="font-bold text-[15px] tracking-[-0.01em] hidden sm:inline">Opcodile</span>
+            <span className="text-rule-2 hidden sm:inline" aria-hidden="true">/</span>
+            <label className="relative flex items-center">
+              <span className="sr-only">Open an example program</span>
+              <select
+                value={exampleId ?? ''}
+                onChange={(e) => e.target.value && useStudio.getState().openExample(e.target.value)}
+                className="appearance-none h-9 pl-3 pr-8 rounded-lg border border-transparent hover:border-edge bg-transparent mono text-[13px] text-ink cursor-pointer max-w-[46vw]"
+              >
+                {!exampleId && <option value="">{fileName}</option>}
+                {examples.map((x) => <option key={x.id} value={x.id}>{x.file}  ·  {x.title}</option>)}
+              </select>
+              <span aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 left-0 right-7 flex items-center pl-3 mono text-[13px] text-ink bg-paper rounded-lg truncate">{fileName}</span>
+              <svg className="pointer-events-none absolute right-2.5 text-ink-3" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+            </label>
+            <button onClick={() => useStudio.getState().newFile()} className="h-9 w-9 grid place-items-center rounded-lg text-ink-2 hover:bg-figure hover:text-ink" title="New empty program" aria-label="New empty program">
+              <FilePlus size={17} strokeWidth={1.8} />
+            </button>
+          </div>
+          {showTransport && <div className="flex-1 min-w-0 flex justify-center order-3 md:order-none basis-full md:basis-auto"><Transport /></div>}
+          {!showTransport && <span className="flex-1" />}
+          <p role="status" aria-live="polite" className={`text-[13px] ${tone} flex items-center gap-2 min-w-0 truncate`}>
+            {status.tone === 'live' && <span className="w-2 h-2 rounded-full bg-control motion-safe:animate-pulse" aria-hidden="true" />}
+            {status.tone === 'now' && <span className="w-2 h-2 rounded-full bg-ink" aria-hidden="true" />}
+            {status.text}
+            {/* Hidden from screen readers, which would read out every change */}
+            {status.progress && <span aria-hidden="true">{status.progress}</span>}
+          </p>
+          <button onClick={() => useStudio.getState().setTheme(theme === 'light' ? 'dark' : 'light')}
+            className="md:not-short:hidden h-9 w-9 grid place-items-center rounded-lg text-ink-2" aria-label="Toggle theme">
+            {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
           </button>
-        </div>
-        {showTransport && <div className="flex-1 min-w-0 flex justify-center order-3 md:order-none basis-full md:basis-auto"><Transport /></div>}
-        {!showTransport && <span className="flex-1" />}
-        <p role="status" aria-live="polite" className={`text-[13px] ${tone} flex items-center gap-2 min-w-0 truncate`}>
-          {status.tone === 'live' && <span className="w-2 h-2 rounded-full bg-control motion-safe:animate-pulse" aria-hidden="true" />}
-          {status.tone === 'now' && <span className="w-2 h-2 rounded-full bg-ink" aria-hidden="true" />}
-          {status.text}
-          {/* Hidden from screen readers, which would read out every change */}
-          {status.progress && <span aria-hidden="true">{status.progress}</span>}
-        </p>
-        <button onClick={() => useStudio.getState().setTheme(theme === 'light' ? 'dark' : 'light')}
-          className="md:hidden h-9 w-9 grid place-items-center rounded-lg text-ink-2" aria-label="Toggle theme">
-          {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
-        </button>
-      </header>
+        </header>
 
-      <main className="min-h-0 min-w-0 flex flex-col bg-paper">
-        {(engineStatus.phase === 'slow' || engineStatus.phase === 'failed') && (
-          <Notice kind={engineStatus.phase === 'failed' ? 'error' : 'info'} text={engineStatus.message}>
-            <button onClick={() => { focusContent(); useStudio.getState().restartEngine(); }} className={NOTICE_BUTTON}>Restart the simulator</button>
-          </Notice>
-        )}
-        {waitingFor && showTransport && path !== '/' && (
-          <Notice kind="info" text={`The program is waiting for ${waitingFor}. The console is on Code.`}>
-            <Link href="/" className="shrink-0 font-semibold text-control">Open the console</Link>
-          </Notice>
-        )}
-        {notice && (
-          <Notice kind={notice.kind} text={notice.text}>
-            <button onClick={() => { focusContent(); useStudio.getState().dismissNotice(); }} aria-label="Dismiss" className="text-ink-3 hover:text-ink"><X size={16} /></button>
-          </Notice>
-        )}
-        {replaced && (
-          <Notice kind="info" text={`${replaced.exampleId ? 'Your version of' : 'Your program'} ${replaced.fileName} was replaced.`}>
-            <button onClick={() => { focusContent(); useStudio.getState().undoReplace(); }} className={NOTICE_BUTTON}>Undo</button>
-            <button onClick={() => { focusContent(); useStudio.getState().forgetReplaced(); }} aria-label={`Let go of ${replaced.fileName}`} title="Let go of it" className="mt-0.5 text-ink-3 hover:text-ink"><X size={16} /></button>
-          </Notice>
-        )}
-        <div className="flex-1 min-h-0 min-w-0">{children}</div>
-      </main>
+        <main className="min-h-0 min-w-0 flex flex-col bg-paper">
+          {(engineStatus.phase === 'slow' || engineStatus.phase === 'failed') && (
+            <Notice kind={engineStatus.phase === 'failed' ? 'error' : 'info'} text={engineStatus.message}>
+              <button onClick={() => { focusContent(); useStudio.getState().restartEngine(); }} className={NOTICE_BUTTON}>Restart the simulator</button>
+            </Notice>
+          )}
+          {waitingFor && showTransport && path !== '/' && (
+            <Notice kind="info" text={`The program is waiting for ${waitingFor}. The console is on Code.`}>
+              <Link href="/" className="shrink-0 font-semibold text-control">Open the console</Link>
+            </Notice>
+          )}
+          {notice && (
+            <Notice kind={notice.kind} text={notice.text}>
+              <button onClick={() => { focusContent(); useStudio.getState().dismissNotice(); }} aria-label="Dismiss" className="text-ink-3 hover:text-ink"><X size={16} /></button>
+            </Notice>
+          )}
+          {replaced && (
+            <Notice kind="info" text={`${replaced.exampleId ? 'Your version of' : 'Your program'} ${replaced.fileName} was replaced.`}>
+              <button onClick={() => { focusContent(); useStudio.getState().undoReplace(); }} className={NOTICE_BUTTON}>Undo</button>
+              <button onClick={() => { focusContent(); useStudio.getState().forgetReplaced(); }} aria-label={`Let go of ${replaced.fileName}`} title="Let go of it" className="mt-0.5 text-ink-3 hover:text-ink"><X size={16} /></button>
+            </Notice>
+          )}
+          <div className="flex-1 min-h-0 min-w-0">{children}</div>
+        </main>
+      </div>
 
-      <nav aria-label="Modes" className="md:hidden grid grid-cols-6 border-t border-rule bg-plate text-plate-ink [--focus:var(--plate-ink)]">
+      <nav aria-label="Modes" className="md:not-short:hidden grid grid-cols-6 border-t border-rule bg-plate text-plate-ink [--focus:var(--plate-ink)]">
         {MODES.map((m) => {
           const on = m.href === '/' ? path === '/' : path.startsWith(m.href);
           const Icon = m.icon;
           return (
             <Link key={m.href} href={m.href} aria-current={on ? 'page' : undefined}
-              className={`min-h-14 -outline-offset-4 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold ${on ? 'bg-paper text-control [--focus:var(--control)]' : 'text-plate-ink-2'}`}>
+              className={`min-h-14 short:min-h-11 -outline-offset-4 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold ${on ? 'bg-paper text-control [--focus:var(--control)]' : 'text-plate-ink-2'}`}>
               <Icon size={19} strokeWidth={1.8} />{m.label}
             </Link>
           );

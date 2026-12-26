@@ -62,6 +62,23 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+for (const theme of ['light', 'dark']) {
+  test(`axe finds nothing in the editor's box to find and replace, ${theme}`, async ({ page }) => {
+    await draft(page, '.text\nzero: move $t0, $zero # zero\n');
+    await open(page, `/?theme=${theme}`);
+    await page.locator('.monaco-editor .view-lines').click();
+    await page.keyboard.press('Control+H');
+    await page.locator('.find-widget .find-part textarea').fill('zero');
+    await expect(page.locator('.monaco-editor :is(.findMatchInline, .currentFindMatchInline)')).toHaveCount(3); // a label, a register, a comment
+    const found: string[] = [];
+    for (const width of [1440, 360]) {
+      await resize(page, width);
+      found.push(...await violations(page, `${width}px`));
+    }
+    expect(found).toEqual([]);
+  });
+}
+
 test('the hints in empty text boxes are as dark as the quietest text', async ({ page }) => {
   for (const [path, box] of [['/learn', 'mnemonic or what it does'], ['/memory', '0x10010000']]) {
     for (const theme of ['light', 'dark']) {

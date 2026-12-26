@@ -305,6 +305,8 @@ All three are self-hosted variable woff2 files in `frontend/src/fonts`, split la
 
 The shell is a CSS grid: a 76px plate rail on the left spanning both rows, a paper top bar, and the route below. Under 768px (md) the rail leaves and becomes a six-column plate tab bar at the bottom (items at least 56px tall), and the transport wraps onto its own centred row in the top bar.
 
+In a window less than 400px high (a phone on its side, or 400% zoom) the shell takes this narrow form at every width, with items at least 44px tall, and the top bar scrolls away with the route, so that the content can have all the height above the tab bar. The editor is then half as high as the window, which leaves room beside it to scroll the page.
+
 The Code route splits the editor (about 46%) from a right column holding the display instruction, the compact figure with its caption, and the tabbed inspector (Registers, Stack, Data, Console, FPU, CP0). Panels are separated by 1px rules, not gutters or cards. The registers table goes two-up at 1024px (lg), split by a vertical rule. Transport buttons gain text labels at 1280px (xl).
 
 Spacing runs on a 4px base. Panel gutters are 20px horizontally (16px on phones) and 16px vertically; groups sit 8 to 12px apart; tables pad cells 4 to 8px vertically and 12px at the outer edges. Control heights step 28, 32, 36, 40px. Reading routes cap measure: Learn prose at 68 to 80ch, wide routes at 1180 to 1600px.
