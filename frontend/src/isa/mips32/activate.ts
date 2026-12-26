@@ -1,9 +1,5 @@
-import { hex, s32, u32 } from './format';
-import { REG_NAMES, type Decoded } from '@/isa/mips32/decode';
-
-// The decoder lives with the generated instruction table; these names keep existing imports working.
-export { REG_NAMES, decode, formatName, rtl } from '@/isa/mips32/decode';
-export type { Decoded, Field, FieldKind, PathClass } from '@/isa/mips32/decode';
+import { hex, s32, u32 } from '../../lib/format';
+import { REG_NAMES, type Decoded } from './decode';
 
 /** Register numbers as the timing model reports them: 0–31 GPRs, 32–63 $f0–$f31, 64 HI, 65 LO, 66 FCC. */
 export function anyRegName(n: number): string {

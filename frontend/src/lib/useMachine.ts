@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo } from 'react';
-import { activate, decode } from './mips';
+import { activate } from '@/isa/mips32/activate';
+import { decode } from '@/isa/mips32/decode';
 import { STACK_TOP } from './format';
 import { changedRegisters, isLive, lineForAddress, useStudio, wordAt } from './store';
 

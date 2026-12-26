@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { bin, hex, TEXT_BASE, u32 } from '@/lib/format';
 import { EngineError } from '@/lib/engine';
-import { decode } from '@/lib/mips';
+import { decode } from '@/isa/mips32/decode';
 import { engine, isStuckOn, setStuckOn, useStudio } from '@/lib/store';
 import BitDecoder from '@/components/code/BitDecoder';
 import Page from '@/components/shell/Page';

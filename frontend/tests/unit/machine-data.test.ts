@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { REG_NAMES } from '@/isa/mips32/decode';
 import { ENVIRONMENT, REGISTERS } from '@/isa/mips32/table.generated';
 import { segmentOf } from '@/lib/format';
-import { anyRegName, regRole } from '@/lib/mips';
+import { anyRegName, regRole } from '@/isa/mips32/activate';
 import { SYSCALLS } from '@/lib/reference';
 
 /**

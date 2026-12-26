@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { DATA_BASE, HEAP_BASE, KERNEL_BASE, MMIO_BASE, STACK_TOP, TEXT_BASE, hex, parseAddress, segmentOf } from '@/lib/format';
 import { EngineError } from '@/lib/engine';
-import { decode } from '@/lib/mips';
+import { decode } from '@/isa/mips32/decode';
 import { engine, lineForAddress, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import WordGrid from '@/components/inspector/WordGrid';

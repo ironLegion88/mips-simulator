@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { fmt, hex, type NumFormat } from '@/lib/format';
-import { REG_NAMES, regRole } from '@/lib/mips';
+import { regRole } from '@/isa/mips32/activate';
+import { REG_NAMES } from '@/isa/mips32/decode';
 import { useMachine } from '@/lib/useMachine';
 import Segmented from '@/components/ui/Segmented';
 

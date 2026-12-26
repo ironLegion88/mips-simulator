@@ -1,7 +1,7 @@
 'use client';
 
 import { hex } from '@/lib/format';
-import { formatName, rtl } from '@/lib/mips';
+import { formatName, rtl } from '@/isa/mips32/decode';
 import { useMachine } from '@/lib/useMachine';
 
 /** The instruction at the PC, or the one that stopped the program, set at display size: hierarchy by scale. */

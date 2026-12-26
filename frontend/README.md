@@ -47,6 +47,7 @@ gh run download <run id> -n page-pictures -D tests/pages/reference
 - `src/lib/store.ts`: the zustand store that holds the editor buffer, machine state and settings
 - `src/lib/types.ts`: TypeScript types for the state the backend returns
 - `src/lib/useMachine.ts`: the hook components use to read data derived from that state
-- `src/lib/mips.ts`, `format.ts`, `examples.ts`, `reference.ts`: instruction decoding and the datapath model, number formatting, the example programs, and the instruction and syscall reference
+- `src/isa/mips32/`: what belongs to MIPS32: `decode.ts` reads an instruction word, `activate.ts` works out what the datapath does with it, `Figure.tsx` draws that, and `examples.ts` holds the example programs.
+- `src/lib/format.ts`, `reference.ts`: number formatting and the instruction reference.
 
 Colours, type and spacing follow [`DESIGN.md`](../DESIGN.md); the tokens live in `src/app/globals.css`.

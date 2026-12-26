@@ -7,7 +7,8 @@ loader.config({ paths: { vs: `${process.env.NEXT_PUBLIC_BASE_PATH}/monaco/vs` } 
 import { useEffect, useRef, useState } from 'react';
 import { useStudio, isLive, lineForAddress } from '@/lib/store';
 import { REF_BY_MN } from '@/lib/reference';
-import { REG_NAMES, regRole } from '@/lib/mips';
+import { regRole } from '@/isa/mips32/activate';
+import { REG_NAMES } from '@/isa/mips32/decode';
 
 type Ed = Parameters<OnMount>[0];
 let languageReady = false;

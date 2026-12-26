@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Page from '@/components/shell/Page';
 import Sideways from '@/components/ui/Sideways';
-import { EXAMPLES, type Example } from '@/lib/examples';
+import { EXAMPLES, type Example } from '@/isa/mips32/examples';
 import { MARS_DIFFERENCES, REFERENCE, SYSCALLS } from '@/lib/reference';
 import { useStudio } from '@/lib/store';
 

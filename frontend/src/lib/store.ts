@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import { createEngine, EngineError, type EngineStatus } from './engine';
-import { EXAMPLES } from './examples';
+import { EXAMPLES } from '@/isa/mips32/examples';
 import { TEXT_BASE } from './format';
 import type { AsmProblem, AssembleResult, SimConfig, SimState } from './types';
 

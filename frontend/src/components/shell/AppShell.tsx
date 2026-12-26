@@ -8,7 +8,7 @@ import {
   StepBack, StepForward, Sun, X, CircleAlert, Info, FilePlus,
 } from 'lucide-react';
 import { useStudio, isLive, lineForAddress } from '@/lib/store';
-import { EXAMPLES } from '@/lib/examples';
+import { EXAMPLES } from '@/isa/mips32/examples';
 import { wanted } from '@/lib/format';
 
 const MODES = [

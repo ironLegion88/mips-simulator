@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { EXAMPLES } from '@/lib/examples';
+import { EXAMPLES } from '@/isa/mips32/examples';
 import type { AssembleResult } from '@/lib/types';
 import { FakeEngine, machine } from './fake-engine';
 

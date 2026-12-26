@@ -2,7 +2,7 @@
 
 import { hex } from '@/lib/format';
 import Sideways from '@/components/ui/Sideways';
-import { formatName, rtl, type Decoded, type FieldKind } from '@/lib/mips';
+import { formatName, rtl, type Decoded, type FieldKind } from '@/isa/mips32/decode';
 
 const KIND: Record<FieldKind, { cell: string; line: string; label: string }> = {
   ctl: { cell: 'bg-control-tint text-control', line: 'border-control', label: 'selects the operation' },

@@ -1,13 +1,13 @@
 'use client';
 
 import NextInstruction from '@/components/code/NextInstruction';
-import DatapathFigure from '@/components/figure/DatapathFigure';
 import PipelineDiagram from '@/components/figure/PipelineDiagram';
 import Page from '@/components/shell/Page';
-import { anyRegName, decode } from '@/lib/mips';
+import { anyRegName, type Control } from '@/isa/mips32/activate';
+import { decode } from '@/isa/mips32/decode';
+import DatapathFigure from '@/isa/mips32/Figure';
 import { useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
-import type { Control } from '@/lib/mips';
 import type { SimConfig, StageName } from '@/lib/types';
 
 const SIGNALS: { k: keyof Control; does: string }[] = [

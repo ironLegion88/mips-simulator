@@ -1,6 +1,7 @@
 'use client';
 
-import type { Activation, Control, Decoded } from '@/lib/mips';
+import type { Activation, Control } from './activate';
+import type { Decoded } from './decode';
 import Sideways from '@/components/ui/Sideways';
 
 const WIRES: Record<string, string> = {

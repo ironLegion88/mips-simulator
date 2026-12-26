@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import NextInstruction from '@/components/code/NextInstruction';
-import DatapathFigure from '@/components/figure/DatapathFigure';
+import DatapathFigure from '@/isa/mips32/Figure';
 import Inspector from '@/components/inspector/Inspector';
 import Page from '@/components/shell/Page';
 import { useStudio } from '@/lib/store';

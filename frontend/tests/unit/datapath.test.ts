@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { activate, anyRegName, decode, regRole, stageUse } from '@/lib/mips';
+import { activate, anyRegName, regRole, stageUse } from '@/isa/mips32/activate';
+import { decode } from '@/isa/mips32/decode';
 
 const PC = 0x00400010;
 const T0 = 8, T1 = 9, SP = 29;

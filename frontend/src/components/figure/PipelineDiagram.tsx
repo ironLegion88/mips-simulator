@@ -1,6 +1,7 @@
 'use client';
 
-import { decode, stageUse } from '@/lib/mips';
+import { stageUse } from '@/isa/mips32/activate';
+import { decode } from '@/isa/mips32/decode';
 import type { PipelineState } from '@/lib/types';
 import Sideways from '@/components/ui/Sideways';
 
