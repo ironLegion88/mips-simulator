@@ -422,8 +422,8 @@ class MipsSimulator:
             words.append(word)
         try:
             data = bytes.fromhex(data_segment_hex or '')
-        except ValueError as e:
-            raise LoadError(f"The data segment is not a string of hex bytes: {e}") from None
+        except ValueError:
+            raise LoadError("The data segment is not a string of hex bytes") from None
         start = base_text if entry_point is None else entry_point & MASK32
         if entry_point is not None and ((start - base_text) % 4 or not 0 <= start - base_text < 4 * len(words)):
             raise LoadError(f"Entry point 0x{start:08x} is not the address of a loaded instruction")
