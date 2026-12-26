@@ -109,19 +109,34 @@ test('the words of Convert are one choice', async ({ page }) => {
   await expect(page.getByRole('button', { name: '.bin' })).toBeFocused();
   await page.getByRole('row').nth(4).click();
   await expect(words.nth(3)).toBeChecked();
+
+  // The heading stays on top of the words that scroll under it
+  await words.last().focus();
+  const heading = page.getByRole('columnheader', { name: 'Address' });
+  expect(await heading.evaluate((el) => {
+    const box = el.getBoundingClientRect(), above = el.closest('table')!.parentElement!.scrollTop;
+    return above > 100 && el.contains(document.elementFromPoint(box.left + 30, box.top + box.height / 2));
+  })).toBe(true);
 });
 
 test('the pipeline diagram shows the current cycle and scrolls with the arrow keys', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1280, height: 844 });
   await open(page, `/datapath${FACTORIAL}`);
   const diagram = page.getByRole('region', { name: /^Pipeline diagram/ });
+  // In view, and not in the part that fades out at an edge where the figure goes on
   const inView = () => diagram.evaluate((el) => {
-    const column = el.querySelector('.sig.on')!.getBoundingClientRect(), box = el.getBoundingClientRect();
-    return column.left >= box.left && column.right <= box.right;
+    const column = el.querySelector('.sig.on')!.getBoundingClientRect(), box = el.getBoundingClientRect(), fade = box.width / 10;
+    const rest = el.scrollWidth - el.clientWidth - el.scrollLeft;
+    return column.left >= box.left + (el.scrollLeft > 4 ? fade : 0) && column.right <= box.right - (rest > 4 ? fade : 0);
   });
   expect(await inView()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, `/datapath${FACTORIAL}`);
+  expect(await inView()).toBe(true);
   const before = await diagram.evaluate((el) => el.scrollLeft);
+  await page.keyboard.press('Tab');
   await diagram.focus();
+  await expect(diagram.locator('..')).toHaveCSS('outline-style', 'solid'); // around the mask, which would hide it
   await page.keyboard.press('ArrowLeft');
   await expect.poll(() => diagram.evaluate((el) => el.scrollLeft)).toBeLessThan(before);
   await page.keyboard.press('Home');
@@ -141,11 +156,3 @@ test('Tab can leave the editor', async ({ page }) => {
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Control+M');
 });
-
-  // The heading stays on top of the words that scroll under it
-  await words.last().focus();
-  const heading = page.getByRole('columnheader', { name: 'Address' });
-  expect(await heading.evaluate((el) => {
-    const box = el.getBoundingClientRect(), above = el.closest('table')!.parentElement!.scrollTop;
-    return above > 100 && el.contains(document.elementFromPoint(box.left + 30, box.top + box.height / 2));
-  })).toBe(true);

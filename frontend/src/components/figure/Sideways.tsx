@@ -16,6 +16,9 @@ interface Props {
   children: React.ReactNode;
 }
 
+/** How much of the width fades at an edge where the figure goes on. */
+const FADE = 0.1;
+
 /** A figure that may be wider than its column: it scrolls sideways, with the arrow keys too, and fades at an edge where it goes on. */
 export default function Sideways({ label, rest, part, now, centre = false, children }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -40,19 +43,22 @@ export default function Sideways({ label, rest, part, now, centre = false, child
     const el = scroller.current;
     if (!el || from === null || to === null || el.scrollWidth <= el.clientWidth + 4) return;
     const left = from * el.scrollWidth, right = to * el.scrollWidth;
-    if (!centre && left >= el.scrollLeft && right <= el.scrollLeft + el.clientWidth) return;
+    const fade = FADE * el.clientWidth;
+    if (!centre && left >= el.scrollLeft + fade && right <= el.scrollLeft + el.clientWidth - fade) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollTo({ left: Math.max(0, (left + right) / 2 - el.clientWidth / 2), behavior: reduce ? 'auto' : 'smooth' });
   }, [from, to, now, centre]);
 
   const wide = edges.left || edges.right;
-  const fade = edges.left && edges.right ? 'linear-gradient(to right, transparent, black 7%, black 93%, transparent)'
-    : edges.right ? 'linear-gradient(to right, black 90%, transparent)' : edges.left ? 'linear-gradient(to right, transparent, black 10%)' : undefined;
+  const mask = wide ? `linear-gradient(to right, ${edges.left ? 'transparent' : 'black'}, black ${FADE * 100}%, black ${100 - FADE * 100}%, ${edges.right ? 'transparent' : 'black'})` : undefined;
   return (
     <>
-      <div ref={scroller} onScroll={measure} className="overflow-x-auto -mx-1 px-1" style={fade ? { maskImage: fade, WebkitMaskImage: fade } : undefined}
-        role={wide ? 'region' : undefined} aria-label={wide ? `${label}, scrolls sideways` : undefined} tabIndex={wide ? 0 : undefined}>
-        {children}
+      {/* The mask would hide an outline of the element it is on */}
+      <div className="-mx-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 outline-(--focus)">
+        <div ref={scroller} onScroll={measure} className="overflow-x-auto px-1 outline-none" style={{ maskImage: mask, WebkitMaskImage: mask }}
+          role={wide ? 'region' : undefined} aria-label={wide ? `${label}, scrolls sideways` : undefined} tabIndex={wide ? 0 : undefined}>
+          {children}
+        </div>
       </div>
       {wide && (
         <p className="m-0 flex items-center gap-1.5 text-[12.5px] text-ink-3"><MoveHorizontal size={14} aria-hidden="true" />Swipe the figure sideways for the rest of {rest}.</p>
