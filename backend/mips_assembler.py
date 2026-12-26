@@ -18,13 +18,13 @@ _PARSE_EVERY_OPERAND = {"jalr"}
 AUTO_ALIGN_DIRECTIVES = {'.half': 2, '.word': 4, '.float': 4, '.double': 8}
 # Bytes per value of the directives that take a list of values
 DATA_VALUE_SIZE = {'.byte': 1, '.half': 2, '.word': 4, '.float': 4, '.double': 8}
-_REPEAT_RE = re.compile(r'^(.*\S)\s*:\s*(0[xX][0-9a-fA-F]+|\d+)$')
+_REPEAT_RE = re.compile(r'^(.*\S)\s*:\s*(0[xX][0-9a-fA-F]+|[0-9]+)$')
 
 
 def _repeated(arg):
     """A data value written 'value:count', as in '.word 0:100', is (value, count); any other is (arg, 1)."""
     m = _REPEAT_RE.match(arg.strip())
-    return (m.group(1), int(m.group(2), 0)) if m else (arg, 1)
+    return (m.group(1), parse_int(m.group(2))) if m else (arg, 1)
 
 logger = logging.getLogger(__name__)
 # Basic configuration if running standalone for debugging
@@ -137,7 +137,7 @@ class MipsAssembler:
              self._add_error(line_num, "Empty immediate value.", instruction_text)
              return None
         try:
-            val = parse_int(imm_str) # decimal, 0x-hex or a character literal
+            val = parse_int(imm_str)
         except ValueError:
             self._add_error(line_num, f"Invalid immediate value: '{imm_str}'", instruction_text)
             return None
@@ -164,6 +164,8 @@ class MipsAssembler:
         size = DATA_VALUE_SIZE[directive]
         if directive in (".float", ".double"):
             try:
+                if "_" in val_str:      # allowed by Python, but not by MARS
+                    raise ValueError
                 return struct.pack('<f' if directive == ".float" else '<d', float(val_str))
             except ValueError:
                 self._add_error(line_num, f"Invalid value for {directive}: '{val_str}'", original_text)
@@ -614,7 +616,7 @@ class MipsAssembler:
         if reg_str and reg_str.lower() in REGISTER_MAP:
             return REGISTER_MAP[reg_str.lower()]
         try:
-            val = int(reg_str, 0)
+            val = parse_int(reg_str)
             if 0 <= val < 32:
                 return val
         except (TypeError, ValueError):
@@ -645,7 +647,7 @@ class MipsAssembler:
             target_addr = self.symbol_table[target_str]
         else:
             try:
-                target_addr = int(target_str, 0)
+                target_addr = parse_int(target_str)
             except ValueError:
                 self._add_error(line_num, f"Invalid jump target: '{target_str}' is not a defined label or a valid address.", original_text)
                 return None

@@ -507,6 +507,32 @@ def test_entry_point_is_none_unless_main_is_a_global_instruction_label(assembler
     assert result["entry_point"] is None
 
 
+# What MARS 4.5 prints for `li $a0, N` and `lw $a0, x` with `x: .word N`
+MARS_NUMBERS = [("010", 8), ("0010", 8), ("+010", 8), ("-010", -8), ("017777777777", 0x7FFFFFFF), ("08", 8), ("0778", 778),
+                ("00", 0), ("-0", 0), ("0X1f", 31), ("-0x10", -16), ("0x010", 16), ("+4", 4)]
+
+
+@pytest.mark.parametrize("text, value", MARS_NUMBERS)
+def test_numbers_are_read_as_mars_reads_them(assembler, text, value):
+    source = "li $a0, {0}\naddi $a0, $a0, 1\nlw $a0, x+4\n.data\nx: .word {0}, 5:3"
+    result, expected = assembler.assemble(source.format(text)), MipsAssembler().assemble(source.format(value))
+    assert not result["errors"] and result["machine_code"] == expected["machine_code"]
+    assert result["data_segment"] == expected["data_segment"] == (value & 0xFFFFFFFF).to_bytes(4, "little").hex() + 3 * "05000000"
+
+
+@pytest.mark.parametrize("text", ["0b11", "0o17", "1_000", "-08", "+09", "0x", "0x1_0", "--5", "5 5", "\u0665"])
+def test_what_mars_does_not_read_as_a_number_is_an_error(assembler, text):
+    for line in (f"li $a0, {text}", f"addi $a0, $a0, {text}", f".data\n.word {text}", f".data\n.byte {text}"):
+        assert errors_of(assembler, line), line
+
+
+def test_leading_zeros_in_offsets_and_counts(assembler):
+    given = ".data\na: .word 1:010\nb: .float 010, 08\n.text\nmain: lw $t0, 010($sp)\nlw $t0, a+010\nsll $t0, $t0, 010\nmfc0 $t0, 014"
+    plain = ".data\na: .word 1:8\nb: .float 10, 8\n.text\nmain: lw $t0, 8($sp)\nlw $t0, a+8\nsll $t0, $t0, 8\nmfc0 $t0, 12"
+    assert assembler.assemble(given) == MipsAssembler().assemble(plain)
+    assert errors_of(assembler, ".data\n.float 1_0") == ["Invalid value for .float: '1_0'"]
+
+
 def test_character_literals_are_immediates_and_data(assembler):
     code = r"""
     .data
