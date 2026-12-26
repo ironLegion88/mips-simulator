@@ -69,7 +69,7 @@ for (const theme of ['light', 'dark']) {
     await page.locator('.monaco-editor .view-lines').click();
     await page.keyboard.press('Control+H');
     await page.locator('.find-widget .find-part textarea').fill('zero');
-    await expect(page.locator('.monaco-editor .findMatchInline')).toHaveCount(3); // a label, a register, a comment
+    await expect(page.locator('.monaco-editor :is(.findMatchInline, .currentFindMatchInline)')).toHaveCount(3); // a label, a register, a comment
     const found: string[] = [];
     for (const width of [1440, 360]) {
       await resize(page, width);
