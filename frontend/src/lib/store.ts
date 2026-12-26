@@ -78,6 +78,9 @@ export const setStuckOn = (source: string) => { stuckOn = source; };
 let lostLink: URLSearchParams | null = null;
 const unreachable = (e: unknown) => e instanceof EngineError && e.kind === 'unreachable';
 
+/** Whether the machine holds the program in the editor. After an edit it does not, until the program is loaded again. */
+export const isLive = (s: Pick<Store, 'sim' | 'loadedFor' | 'source'>): boolean => !!s.sim && s.sim.state !== 'idle' && s.loadedFor === s.source;
+
 export const lineForAddress = (r: AssembleResult | null, addr: number): number | null => {
   if (!r) return null;
   const v = r.address_map[String(addr >>> 0)];
@@ -149,6 +152,11 @@ export const useStudio = create<Store>((set, get) => {
     } catch { /* interrupted again; the next "ready" does this over */ }
   };
 
+  /** After a change of the program: a run of the old one has nothing left to show. */
+  const endOldRun = () => {
+    if (get().sim?.state === 'running' && !isLive(get())) void get().pause();
+  };
+
   /** The engine stopped or starts anew: the machine and its program are gone. */
   const forgetMachine = () => {
     if (get().sim) set({ sim: null, prev: null, loadedFor: null });
@@ -209,6 +217,7 @@ export const useStudio = create<Store>((set, get) => {
       safeSet(SOURCE_KEY, JSON.stringify({ fileName, source: text, exampleId, breakpoints }));
       if (assembleTimer) clearTimeout(assembleTimer);
       assembleTimer = setTimeout(() => { void get().assemble(); }, 450);
+      endOldRun();
     },
 
     openExample: (id) => {
@@ -224,6 +233,7 @@ export const useStudio = create<Store>((set, get) => {
       set({ fileName: 'untitled.s', source: src, exampleId: null, breakpoints: [], loadedFor: null });
       safeSet(SOURCE_KEY, JSON.stringify({ fileName: 'untitled.s', source: src, exampleId: null, breakpoints: [] }));
       void get().assemble();
+      endOldRun();
     },
 
     assemble: () => assembling ??= (async () => {
@@ -262,8 +272,9 @@ export const useStudio = create<Store>((set, get) => {
       try { return await loadProgram(r, get().source); } catch (e) { fail(e); return false; }
     },
 
+    // The shortcuts come here too, when the buttons are disabled
     step: async () => {
-      if (get().busy) return;
+      if (get().busy || get().sim?.state === 'running') return;
       set({ busy: true });
       try {
         if (!(await get().ensureLoaded())) { set({ busy: false }); return; }
@@ -277,9 +288,13 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     stepBack: async () => {
-      if (get().busy) return;
+      if (get().busy || !isLive(get()) || get().sim?.state === 'running') return;
       set({ busy: true });
-      try { accept(await engine.stepBack()); } catch (e) { fail(e); }
+      try {
+        const s = await engine.stepBack();
+        if (!get().notice?.offline) set({ notice: null }); // it was about where the program had come to
+        accept(s);
+      } catch (e) { fail(e); }
       set({ busy: false });
     },
 
@@ -360,9 +375,11 @@ export const useStudio = create<Store>((set, get) => {
       const ex = EXAMPLES.find((e) => e.id === p.get('example'));
       if (!ex) return;
       set({ fileName: ex.file, source: ex.source, exampleId: ex.id, breakpoints: ex.breakpoints ?? [], loadedFor: null });
-      const r = await get().assemble();
-      if (!r) { lostLink = p; return; }
+      set({ busy: true }); // the run controls wait until the program is in place
       try {
+        const r = await get().assemble();
+        if (!r) { lostLink = p; return; }
+        if (get().source !== ex.source) return;
         if (!(await loadProgram(r, ex.source))) return;
         const s = get().sim as SimState;
         const inputs = (p.get('input') ?? '').split(',').filter((v) => v.length);
@@ -378,6 +395,7 @@ export const useStudio = create<Store>((set, get) => {
             cur = await engine.step(target - (cur.steps ?? 0));
             if (cur.steps === before.steps) break;
           }
+          if (!isLive(get()) || get().source !== ex.source) return; // edited, or another program was opened
           set({ prev: before, sim: cur, changeTick: get().changeTick + 1 });
         }
         const tab = p.get('tab') as InspectorTab | null;
@@ -385,7 +403,9 @@ export const useStudio = create<Store>((set, get) => {
         if (cur.state === 'input_wait') set({ inspector: 'console' });
       } catch (e) {
         if (e instanceof EngineError && e.kind !== 'refused') lostLink = p;
-        fail(e);
+        report(e);
+      } finally {
+        set({ busy: false });
       }
     },
   };

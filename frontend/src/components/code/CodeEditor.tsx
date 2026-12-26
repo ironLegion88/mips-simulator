@@ -5,7 +5,7 @@ import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react'
 // Served from /public/monaco (copied from node_modules by scripts/copy-monaco.mjs), never a CDN.
 loader.config({ paths: { vs: '/monaco/vs' } });
 import { useEffect, useRef, useState } from 'react';
-import { useStudio, lineForAddress } from '@/lib/store';
+import { useStudio, isLive, lineForAddress } from '@/lib/store';
 import { REF_BY_MN } from '@/lib/reference';
 import { REG_NAMES, regRole } from '@/lib/mips';
 
@@ -122,7 +122,7 @@ export default function CodeEditor() {
   // The editor loads after the first render; what is drawn in it has to wait, and then be drawn once
   const [mounted, setMounted] = useState(false);
 
-  const pcLine = sim && loadedFor === source && sim.state !== 'idle' && sim.state !== 'finished' ? lineForAddress(assembled, sim.pc) : null;
+  const pcLine = sim && isLive({ sim, loadedFor, source }) && sim.state !== 'finished' ? lineForAddress(assembled, sim.pc) : null;
 
   const onMount: OnMount = (editor, monaco) => {
     edRef.current = editor;

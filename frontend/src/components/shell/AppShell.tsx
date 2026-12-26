@@ -7,7 +7,7 @@ import {
   BookOpen, ArrowRightLeft, CodeXml, Cpu, Gauge, MemoryStick, Moon, Pause, Play, RotateCcw,
   StepBack, StepForward, Sun, X, CircleAlert, Info, FilePlus,
 } from 'lucide-react';
-import { useStudio, lineForAddress } from '@/lib/store';
+import { useStudio, isLive, lineForAddress } from '@/lib/store';
 import { EXAMPLES } from '@/lib/examples';
 
 const MODES = [
@@ -46,7 +46,7 @@ function useStatus() {
     if (applying) return { tone: 'live' as const, text: 'Applying the configuration…' };
     if (problems.length) return { tone: 'error' as const, text: `${problems.length} assembly ${problems.length === 1 ? 'error' : 'errors'}` };
     const words = assembled?.machine_code.length ?? 0;
-    if (!sim || sim.state === 'idle' || loadedFor !== source) return { tone: 'quiet' as const, text: words ? `Ready · ${words} instructions` : 'Ready' };
+    if (!sim || !isLive({ sim, loadedFor, source })) return { tone: 'quiet' as const, text: words ? `Ready · ${words} instructions` : 'Ready' };
     const line = lineForAddress(assembled, sim.pc);
     const where = line ? `line ${line}` : `PC ${sim.pc.toString(16)}`;
     const steps = sim.steps !== undefined ? ` · step ${sim.steps}` : '';
@@ -63,11 +63,11 @@ function useStatus() {
 }
 
 function Transport({ compact = false }: { compact?: boolean }) {
-  const sim = useStudio((s) => s.sim);
+  const sim = useStudio((s) => (isLive(s) ? s.sim : null));
   const busy = useStudio((s) => s.busy || s.applying || s.engineStatus.phase === 'failed');
   const { step, stepBack, run, pause, reset } = useStudio.getState();
   const running = sim?.state === 'running';
-  const canBack = (sim?.history_depth ?? (sim && sim.state !== 'idle' && sim.state !== 'loaded' ? 1 : 0)) > 0 && !running;
+  const canBack = (sim?.history_depth ?? (sim && sim.state !== 'loaded' ? 1 : 0)) > 0 && !running;
   const primary = running ? 'Pause' : sim?.state === 'paused' || sim?.state === 'input_wait' ? 'Continue' : sim?.state === 'finished' || sim?.state === 'error' ? 'Run again' : 'Run';
   const btn = 'h-9 min-w-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-edge bg-sheet text-ink text-[13px] hover:border-ink-3 hover:bg-paper disabled:opacity-40 disabled:hover:border-edge transition-colors';
   return (

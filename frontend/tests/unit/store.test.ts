@@ -162,7 +162,7 @@ describe('stepping', () => {
     expect(engine.step).toHaveBeenCalledTimes(1);
     expect(app()).toMatchObject({ busy: false, notice: { kind: 'info', text: expect.stringContaining('has ended') } });
     await app().stepBack();
-    expect(app().sim).toMatchObject({ steps: 0, state: 'paused' });
+    expect(app()).toMatchObject({ sim: { steps: 0, state: 'paused' }, notice: null });
   });
 
   it('points at the errors instead of running', async () => {
@@ -191,6 +191,17 @@ describe('stepping', () => {
     await Promise.all([app().step(), app().step(), app().run()]);
     expect(engine.step).toHaveBeenCalledTimes(1);
     expect(engine.run).not.toHaveBeenCalled();
+  });
+
+  it('does nothing during a run, or back without a program', async () => {
+    const { app, engine } = await openWith(THREE);
+    await app().stepBack();
+    await app().run();
+    await app().step();
+    await app().stepBack();
+    expect(engine.step).not.toHaveBeenCalled();
+    expect(engine.stepBack).not.toHaveBeenCalled();
+    expect(app()).toMatchObject({ busy: false, notice: null, sim: { state: 'running' } });
   });
 
   it('shows why the simulator refused', async () => {
@@ -255,6 +266,38 @@ describe('running', () => {
     await app().run();
     expect(engine.run).not.toHaveBeenCalled();
     expect(app()).toMatchObject({ busy: false, loadedFor: null, notice: { kind: 'error', text: 'The data does not fit' } });
+  });
+});
+
+describe('changing the program during a run', () => {
+  it('ends the run, whose program is gone from the editor', async () => {
+    const { app, engine, isLive } = await openWith(THREE);
+    await app().run();
+    engine.report({ steps: 1 });
+    expect(isLive(app())).toBe(true);
+    app().setSource(`${THREE} #`);
+    await settled();
+    expect(engine.pause).toHaveBeenCalledTimes(1);
+    expect(isLive(app())).toBe(false);
+    app().setSource(THREE); // undone: the machine is where the edit stopped it
+    expect(isLive(app())).toBe(true);
+    expect(app().sim).toMatchObject({ state: 'paused', steps: 1 });
+  });
+
+  it('ends it for a new program too', async () => {
+    const { app, engine } = await openWith(THREE);
+    await app().run();
+    app().newFile();
+    await settled();
+    expect(engine.pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a stopped program alone', async () => {
+    const { app, engine } = await openWith(THREE);
+    await app().step();
+    app().setSource('first');
+    await settled();
+    expect(engine.pause).not.toHaveBeenCalled();
   });
 });
 
@@ -380,6 +423,33 @@ describe('links', () => {
     engine.step.mockImplementationOnce(async () => engine.current = { ...engine.current, steps: 2, state: 'input_wait' });
     await app().openLink(new URLSearchParams(`example=${example.id}&step=6&tab=stack`));
     expect(app()).toMatchObject({ inspector: 'console', sim: { steps: 2, state: 'input_wait' } });
+  });
+
+  it('keep the run controls waiting until the program is in place', async () => {
+    const { app, engine } = await open({ ready: false });
+    const slow = later<ReturnType<typeof machine>>();
+    engine.step.mockReturnValueOnce(slow.promise);
+    const done = app().openLink(new URLSearchParams(`example=${example.id}&step=6`));
+    await settled();
+    expect(app().busy).toBe(true);
+    await app().step();
+    expect(engine.step).toHaveBeenCalledTimes(1);
+    slow.resolve({ ...engine.current, steps: 6, state: 'paused' });
+    await done;
+    expect(app()).toMatchObject({ busy: false, sim: { steps: 6 } });
+  });
+
+  it('give way to another program', async () => {
+    const { app, engine } = await open({ ready: false });
+    const slow = later<ReturnType<typeof machine>>();
+    engine.step.mockReturnValueOnce(slow.promise);
+    const done = app().openLink(new URLSearchParams(`example=${example.id}&step=6&tab=stack`));
+    await settled();
+    app().openExample(EXAMPLES[2].id);
+    await settled();
+    slow.resolve({ ...engine.current, steps: 6, state: 'paused' });
+    await done;
+    expect(app()).toMatchObject({ busy: false, inspector: 'registers', loadedFor: EXAMPLES[2].source, sim: { steps: 0, state: 'loaded' } });
   });
 
   it('go no further than 5,000 steps, and ignore steps, tabs and examples that make no sense', async () => {

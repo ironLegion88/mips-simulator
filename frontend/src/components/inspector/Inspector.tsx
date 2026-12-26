@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import { useStudio, type InspectorTab } from '@/lib/store';
+import { isLive, useStudio, type InspectorTab } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import { DATA_BASE } from '@/lib/format';
 import Registers from './Registers';
@@ -39,7 +39,7 @@ function DataSegment() {
 export default function Inspector() {
   const tab = useStudio((s) => s.inspector);
   const unread = useStudio((s) => s.consoleUnread);
-  const waiting = useStudio((s) => s.sim?.state === 'input_wait');
+  const waiting = useStudio((s) => isLive(s) && s.sim?.state === 'input_wait');
   return (
     <section aria-label="Machine state" className="flex flex-col min-h-0 min-w-0">
       <div role="tablist" aria-label="Machine state" className="flex items-end gap-1 px-5 border-b border-rule overflow-x-auto">
