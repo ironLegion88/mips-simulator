@@ -177,6 +177,7 @@ npx tsc --noEmit                    # type-check
 npx tsc -p scripts/tsconfig.isa.json && node .isa-check/scripts/check-isa-golden.js   # decoder vs golden words
 npx tsc -p scripts/tsconfig.engine.json && node .engine-check/scripts/check-http-engine.js   # client vs live servers
 node scripts/copy-engine.mjs && node scripts/check-core.mjs   # the core in Pyodide vs the reference traces and CPython
+npx tsc -p scripts/tsconfig.engine-web.json && node scripts/check-browser-engine.mjs   # the browser engine, in Chrome
 npm run lint
 npm run build                       # fails on type or lint errors too
 ```

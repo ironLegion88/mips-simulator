@@ -94,6 +94,9 @@ jobs:
       - name: Check the simulator core under Pyodide
         run: node scripts/copy-engine.mjs && node scripts/check-core.mjs
 
+      - name: Check the browser engine in Chrome
+        run: npx tsc -p scripts/tsconfig.engine-web.json && node scripts/check-browser-engine.mjs
+
       - name: Lint
         run: npm run lint
 
