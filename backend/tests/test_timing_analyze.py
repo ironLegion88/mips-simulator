@@ -6,8 +6,10 @@ Register ids: general registers 0-31, FP registers 32-63, HI 64, LO 65, the FP c
 Flags: L load, S store, B branch, J jump, I operands needed in ID."""
 import pytest
 
-from backend.isa.mips32 import _table as ISA
-from backend.timing_model import analyze
+from backend.isa.mips32 import MODULE, _table as ISA
+from backend.timing_model import decoder
+
+analyze = decoder(MODULE).analyze
 
 DECODED = [
     ("015f4820", "add", "alu", [(10, 'A'), (31, 'B')], [9], ""),
@@ -138,8 +140,10 @@ def test_every_real_instruction_is_covered():
     assert {e["name"] for e in ISA.INSTRUCTIONS if e["kind"] == "real"} <= names
 
 
-def test_branch_target_and_fields():
-    info = analyze(0x1000FFFE)                       # beq $zero, $zero, -2
-    assert info.simm == -2
-    assert info.branch_target(0x00400010) == 0x0040000C
-    assert info.fields["opcode"] == 4 and info.fields["imm"] == 0xFFFE
+@pytest.mark.parametrize("word, target", [
+    (0x1000FFFE, 0x0040000C),       # beq $zero, $zero, -2: counted in words, from the instruction after the branch
+    (0x04107FFF, 0x00420010),       # bltzal $zero, 32767
+    (0x45018000, 0x003E0014),       # bc1t -32768
+])
+def test_branch_target(word, target):
+    assert analyze(word).branch_target(0x00400010) == target

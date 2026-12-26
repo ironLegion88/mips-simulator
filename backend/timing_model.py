@@ -1,6 +1,6 @@
 # backend/timing_model.py
 """
-Trace-driven timing model for the functional MIPS simulator.
+Trace-driven timing model. It knows the instruction set only by its tables (backend/isa/base.py).
 
 The functional simulator executes instructions; after each one it hands this model the
 instruction's RetireRecord (backend/trace.py). The model reads the address, the word, whether
@@ -37,20 +37,15 @@ record() returns an undo token that undo() uses to restore the model exactly
 (pipeline window, statistics, predictor tables and cache contents).
 """
 import copy
+import functools
 from collections import deque
 
+from backend import isa as instruction_sets
 from backend import trace
 from backend.cache_simulator import CacheLevel
 from backend.isa import codec
-from backend.isa.mips32._table import (
-    DECODE, FORMATS, INSTRUCTIONS, OPCODE_NAMES, OPERAND_TYPES, REGISTERS, UNMATCHED_CLASSES,
-)
 
 MASK32 = 0xFFFFFFFF
-
-# Register names by timing id. A file without a timing_base (CP0) is not tracked.
-REG_NAMES = {file["timing_base"] + number: name for file in REGISTERS.values() if file["timing_base"] is not None
-             for number, name in file["names"].items()}
 
 STAGES = ("IF", "ID", "EX", "MEM", "WB")
 MIX_KEYS = ("alu", "load", "store", "branch", "jump", "muldiv", "fp", "syscall", "other")
@@ -66,10 +61,6 @@ DEFAULT_CONFIG = {
 
 MAX_CACHE_SIZE = 256 * 1024
 MAX_ASSOC = 256
-
-
-def reg_name(reg):
-    return "?" if reg is None else REG_NAMES.get(reg, f"r{reg}")
 
 
 # ---------------------------------------------------------------------------
@@ -158,8 +149,9 @@ def merge_config(current, patch):
 # ---------------------------------------------------------------------------
 
 class InstrInfo:
+    """What the model needs to know about an instruction word."""
     __slots__ = ("word", "mnemonic", "kind", "srcs", "dests", "is_load", "is_store", "id_resolve",
-                 "is_branch", "is_jump", "simm", "fields")
+                 "is_branch", "is_jump", "offset")
 
     def __init__(self, word):
         self.word = word
@@ -169,103 +161,121 @@ class InstrInfo:
         self.dests = ()       # tuple of reg_ids
         self.is_load = False
         self.is_store = False
-        self.id_resolve = False  # operands needed in ID (branch / jr / jalr)
+        self.id_resolve = False  # operands needed in ID (branch / jump to a register)
         self.is_branch = False   # conditional branch
         self.is_jump = False     # unconditional control transfer
-        self.simm = 0
-        self.fields = {}
+        self.offset = 0          # from the instruction's address to its target, where the word says it
 
     @property
     def load_dest(self):
         return self.dests[0] if self.is_load and self.dests else None
 
     def branch_target(self, pc):
-        return (pc + 4 + (self.simm << 2)) & MASK32
-
-
-def _register_ids(file, number, pair=False):
-    """Timing ids of a register, and of the next one when it holds half of a double. A register in a file that
-    is not tracked has none."""
-    base = REGISTERS[file]["timing_base"]
-    if base is None:
-        return []
-    return [base + number, base + ((number + 1) & 31)] if pair else [base + number]
-
-
-def _implicit_ids(item):
-    """Timing ids of a register that an instruction uses without naming it, a "file.number" of the table."""
-    file, _, number = item.partition(".")
-    return _register_ids(file, int(number))
+        return (pc + self.offset) & MASK32
 
 
 CACHE_LIMIT = 1 << 14        # words that a cache of decoded instructions holds; more than a program has
-_ANALYZE_CACHE = {}
 
 
-def analyze(word):
-    """Decodes a 32-bit instruction word into an InstrInfo (cached)."""
-    word &= MASK32
-    info = _ANALYZE_CACHE.get(word)
-    if info is not None:
+class Decoder:
+    """Works out InstrInfo from the tables of one instruction set, and remembers it for each word."""
+
+    def __init__(self, isa):
+        self._table = isa.table
+        self._files = isa.registers
+        tracked = [f for f in self._files.values() if f["timing_base"] is not None]
+        # Register names by timing id, and the ids of registers that are always 0, which cause no hazard
+        self._names = {f["timing_base"] + number: name for f in tracked for number, name in f["names"].items()}
+        self._zeros = {f["timing_base"] + f["zero"] for f in tracked if f["zero"] is not None}
+        # The opcode is the first key field, at the same place in every format
+        any_format = next(iter(self._table.FORMATS.values()))
+        self._opcode = any_format["fields"][any_format["key"][0]]
+        self.cache = {}
+
+    def register_name(self, reg):
+        return "?" if reg is None else self._names.get(reg, f"r{reg}")
+
+    def _register_ids(self, file, number, pair=False):
+        """Timing ids of a register, and of the next one when it holds half of a double. A register in a file
+        that is not tracked has none."""
+        spec = self._files[file]
+        base = spec["timing_base"]
+        if base is None:
+            return []
+        return [base + number, base + (number + 1) % spec["count"]] if pair else [base + number]
+
+    def _operand_ids(self, word, fmt, operand):
+        type_name, field = operand
+        spec = self._table.OPERAND_TYPES[type_name]
+        return self._register_ids(spec["file"], codec.extract(word, fmt["fields"][field]), spec.get("even", False))
+
+    def _implicit_ids(self, item):
+        """Timing ids of a register that an instruction uses without naming it, a "file.number" of the table."""
+        file, _, number = item.partition(".")
+        return self._register_ids(file, int(number))
+
+    def analyze(self, word):
+        """The InstrInfo of a 32-bit instruction word."""
+        info = self.cache.get(word)
+        if info is None:
+            if len(self.cache) >= CACHE_LIMIT:
+                self.cache.clear()
+            info = self.cache[word] = self._decode(word)
         return info
-    info = InstrInfo(word)
-    op = (word >> 26) & 0x3F
-    rs = (word >> 21) & 0x1F
-    rt = (word >> 16) & 0x1F
-    rd = (word >> 11) & 0x1F
-    shamt = (word >> 6) & 0x1F
-    funct = word & 0x3F
-    imm = word & 0xFFFF
-    info.simm = imm - 0x10000 if imm & 0x8000 else imm
-    info.fields = {"opcode": op, "rs": rs, "rt": rt, "rd": rd, "shamt": shamt, "funct": funct,
-                   "imm": imm, "addr": word & 0x03FFFFFF}
-    srcs, dests = [], []
 
-    index = codec.lookup(DECODE, word)
-    if index is None:
-        # A word that matches no instruction: name the coprocessor it belongs to, if any
-        info.mnemonic = OPCODE_NAMES[op].lower() if op in UNMATCHED_CLASSES else "unknown"
-        info.kind = UNMATCHED_CLASSES.get(op, "other")
-    else:
-        entry = INSTRUCTIONS[index]
+    def _decode(self, word):
+        info = InstrInfo(word)
+        table = self._table
+        index = codec.lookup(table.DECODE, word)
+        if index is None:
+            # A word that matches no instruction: name the group of its opcode, if the table gives that a class
+            opcode = codec.extract(word, self._opcode)
+            if opcode in table.UNMATCHED_CLASSES:
+                info.mnemonic, info.kind = table.OPCODE_NAMES[opcode].lower(), table.UNMATCHED_CLASSES[opcode]
+            return info
+
+        entry = table.INSTRUCTIONS[index]
         info.mnemonic, info.kind = entry["name"], entry["class"]
         info.is_load = entry["class"] == "load"
         info.is_store = entry["class"] == "store"
         info.is_branch = entry["class"] == "branch"
         info.is_jump = entry["class"] == "jump"
-        fmt = FORMATS[entry["format"]]
-        operands = {name: (OPERAND_TYPES[type_name], field) for name, type_name, field in entry["operands"]}
+        fmt = table.FORMATS[entry["format"]]
+        operands = {name: (type_name, field) for name, type_name, field in entry["operands"]}
+        srcs, dests = [], []
         reads = entry["reads"]
         reads_gpr_operand = False
         for n, item in enumerate(reads):
             if item in operands:
-                spec, field = operands[item]
-                reads_gpr_operand = reads_gpr_operand or spec["file"] == "gpr"
-                ids = _register_ids(spec["file"], codec.extract(word, fmt["fields"][field]), spec.get("even", False))
+                type_name, field = operands[item]
+                reads_gpr_operand = reads_gpr_operand or table.OPERAND_TYPES[type_name]["file"] == "gpr"
+                ids = self._operand_ids(word, fmt, operands[item])
                 # The format's first source field feeds ALU input A, the second input B
                 port = "A" if fmt["sources"] and field == fmt["sources"][0] else "B"
             else:
-                ids = _implicit_ids(item)
+                ids = self._implicit_ids(item)
                 port = "A" if n == 0 else "B"
             if len(reads) == 1 and entry["class"] != "alu":
                 port = "A"      # the only value a non-ALU instruction reads goes in on A (mtc1, mfc1, mtc0)
             srcs += [(r, port) for r in ids]
         for item in entry["writes"]:
-            if item in operands:
-                spec, field = operands[item]
-                number = codec.extract(word, fmt["fields"][field])
-                ids = _register_ids(spec["file"], number, spec.get("even", False))
-            else:
-                ids = _implicit_ids(item)
-            dests += [r for r in ids if r != 0]     # a write to $zero is no hazard (FP and HI/LO ids are 32 up)
+            dests += self._operand_ids(word, fmt, operands[item]) if item in operands else self._implicit_ids(item)
+        info.srcs = tuple((r, p) for r, p in srcs if r not in self._zeros)
+        info.dests = tuple(r for r in dests if r not in self._zeros)
         info.id_resolve = info.is_branch or (info.is_jump and reads_gpr_operand)
 
-    info.srcs = tuple((r, p) for r, p in srcs if r != 0)
-    info.dests = tuple(dests)
-    if len(_ANALYZE_CACHE) >= CACHE_LIMIT:
-        _ANALYZE_CACHE.clear()
-    _ANALYZE_CACHE[word] = info
-    return info
+        for type_name, field in operands.values():
+            spec = table.OPERAND_TYPES[type_name]
+            if spec["kind"] == "pcrel":
+                distance = codec.sign_extend(codec.extract(word, fmt["fields"][field]), spec["bits"]) * spec["scale"]
+                info.offset = distance + (4 if spec["base"] == "pc+4" else 0)
+        return info
+
+
+@functools.lru_cache(maxsize=None)
+def decoder(isa):
+    """The Decoder of an instruction set, shared by every model and machine that runs it."""
+    return Decoder(isa)
 
 
 # ---------------------------------------------------------------------------
@@ -363,7 +373,8 @@ class TimingModel:
     WINDOW = 16       # recent fetch events kept for the pipeline snapshot / trace
     TRACE_LEN = 12
 
-    def __init__(self, config=None, peek_word=None):
+    def __init__(self, isa, config=None, peek_word=None):
+        self.decoder = decoder(isa)
         self.config = copy.deepcopy(config if config is not None else DEFAULT_CONFIG)
         validate_config(self.config)
         self.forwarding = self.config["forwarding"]
@@ -413,7 +424,7 @@ class TimingModel:
         Returns an undo token (or None when want_undo is False)."""
         pc = rec.pc
         word = rec.insn
-        info = analyze(word)
+        info = self.decoder.analyze(word)
         taken = rec.taken
         set_log = [] if want_undo else None
         undo = None
@@ -481,7 +492,7 @@ class TimingModel:
         if stall and binding is not None:
             reg, p = binding
             hz = {"kind": "load-use" if p[3] else "raw", "reg": reg, "prod_pc": p[5],
-                  "prod_mn": analyze(p[6]).mnemonic}
+                  "prod_mn": self.decoder.analyze(p[6]).mnemonic}
 
         # Data cache
         if rec.mem is not None:
@@ -637,7 +648,7 @@ class TimingModel:
                 where = " (branch compares in ID)" if e["in_id"] else ""
                 fw = "" if self.forwarding else " (forwarding off)"
                 hazard = {"kind": h["kind"], "reg": h["reg"],
-                          "text": f"{what}: {e['mn']} needs {reg_name(h['reg'])} from {h['prod_mn']} at "
+                          "text": f"{what}: {e['mn']} needs {self.decoder.register_name(h['reg'])} from {h['prod_mn']} at "
                                   f"0x{h['prod_pc']:08x}{where}{fw}; stalls {e['stall']} cycle(s)"}
         if hazard is None:
             for e in self.events:
@@ -704,11 +715,15 @@ class TimingModel:
 def replay(lines, config=None):
     """A TimingModel that has run a whole trace, given as its lines (docs/spec/trace-v1.md). Its view()
     is the one the simulator shows after the same run, except that a read syscall still waiting for
-    input when the trace ends is not in the trace."""
+    input when the trace ends is not in the trace. Raises TraceError if there is no such instruction set."""
     model = None
     for kind, obj in trace.read(lines):
         if kind == "header":
-            model = TimingModel(config, peek_word=trace.image_word(obj))
+            try:
+                isa = instruction_sets.module(obj["isa"])
+            except ValueError as e:
+                raise trace.TraceError(f"header.isa: {e}") from None
+            model = TimingModel(isa, config, peek_word=trace.image_word(obj))
         elif kind == "checkpoint":
             raise trace.TraceError("a shortened trace cannot be replayed")
         elif kind == "record" and "insn" in obj:        # a fetch that failed never enters the pipeline

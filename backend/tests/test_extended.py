@@ -9,6 +9,7 @@ import time
 import pytest
 
 from backend import mips_simulator, timing_model
+from backend.isa.mips32 import MODULE
 from backend.mips_assembler import MipsAssembler
 from backend.mips_disassembler import MipsDisassembler
 from backend.mips_simulator import LoadError, MipsSimulator, TEXT_START, DATA_START
@@ -1037,13 +1038,14 @@ def test_one_text_longer_than_the_console_leaves_its_end(monkeypatch):
 
 
 def test_caches_of_decoded_words_are_bounded(monkeypatch):
-    for module, cache in ((mips_simulator, mips_simulator._SEMANTIC_CACHE), (timing_model, timing_model._ANALYZE_CACHE)):
+    caches = mips_simulator._SEMANTIC_CACHE, timing_model.decoder(MODULE).cache
+    for module, cache in zip((mips_simulator, timing_model), caches):
         monkeypatch.setattr(module, "CACHE_LIMIT", 8)
         cache.clear()
     sim = build("\n".join(f"addiu $t0, $t0, {n}" for n in range(50)))
     state = sim.run()
     assert state["registers"][8] == sum(range(50))
-    assert 0 < len(mips_simulator._SEMANTIC_CACHE) <= 8 and 0 < len(timing_model._ANALYZE_CACHE) <= 8
+    assert all(0 < len(cache) <= 8 for cache in caches)
 
 
 def test_config_change_replays_trace_and_keeps_undo_consistent():

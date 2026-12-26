@@ -243,7 +243,7 @@ class MipsSimulator:
         self.pause_requested = False
 
         # Timing model (pipeline + caches) and the trace that feeds it
-        self.timing = TimingModel(self.config, peek_word=self._peek_word)
+        self.timing = TimingModel(self.isa, self.config, peek_word=self._peek_word)
         self.config_pending = False
         self.exec_trace = []
         self.exec_trace_truncated = False
@@ -461,7 +461,7 @@ class MipsSimulator:
                     "message": (f"Config saved, but this run has executed more than {MAX_RETAINED_TRACE} "
                                 f"instructions so it cannot be replayed; the new settings apply from the next "
                                 f"load or reset.")}
-        model = TimingModel(new_cfg, peek_word=self._peek_word)
+        model = TimingModel(self.isa, new_cfg, peek_word=self._peek_word)
         timing_deltas = [d for d in self.history if d.get("timing") is not None]
         n = len(self.exec_trace)
         start = max(0, n - len(timing_deltas))
