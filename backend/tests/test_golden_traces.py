@@ -10,7 +10,8 @@ import shutil
 
 import pytest
 
-from backend import mips_simulator, trace
+from backend import trace
+from backend.isa.mips32 import machine
 from backend.isa.mips32._table import INSTRUCTIONS
 from backend.tests.test_trace import SPEC
 from tools import traces
@@ -103,10 +104,10 @@ def broken(monkeypatch):
     """Replaces the semantic function of an instruction."""
     def replace(name, function):
         index = next(i for i, e in enumerate(INSTRUCTIONS) if e["name"] == name)
-        table = list(mips_simulator.DISPATCH)
+        table = list(machine.DISPATCH)
         table[index] = function
-        monkeypatch.setattr(mips_simulator, "DISPATCH", tuple(table))
-        monkeypatch.setattr(mips_simulator, "_SEMANTIC_CACHE", {})
+        monkeypatch.setattr(machine, "DISPATCH", tuple(table))
+        monkeypatch.setattr(machine, "_SEMANTIC_CACHE", {})
     return replace
 
 

@@ -10,7 +10,7 @@ import os
 
 from backend.isa import codec
 from backend.isa.mips32 import _table as T
-from backend.mips_disassembler import MipsDisassembler
+from backend.isa.mips32.disassembler import MipsDisassembler
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 with open(os.path.join(ROOT, "isa", "mips32", "golden.json"), encoding="utf-8") as _f:

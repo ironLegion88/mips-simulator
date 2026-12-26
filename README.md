@@ -139,7 +139,7 @@ flowchart LR
   Flask --> Session
   Session --> Asm["Preprocessor<br/>+ assembler"]
   Session --> Dis["Disassembler"]
-  Session --> Sim["Functional simulator<br/>MMU · FPU · CP0 · file system"]
+  Session --> Sim["Functional simulator<br/>memory · FPU · CP0 · file system"]
   Sim --> Timing["Timing model<br/>pipeline + L1 caches"]
 ```
 
@@ -153,17 +153,19 @@ tools/                    gen_isa.py generates the tables that the code reads fr
 conformance/mips32/       programs for every documented machine choice, and reference traces of all test programs
 backend/
   isa/                    base.py, what an instruction set must provide; bit-field helpers
-  isa/mips32/             generated _table.py, semantics.py (one function per instruction)
+  isa/mips32/             the code of MIPS32:
+    _table.py             generated from isa/mips32/
+    preprocessor.py       macros and multi-file merge
+    assembler.py          labels, directives and encoding; dialect.py has the pseudo-instructions and number formats
+    disassembler.py       machine code back to assembly
+    machine.py            functional simulator and step-back history; fpu.py, coproc0.py and console.py are parts of it
+    semantics.py          one function per instruction
   app.py                  Flask REST + Socket.IO API, a thin layer over session.py
   session.py              one user's machine: checks and answers requests, runs programs in slices
-  mips_preprocessor.py    macros and multi-file merge
-  mips_assembler.py       assembler: pseudo-instructions, directives, encoding
-  mips_disassembler.py    machine code back to assembly
-  mips_simulator.py       functional simulator and step-back history
   timing_model.py         pipeline and cache timing
   cache_simulator.py      cache levels used by the timing model
   trace.py  tracer.py     execution traces: read, write, check, compare; run a program and record one
-  mips_fpu.py  mips_coproc0.py  mips_mmu.py  vfs.py
+  vfs.py                  the files that a program's syscalls open, in memory
   tests/                  pytest suite; mars_programs/ holds whole programs checked against MARS
 frontend/src/
   isa/mips32/             generated table and the decoder built on it

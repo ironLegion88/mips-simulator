@@ -8,12 +8,13 @@ import time
 
 import pytest
 
-from backend import mips_simulator, timing_model
-from backend.isa.mips32 import MODULE
-from backend.mips_assembler import MipsAssembler
-from backend.mips_disassembler import MipsDisassembler
-from backend.mips_simulator import LoadError, MipsSimulator, TEXT_START, DATA_START
-from backend.mips_consts import float_to_bits32, double_to_bits64
+from backend import timing_model
+from backend.isa.base import LoadError
+from backend.isa.mips32 import MODULE, machine
+from backend.isa.mips32.assembler import MipsAssembler
+from backend.isa.mips32.disassembler import MipsDisassembler
+from backend.isa.mips32.machine import MipsSimulator, TEXT_START, DATA_START
+from backend.isa.mips32.fpu import float_to_bits32, double_to_bits64
 from backend.timing_model import ConfigError, default_config
 
 
@@ -1012,7 +1013,7 @@ loop: la $a0, text
 
 
 def test_the_console_keeps_the_end_of_a_long_output(monkeypatch):
-    monkeypatch.setattr(mips_simulator, "CONSOLE_LIMIT", 200)
+    monkeypatch.setattr(machine, "CONSOLE_LIMIT", 200)
     sim = build(PRINTS_A_LOT)
     snapshots, printed = [sim.get_state()], ""
     while sim.state not in ("finished", "error"):
@@ -1029,7 +1030,7 @@ def test_the_console_keeps_the_end_of_a_long_output(monkeypatch):
 
 
 def test_one_text_longer_than_the_console_leaves_its_end(monkeypatch):
-    monkeypatch.setattr(mips_simulator, "CONSOLE_LIMIT", 10)
+    monkeypatch.setattr(machine, "CONSOLE_LIMIT", 10)
     sim = build(PRINTS_A_LOT)
     states = [sim.step() for _ in range(5)]
     assert (states[-1]["output"], states[-1]["output_dropped"]) == ("bcdefghi\n", 11)
@@ -1038,8 +1039,8 @@ def test_one_text_longer_than_the_console_leaves_its_end(monkeypatch):
 
 
 def test_caches_of_decoded_words_are_bounded(monkeypatch):
-    caches = mips_simulator._SEMANTIC_CACHE, timing_model.decoder(MODULE).cache
-    for module, cache in zip((mips_simulator, timing_model), caches):
+    caches = machine._SEMANTIC_CACHE, timing_model.decoder(MODULE).cache
+    for module, cache in zip((machine, timing_model), caches):
         monkeypatch.setattr(module, "CACHE_LIMIT", 8)
         cache.clear()
     sim = build("\n".join(f"addiu $t0, $t0, {n}" for n in range(50)))

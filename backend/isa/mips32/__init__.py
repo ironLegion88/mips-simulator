@@ -10,18 +10,18 @@ class Mips32:
     registers = _table.REGISTERS
     environment = _table.ENVIRONMENT
 
-    # The code behind these imports this package for the tables, so they import it only when they are called
+    # These files import this package for the tables, so they are imported only when one of them is needed
 
     def assembler(self):
-        from backend.mips_assembler import MipsAssembler
+        from backend.isa.mips32.assembler import MipsAssembler
         return MipsAssembler()
 
     def disassembler(self):
-        from backend.mips_disassembler import MipsDisassembler
+        from backend.isa.mips32.disassembler import MipsDisassembler
         return MipsDisassembler()
 
     def machine(self):
-        from backend.mips_simulator import MipsSimulator
+        from backend.isa.mips32.machine import MipsSimulator
         return MipsSimulator()
 
 

@@ -1,15 +1,15 @@
-# backend/mips_assembler.py
-import re
-import logging
+"""The two-pass assembler: MIPS32 assembly text to machine words, the data segment and an address map."""
 import codecs # Import codecs module for unescaping
-# Use absolute imports relative to backend package
-from backend.mips_consts import (
+import logging
+import re
+import struct
+
+from backend.isa import codec
+from backend.isa.mips32._table import ENVIRONMENT, FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
+from backend.isa.mips32.dialect import (
     REGISTER_MAP, PSEUDO_INSTRUCTIONS, PSEUDO_HANDLERS, PSEUDO_SIZE_ESTIMATE, DIRECTIVES,
     DATA_SEGMENT_LIMIT, FP_REGISTER_MAP, parse_int, split_operands, address_value,
 )
-from backend.isa import codec
-from backend.isa.mips32._table import ENVIRONMENT, FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
-import struct
 
 # jalr reads both of its operands before giving up, so `jalr $foo, $bar` reports both bad names
 _PARSE_EVERY_OPERAND = {"jalr"}
@@ -777,7 +777,7 @@ class MipsAssembler:
         self.errors = []
         self.in_data_segment = False
         
-        from backend.mips_preprocessor import MipsPreprocessor
+        from backend.isa.mips32.preprocessor import MipsPreprocessor
         preprocessor = MipsPreprocessor()
         
         if isinstance(payload, str):

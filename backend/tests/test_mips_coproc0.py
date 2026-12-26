@@ -1,5 +1,5 @@
 import unittest
-from backend.mips_coproc0 import MipsCoproc0
+from backend.isa.mips32.coproc0 import MipsCoproc0
 
 class TestMipsCoproc0(unittest.TestCase):
     def setUp(self):

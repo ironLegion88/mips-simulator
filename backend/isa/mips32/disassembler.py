@@ -1,7 +1,8 @@
-# backend/mips_disassembler.py
+"""MIPS32 machine words back to assembly text."""
+import re
+
 from backend.isa import codec
 from backend.isa.mips32._table import DECODE, ENVIRONMENT, FORMATS, INSTRUCTIONS, OPERAND_TYPES, REGISTERS
-import re
 
 TEXT_BASE = ENVIRONMENT["start"]["text"]
 _OPERAND_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")

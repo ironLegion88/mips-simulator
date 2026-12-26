@@ -1,26 +1,24 @@
-# backend/mips_simulator.py
+"""The functional simulator: the machine's state, what each step does to it, syscalls, exceptions and step-back."""
 import copy
 import logging
-import math
-import re
-from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN
 import struct # For packing/unpacking bytes to/from byte representations
 import time # For run loop timing/throttling
 from collections import defaultdict, deque # defaultdict for efficient sparse memory representation
-from backend.mips_coproc0 import MipsCoproc0
-from backend.mips_fpu import MipsFPU
-from backend.mips_consts import DATA_SEGMENT_LIMIT, HEAP_START, float_to_bits32, double_to_bits64
+
 from backend.isa import codec
 from backend.isa.base import MAX_STEPS, LoadError
 from backend.isa.mips32 import MODULE
 from backend.isa.mips32._table import DECODE, ENVIRONMENT, REGISTERS
-from backend.isa.mips32.semantics import (  # noqa: F401 (AddressError and to_signed_32 are re-exported)
-    DISPATCH, AddressError, EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_BREAK, EXC_RI, EXC_OV,
-    _float_to_word, _signed_bits, to_signed_32, unimplemented,
+from backend.isa.mips32.console import INPUT_EXPECTED, TRIMMED, format_double, format_float32, parse_float_input, parse_int_input
+from backend.isa.mips32.coproc0 import MipsCoproc0
+from backend.isa.mips32.dialect import DATA_SEGMENT_LIMIT, HEAP_START
+from backend.isa.mips32.fpu import MipsFPU, bits_to_double, bits_to_float32, double_to_bits64, float_to_bits32
+from backend.isa.mips32.semantics import (
+    DISPATCH, AddressError, EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_RI, to_signed_32, unimplemented,
 )
-from backend.vfs import STDERR, STDIN, STDOUT, VirtualFileSystem
+from backend.timing_model import CACHE_LIMIT, TimingModel, default_config, merge_config
 from backend.trace import RetireRecord
-from backend.timing_model import CACHE_LIMIT, TimingModel, default_config, merge_config, ConfigError  # noqa: F401 (re-exported)
+from backend.vfs import STDERR, STDIN, STDOUT, VirtualFileSystem
 
 class HardwareException(Exception):
     """Raised internally once an exception has been recorded in CP0; execute() stops at it."""
@@ -49,8 +47,6 @@ SHOWN_WRITES = 64
 # The register with the syscall code, and code -> kind of input that a pending read syscall wants
 SYSCALL_NUMBER = int(ENVIRONMENT["syscall_number"].removeprefix("gpr."))
 INPUT_SYSCALLS = {s["number"]: s["input"] for s in ENVIRONMENT["syscalls"] if s["input"]}
-# What each read syscall accepts, for the message shown when input is rejected
-INPUT_EXPECTED = {5: "an integer", 6: "a number", 7: "a number", 12: "a character"}
 
 
 def _within(ranges, address):
@@ -62,109 +58,9 @@ class RejectedInput(ValueError):
     """Input a read syscall cannot accept; the message is shown to the learner as is."""
 
 
-# The numbers MARS accepts, which are the ones Java's Integer.parseInt and Double.parseDouble do.
-# Python's int() and float() also take digit separators (1_000) and lower-case nan and inf.
-# parseInt takes the digits of any script (up to U+FFFF), parseDouble only 0 to 9.
-_INT_INPUT = re.compile(r"[+-]?\d+")
-_FLOAT_INPUT = re.compile(r"([+-]?(?:NaN|Infinity|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?))|"
-                          r"([+-]?0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+)[pP][+-]?\d+)", re.ASCII)
-# What Java's trim() drops around a number. Python's strip() would also drop other spaces, such as U+00A0.
-_TRIMMED = "".join(map(chr, range(0x21)))
-
-
-def _parse_int_input(text):
-    if not _INT_INPUT.fullmatch(text) or max(text) > "\uffff":
-        raise ValueError(f"not an integer: {text!r}")
-    return int(text)
-
-
-def _parse_float_input(text):
-    match = _FLOAT_INPUT.fullmatch(text)
-    if match is None and text[-1:] in ("f", "F", "d", "D"):     # a Java suffix, as in 1.5f
-        match = _FLOAT_INPUT.fullmatch(text[:-1])
-        if match and match.group().endswith(("NaN", "Infinity")):
-            match = None
-    if match is None:
-        raise ValueError(f"not a number: {text!r}")
-    try:
-        return float(match[1]) if match[1] else float.fromhex(match[2])
-    except OverflowError:       # only fromhex raises it; a decimal that is too big reads as infinity
-        return -math.inf if match[2].startswith("-") else math.inf
-
-
 def _word_align(address):
     """Rounds an address up to the next multiple of 4."""
     return (address + 3) & ~3
-
-
-def bits_to_float32(bits):
-    return struct.unpack('<f', struct.pack('<I', bits & MASK32))[0]
-
-
-def bits_to_double(bits64):
-    return struct.unpack('<d', struct.pack('<Q', bits64 & 0xFFFFFFFFFFFFFFFF))[0]
-
-
-def _format_special(value):
-    if math.isnan(value):
-        return "NaN"
-    if math.isinf(value):
-        return "Infinity" if value > 0 else "-Infinity"
-    return None
-
-
-def _java_text(value, shortest, round_trips):
-    """value laid out as Java's Float.toString/Double.toString, which MARS prints with.
-    shortest: the shortest decimal text that round-trips; round_trips(text) checks a candidate.
-    Java writes at least two significant digits, using plain notation for magnitudes from
-    1e-3 up to 1e7 and d.dddE<n> otherwise, always with a digit after the point."""
-    if value == 0:
-        return "-0.0" if math.copysign(1.0, value) < 0 else "0.0"
-    d = Decimal(shortest)
-    if len(d.normalize().as_tuple().digits) == 1:
-        # Of the two-digit decimals, Java picks the one closest to the exact value; it differs
-        # from d.0 only for the least precise subnormals (Float.MIN_VALUE prints as 1.4E-45)
-        exact = Decimal(value)
-        two = exact.quantize(Decimal(1).scaleb(exact.adjusted() - 1), rounding=ROUND_HALF_EVEN)
-        if round_trips(str(two)):
-            d = two
-    sign, digits, _ = d.normalize().as_tuple()
-    digits = "".join(map(str, digits))
-    point = d.normalize().adjusted()                   # power of ten of the first digit
-    if 1e-3 <= abs(value) < 1e7:
-        if point >= 0:
-            whole = digits[:point + 1].ljust(point + 1, "0")
-            text = f"{whole}.{digits[point + 1:] or '0'}"
-        else:
-            text = "0." + "0" * (-point - 1) + digits
-    else:
-        text = f"{digits[0]}.{digits[1:] or '0'}E{point}"
-    return ("-" if sign else "") + text
-
-
-def format_float32(bits):
-    """A single-precision value as MARS prints it."""
-    value = bits_to_float32(bits)
-    special = _format_special(value)
-    if special:
-        return special
-
-    def round_trips(text):
-        return bits_to_float32(float_to_bits32(float(text))) == value
-
-    # The nearest decimal of each length is tried first, then its neighbours on both sides: next to a
-    # power of two the nearest one can fail where the one on the other side round-trips
-    exact = Decimal(value)
-    candidates = (str(exact.quantize(Decimal(1).scaleb(exact.adjusted() - precision + 1), rounding=rounding))
-                  for precision in range(1, 10)     # nine digits always do
-                  for rounding in (ROUND_HALF_EVEN, ROUND_FLOOR, ROUND_CEILING))
-    return _java_text(value, next(filter(round_trips, candidates)), round_trips)
-
-
-def format_double(bits64):
-    """A double-precision value as MARS prints it."""
-    value = bits_to_double(bits64)
-    return _format_special(value) or _java_text(value, repr(value), lambda t: float(t) == value)
 
 
 # Semantic function of each instruction word seen lately; emptied when it has CACHE_LIMIT words
@@ -186,12 +82,10 @@ class MipsSimulator:
 
     def reset(self):
         """Resets the simulator to its initial state before loading a program."""
-        from backend.mips_mmu import MipsMMU
         self.history = deque(maxlen=HISTORY_DEPTH)
         self.current_delta = None
 
         self.vfs = VirtualFileSystem()
-        self.mmu = MipsMMU(self)
         self.coproc0 = MipsCoproc0()
         self.fpu = MipsFPU()
         # General Purpose Registers (GPRs) initialized to 0
@@ -274,7 +168,8 @@ class MipsSimulator:
 
     def _check_address(self, address, num_bytes, is_read=True):
         """Raises AddressError for an access MARS rejects: not aligned to its size, to a text segment,
-        or outside every segment (a null pointer, say). Messages follow MARS."""
+        or outside every segment (a null pointer, say). Messages follow MARS. The device registers from
+        0xffff0000 are plain memory, as in MARS with no device tool connected."""
         addr = address & MASK32
         if num_bytes in (2, 4) and addr % num_bytes:
             unit = "word" if num_bytes == 4 else "halfword"
@@ -286,15 +181,6 @@ class MipsSimulator:
             raise AddressError(addr, is_read, f"Cannot {'read directly from' if is_read else 'write directly to'} text segment! 0x{addr:08x}")
         raise AddressError(addr, is_read, f"address out of range 0x{addr:08x}")
 
-    def read_memory(self, address, num_bytes):
-        return self.mmu.read_memory(address, num_bytes)
-
-    def read_memory_unsigned(self, address, num_bytes):
-        return self.mmu.read_memory_unsigned(address, num_bytes)
-
-    def write_memory(self, address, value, num_bytes):
-        return self.mmu.write_memory(address, value, num_bytes)
-
     def read_memory_window(self, address, words):
         """Reads `words` aligned 32-bit words starting at address rounded down to 4 (no side effects)."""
         base = address & ~3 & MASK32
@@ -305,7 +191,7 @@ class MipsSimulator:
                                       'little'))
         return base, out
 
-    def _read_memory_raw(self, address, num_bytes):
+    def read_memory(self, address, num_bytes):
         """
         Reads 1, 2, or 4 bytes from memory as a SIGNED value.
         Raises AddressError for an address MARS rejects. Returns integer value or 0 on error.
@@ -331,7 +217,7 @@ class MipsSimulator:
              logger.error(self.error_message, exc_info=True)
              return 0
 
-    def _read_memory_unsigned_raw(self, address, num_bytes):
+    def read_memory_unsigned(self, address, num_bytes):
          """
          Reads 1, 2, or 4 bytes from memory as an UNSIGNED value.
          Raises AddressError for an address MARS rejects. Returns integer value or 0 on error.
@@ -355,7 +241,7 @@ class MipsSimulator:
              logger.error(self.error_message, exc_info=True)
              return 0
 
-    def _write_memory_raw(self, address, value, num_bytes):
+    def write_memory(self, address, value, num_bytes):
         """
         Writes 1, 2, or 4 bytes to memory. Raises AddressError for an address MARS rejects.
         The provided 'value' is treated according to the size specifier (b, h, i).
@@ -968,22 +854,22 @@ class MipsSimulator:
         success = False
         try:
             if syscall_code == 5: # read_int
-                value = _parse_int_input(input_data.strip(_TRIMMED))
+                value = parse_int_input(input_data.strip(TRIMMED))
                 if not (-(1 << 31) <= value < (1 << 31)):
                     raise RejectedInput(f"{value} does not fit in 32 bits. Enter an integer from {-(1 << 31)} to {(1 << 31) - 1}.")
                 self._set_register(2, value) # Store result in $v0
-                self._print(input_data.strip(_TRIMMED) + "\n") # Echo input
+                self._print(input_data.strip(TRIMMED) + "\n") # Echo input
                 success = True
                 logger.info(f"Syscall read_int: Received '{input_data}', stored {value} in $v0.")
             elif syscall_code == 6: # read_float -> $f0
-                value = _parse_float_input(input_data.strip(_TRIMMED))
+                value = parse_float_input(input_data.strip(TRIMMED))
                 self._set_fpr(0, float_to_bits32(value))
-                self._print(input_data.strip(_TRIMMED) + "\n")
+                self._print(input_data.strip(TRIMMED) + "\n")
                 success = True
             elif syscall_code == 7: # read_double -> $f0/$f1
-                value = _parse_float_input(input_data.strip(_TRIMMED))
+                value = parse_float_input(input_data.strip(TRIMMED))
                 self._set_fpr_double(0, value)
-                self._print(input_data.strip(_TRIMMED) + "\n")
+                self._print(input_data.strip(TRIMMED) + "\n")
                 success = True
             elif syscall_code == 12: # read_char -> $v0
                 if not input_data:
@@ -1025,7 +911,7 @@ class MipsSimulator:
         except ValueError as e: # Catch parsing errors (e.g., int("abc"))
             logger.error(f"Invalid input provided for syscall {syscall_code}: '{input_data}'. Error: {e}")
             expected = INPUT_EXPECTED.get(syscall_code, "valid input")
-            shown = input_data.strip(_TRIMMED)
+            shown = input_data.strip(TRIMMED)
             if isinstance(e, RejectedInput): self.error_message = str(e)
             elif shown: self.error_message = f'"{shown}" is not {expected}. Enter {expected}.'
             else: self.error_message = f"Enter {expected}."

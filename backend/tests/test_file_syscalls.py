@@ -4,8 +4,8 @@ The programs are built from open, read, write and close steps that print $v0 aft
 returns nothing, so its line shows the 16 that selected the service."""
 import pytest
 
-from backend.mips_assembler import MipsAssembler
-from backend.mips_simulator import MipsSimulator
+from backend.isa.mips32.assembler import MipsAssembler
+from backend.isa.mips32.machine import MipsSimulator
 
 DATA = """.data
 a:   .asciiz "a.txt"

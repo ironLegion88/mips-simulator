@@ -1,6 +1,6 @@
 import pytest
-from backend.mips_assembler import MipsAssembler
-from backend.mips_preprocessor import MipsPreprocessor
+from backend.isa.mips32.assembler import MipsAssembler
+from backend.isa.mips32.preprocessor import MipsPreprocessor
 
 def test_macro_preprocessor():
     files = [{
@@ -193,7 +193,7 @@ def test_eqv_errors_point_at_their_line(content, line, message):
 
 
 def test_eqv_program_assembles_and_runs():
-    from backend.mips_simulator import MipsSimulator
+    from backend.isa.mips32.machine import MipsSimulator
     r = MipsAssembler().assemble('''
     .eqv PRINT_INT 1
     .eqv EXIT 10
