@@ -4,7 +4,7 @@ import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react'
 
 // Served from /public/monaco (copied from node_modules by scripts/copy-monaco.mjs), never a CDN.
 loader.config({ paths: { vs: '/monaco/vs' } });
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStudio, lineForAddress } from '@/lib/store';
 import { REF_BY_MN } from '@/lib/reference';
 import { REG_NAMES, regRole } from '@/lib/mips';
@@ -119,6 +119,8 @@ export default function CodeEditor() {
   const edRef = useRef<Ed | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
   const decoRef = useRef<string[]>([]);
+  // The editor loads after the first render; what is drawn in it has to wait, and then be drawn once
+  const [mounted, setMounted] = useState(false);
 
   const pcLine = sim && loadedFor === source && sim.state !== 'idle' && sim.state !== 'finished' ? lineForAddress(assembled, sim.pc) : null;
 
@@ -140,6 +142,7 @@ export default function CodeEditor() {
     editor.addCommand(monaco.KeyCode.F10, () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10' })));
     editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F10, () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true })));
     document.fonts?.ready.then(() => monaco.editor.remeasureFonts());
+    setMounted(true);
   };
 
   // theme follows the page
@@ -163,7 +166,7 @@ export default function CodeEditor() {
       ed.revealLineInCenterIfOutsideViewport(pcLine);
     }
     decoRef.current = ed.deltaDecorations(decoRef.current, decos);
-  }, [breakpoints, pcLine]);
+  }, [breakpoints, pcLine, mounted]);
 
   // assembler errors as squiggles
   useEffect(() => {
@@ -174,7 +177,7 @@ export default function CodeEditor() {
       startLineNumber: p.line!, endLineNumber: p.line!, startColumn: 1, endColumn: model.getLineMaxColumn(Math.min(p.line!, model.getLineCount())),
       message: p.message, severity: m.MarkerSeverity.Error,
     })));
-  }, [problems]);
+  }, [problems, mounted]);
 
   return (
     <Editor
