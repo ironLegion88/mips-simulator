@@ -7,6 +7,8 @@ import { decode } from '@/lib/mips';
 import { engine, lineForAddress, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 import WordGrid from '@/components/inspector/WordGrid';
+import Page from '@/components/shell/Page';
+import Segmented from '@/components/ui/Segmented';
 import type { CacheState, SimConfig } from '@/lib/types';
 
 const SEGMENTS = [
@@ -105,12 +107,7 @@ function CachePanel() {
     <section aria-labelledby="cache-h" className="flex flex-col gap-4 min-w-0">
       <div className="flex items-center gap-3">
         <h2 id="cache-h" className="m-0 text-[15px] font-bold mr-auto">Cache</h2>
-        <div role="tablist" aria-label="Cache level" className="inline-flex p-0.5 rounded-lg bg-figure">
-          {(['l1d', 'l1i'] as const).map((l) => (
-            <button key={l} role="tab" aria-selected={level === l} onClick={() => setLevel(l)}
-              className={`h-7 px-3 rounded-md text-[12.5px] ${level === l ? 'bg-sheet text-ink font-semibold' : 'text-ink-2'}`}>{l === 'l1d' ? 'L1 data' : 'L1 instruction'}</button>
-          ))}
-        </div>
+        <Segmented label="Cache" size="sm" value={level} options={[{ value: 'l1d', label: 'L1 data' }, { value: 'l1i', label: 'L1 instruction' }]} onChange={setLevel} />
       </div>
 
       <div className="grid grid-cols-2 gap-2">
@@ -227,7 +224,8 @@ export default function MemoryPage() {
   const isText = segmentOf(base) === '.text';
 
   return (
-    <div className="h-full overflow-auto">
+    <Page>
+      <h1 className="sr-only">Memory</h1>
       <div className="max-w-[1600px] mx-auto px-5 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_340px] gap-x-8 gap-y-8">
         <AddressMap target={base} go={(a) => { setFollow(false); setTarget(a); }} />
 
@@ -243,11 +241,7 @@ export default function MemoryPage() {
               <button className="h-9 px-3 rounded-lg border border-edge bg-sheet text-[13px] hover:border-ink-3">Show</button>
             </form>
             {!isText && (
-              <div role="radiogroup" aria-label="Show as" className="inline-flex p-0.5 rounded-lg bg-figure">
-                {(['words', 'bytes'] as const).map((v) => (
-                  <button key={v} role="radio" aria-checked={view === v} onClick={() => setView(v)} className={`h-8 px-3 rounded-md text-[12.5px] capitalize ${view === v ? 'bg-sheet text-ink font-semibold' : 'text-ink-2'}`}>{v}</button>
-                ))}
-              </div>
+              <Segmented label="Show as" value={view} options={[{ value: 'words', label: 'Words' }, { value: 'bytes', label: 'Bytes' }]} onChange={setView} />
             )}
             <label className="inline-flex items-center gap-2 text-[13px] h-9 cursor-pointer">
               <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} className="w-4 h-4 accent-[var(--plate)]" /> Follow $sp
@@ -264,6 +258,6 @@ export default function MemoryPage() {
 
         <div className="lg:col-span-2 xl:col-span-1 xl:border-l xl:border-rule xl:pl-8 max-w-[640px] xl:max-w-none"><CachePanel /></div>
       </div>
-    </div>
+    </Page>
   );
 }

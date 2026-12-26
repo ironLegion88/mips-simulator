@@ -3,6 +3,7 @@
 import NextInstruction from '@/components/code/NextInstruction';
 import DatapathFigure from '@/components/figure/DatapathFigure';
 import PipelineDiagram from '@/components/figure/PipelineDiagram';
+import Page from '@/components/shell/Page';
 import { anyRegName, decode } from '@/lib/mips';
 import { useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
@@ -56,7 +57,7 @@ export default function DatapathPage() {
   const c = act?.control;
 
   return (
-    <div className="h-full overflow-auto">
+    <Page>
       <div className="max-w-[1280px] mx-auto px-5 md:px-8 py-6 flex flex-col gap-8">
         <section aria-labelledby="sc-h" className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px] gap-x-10 gap-y-6">
           <div className="flex flex-col gap-5 min-w-0">
@@ -131,6 +132,6 @@ export default function DatapathPage() {
           )}
         </section>
       </div>
-    </div>
+    </Page>
   );
 }

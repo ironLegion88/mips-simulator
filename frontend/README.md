@@ -23,6 +23,7 @@ npm run lint
 npm test                                      # unit tests, in tests/unit
 npm run build
 node --no-warnings scripts/check-site.mjs    # opens every page and runs every example of the built site in Chrome
+npm run test:pages                            # how its pages behave in Chrome, in tests/pages
 ```
 
 `npm run build` type-checks and lints as well, so it fails on anything the first two commands report. CI runs all of these, after `npm ci`, on every pull request (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).

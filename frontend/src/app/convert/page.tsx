@@ -7,6 +7,8 @@ import { EngineError } from '@/lib/engine';
 import { decode } from '@/lib/mips';
 import { engine, isStuckOn, setStuckOn, useStudio } from '@/lib/store';
 import BitDecoder from '@/components/code/BitDecoder';
+import Page from '@/components/shell/Page';
+import Segmented from '@/components/ui/Segmented';
 import type { AssembleResult } from '@/lib/types';
 
 type Fmt = 'hex' | 'bin' | 'dec';
@@ -16,17 +18,6 @@ function download(name: string, text: string) {
   const a = document.createElement('a');
   a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void; label: string }) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex p-0.5 rounded-lg bg-figure">
-      {options.map((o) => (
-        <button key={o.v} role="radio" aria-checked={value === o.v} onClick={() => onChange(o.v)}
-          className={`h-8 px-3 rounded-md text-[13px] ${value === o.v ? 'bg-sheet text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}>{o.label}</button>
-      ))}
-    </div>
-  );
 }
 
 export default function ConvertPage() {
@@ -97,14 +88,14 @@ export default function ConvertPage() {
   const problems = result?.errors ?? [];
 
   return (
-    <div className="h-full overflow-auto">
+    <Page>
       <div className="max-w-[1320px] mx-auto px-5 md:px-8 py-6 flex flex-col gap-6">
         <header className="flex flex-wrap items-end gap-4">
           <div className="flex flex-col gap-1 mr-auto">
             <h1 className="m-0 text-[24px] font-bold tracking-[-0.01em]">Convert</h1>
             <p className="m-0 text-[14px] text-ink-2">Assembly to machine code and back. Select any word to read its bits.</p>
           </div>
-          <Segmented label="Direction" value={dir} onChange={(v) => { setDir(v); setSel(0); }} options={[{ v: 'asm', label: 'Assemble' }, { v: 'dis', label: 'Disassemble' }]} />
+          <Segmented label="Direction" value={dir} onChange={(v) => { setDir(v); setSel(0); }} options={[{ value: 'asm', label: 'Assemble' }, { value: 'dis', label: 'Disassemble' }]} />
         </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-h-0">
@@ -133,7 +124,7 @@ export default function ConvertPage() {
           <section aria-label={dir === 'asm' ? 'Machine code output' : 'Disassembly'} className="flex flex-col gap-2 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="m-0 text-[15px] font-bold mr-auto">{dir === 'asm' ? 'Machine code' : 'Assembly'}</h2>
-              <Segmented label="Number format" value={format} onChange={setFormat} options={[{ v: 'hex', label: 'Hex' }, { v: 'bin', label: 'Binary' }, { v: 'dec', label: 'Decimal' }]} />
+              <Segmented label="Number format" value={format} onChange={setFormat} options={[{ value: 'hex', label: 'Hex' }, { value: 'bin', label: 'Binary' }, { value: 'dec', label: 'Decimal' }]} />
               {dir === 'asm' && result && !problems.length && (
                 <>
                   <button onClick={() => download(fileName.replace(/\.s$/, '') + '.hex', words.map((w) => hex(w).slice(2)).join('\n') + '\n')} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-edge bg-sheet text-[12.5px] hover:border-ink-3"><Download size={14} /> .hex</button>
@@ -144,7 +135,7 @@ export default function ConvertPage() {
             <div className="flex-1 min-h-[420px] max-h-[560px] overflow-auto rounded-lg border border-edge bg-sheet">
               {words.length === 0 ? <p className="caption p-4">{dir === 'asm' ? 'Machine code appears here as you type.' : 'Paste words on the left to read them as instructions.'}</p> : (
                 <table className="w-full border-collapse text-[13px]">
-                  <thead className="sticky top-0 bg-sheet"><tr className="text-[11.5px] text-ink-3 text-left border-b border-rule"><th className="py-2 pl-3 font-semibold">Address</th><th className="py-2 font-semibold">{dir === 'asm' ? 'Word' : 'Assembly'}</th><th className="py-2 pr-3 font-semibold">{dir === 'asm' ? 'From' : 'Word'}</th></tr></thead>
+                  <thead className="sticky top-0 z-10 bg-sheet"><tr className="text-[11.5px] text-ink-3 text-left border-b border-rule"><th className="py-2 pl-3 font-semibold">Address</th><th className="py-2 font-semibold">{dir === 'asm' ? 'Word' : 'Assembly'}</th><th className="py-2 pr-3 font-semibold">{dir === 'asm' ? 'From' : 'Word'}</th></tr></thead>
                   <tbody>
                     {words.map((w, i) => {
                       const line = lineOf(i);
@@ -152,9 +143,13 @@ export default function ConvertPage() {
                       const asmText = dir === 'asm' ? decode(w).text : disOut[i]?.text;
                       const pseudo = dir === 'asm' && from && from.replace(/^[A-Za-z_][\w.]*:\s*/, '').split(/\s+/)[0] !== decode(w).mnemonic;
                       return (
-                        <tr key={i} onClick={() => setSel(i)} aria-selected={sel === i} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSel(i); }}
-                          className={`border-b border-rule last:border-b-0 cursor-pointer ${sel === i ? 'bg-control-tint' : 'hover:bg-paper'}`}>
-                          <td className="py-1.5 pl-3 mono text-ink-3 whitespace-nowrap align-top">{hex(TEXT_BASE + i * 4)}</td>
+                        <tr key={i} onClick={() => setSel(i)}
+                          className={`border-b border-rule last:border-b-0 cursor-pointer has-[:focus-visible]:outline-2 -outline-offset-2 outline-(--focus) ${sel === i ? 'bg-control-tint' : 'hover:bg-paper'}`}>
+                          <td className="relative py-1.5 pl-3 mono text-ink-3 whitespace-nowrap align-top">
+                            {/* One choice among the words, for the keyboard and screen readers */}
+                            <input type="radio" name="word" checked={sel === i} onChange={() => setSel(i)} aria-label={`Read the bits of ${asmText}`} className="sr-only scroll-mt-10 scroll-mb-4" />
+                            {hex(TEXT_BASE + i * 4)}
+                          </td>
                           <td className="py-1.5 mono align-top">{dir === 'asm' ? show(w) : asmText}</td>
                           <td className="py-1.5 pr-3 align-top">
                             {dir === 'asm' ? <span className="mono text-ink-2">{from}{pseudo && <span className="ml-2 font-sans text-[11px] px-1.5 rounded border border-rule-2 text-ink-3">pseudo</span>}</span> : <span className="mono text-ink-2">{show(w)}</span>}
@@ -175,6 +170,6 @@ export default function ConvertPage() {
           </section>
         )}
       </div>
-    </div>
+    </Page>
   );
 }

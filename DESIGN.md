@@ -315,7 +315,7 @@ On a narrow screen the datapath figure keeps a minimum width (600px compact, 720
 
 The system is flat. Depth is conveyed by tone and rules only: paper is the ground, sheet is a leaf lying on it, figure grey is a filled unit, and a 1px rule separates everything else. There is no shadow vocabulary.
 
-Two gradients ship, and neither is decoration: the datapath scroller's edge mask (a fade to show the figure continues) and the Profile bars' 135-degree ink hatching for lost cycles, a print device. The Monaco breakpoint-on-PC glyph uses a 2px solid yellow ring drawn with box-shadow; it is a ring, not elevation.
+Two gradients ship, and neither is decoration: the edge mask of a figure that scrolls sideways (a fade to show that it goes on) and the Profile bars' 135-degree ink hatching for lost cycles, a print device. The Monaco breakpoint-on-PC glyph uses a 2px solid yellow ring drawn with box-shadow; it is a ring, not elevation.
 
 ### Named Rules
 **The Printed Page Rule.** If it would not print, it does not ship: no drop shadows, no glows, no blurs, no decorative gradients. A selected thing gets a stronger border or a sheet fill, never a lift.
@@ -335,8 +335,8 @@ Quiet, squared, and bordered like a key on a calculator; only the primary action
 - **Focus:** a 2px control-blue outline at 2px offset, everywhere but on plate blue, where it is plate ink.
 
 ### Segmented Radiogroups
-- **Style:** a figure-grey track (8px radius, 2px inset) holding options at 28 or 32px. Unselected options are ink-2 text on the track; the selected option is a sheet tile with ink text at 600 weight.
-- **Semantics:** always `role="radiogroup"` with `role="radio"` options and `aria-checked`. Used for number format, precision, word/byte view and conversion direction.
+- **Style:** a figure-grey track (8px radius, 2px inset) holding options at 28 or 32px. Unselected options are ink-2 text on the track; the selected option is a sheet tile with a 1px control-edge ring and ink text at 600 weight.
+- **Semantics:** real radio buttons under their labels in a `role="radiogroup"` (`components/ui/Segmented.tsx`), so Tab reaches the choice once and the arrow keys change it. Used for number format, precision, word/byte view, cache and conversion direction. A tab list is only for views that fill the panel below it.
 
 ### Inputs / Fields
 - **Style:** sheet fill, 1px control-edge border, 8px radius, 36 or 40px tall; mono for addresses and values, sans for search. Selects match.
@@ -345,7 +345,8 @@ Quiet, squared, and bordered like a key on a calculator; only the primary action
 ### Navigation
 - **Rail:** plate blue, 76px. Items are 62px wide, icon (20px, stroke 1.8) over an 11.5px semibold label, 12px radius. Resting items are plate-ink-2, hover lifts to plate ink on plate-2. The current mode is a paper tile with a control-blue label, as if the page shows through the binding. The theme toggle sits at the foot.
 - **Top bar:** paper with a 1px bottom rule. Product name (bold 15px), a slash, the file picker in mono, a new-file icon, the centred transport, and a live status line coloured by tone (ink-2 quiet, control live with a pulsing dot, ink paused with a solid dot, correction error). The live dot pulses only when motion is allowed; under reduced motion it holds still.
-- **Inspector tabs:** 40px text tabs on a bottom rule; the selected tab is ink 600 with a 2px plate underline. Console shows a control-blue dot when it has unread output or is waiting.
+- **Skip link:** the first stop of the Tab key on every route, "Skip to the content"; a sheet tile with a control edge that shows only while it has the focus.
+- **Inspector tabs:** 40px text tabs on a bottom rule; the selected tab is ink 600 with a 2px plate underline. The arrow keys, Home and End change the tab. Console shows a control-blue dot when it has unread output or is waiting.
 - **Phone:** the rail becomes a bottom tab bar on plate, same active treatment.
 
 ### Ruled Tables
@@ -375,6 +376,7 @@ The live single-cycle datapath, an SVG on a 940 by 440 plate, in a compact varia
 ### Multi-Cycle Pipeline Diagram
 A textbook multi-cycle pipeline diagram: one row per instruction (mono label), one 62px column per clock cycle, columns divided by rules.
 - **Glyphs:** IM, Reg, ALU, DM and Reg (write-back) drawn as small units (42 by 24px, 2px radius) with the ALU as the notched trapezoid. A shaded right half of Reg means a register read, a shaded left half a write, a fully shaded DM a memory access, all in rule-strong.
+- **Narrow screens:** like the datapath figure it scrolls sideways, and the current cycle comes into view.
 - **Current cycle:** the column takes the control tint, its number turns ink, and an ink rule closes it on the right.
 - **Stalls:** length is duration. A stalled decode stretches from its own column to the one before EX, filled with correction tint and outlined in correction red, with "held n" in mono 11px correction red at 600 weight, right-aligned 7px inside the block's right edge.
 - **Flushes:** the instruction is struck through at 55% opacity with a red "flushed" note.
@@ -389,7 +391,7 @@ A textbook multi-cycle pipeline diagram: one row per instruction (mono label), o
 - **Do** print a changed value over its old value, struck through in ink-3, and wash the row with the control tint.
 - **Do** set every value, address and instruction in Atkinson Hyperlegible Mono with tabular figures and ligatures off.
 - **Do** ink active datapath wires in 220ms ease-out (cubic-bezier(0.16, 1, 0.3, 1)) and make every animation instant under prefers-reduced-motion; gate looping animation such as the status pulse behind motion-safe.
-- **Do** give every segmented choice `role="radiogroup"` on a figure-grey track with a sheet tile for the selection.
+- **Do** use `Segmented` for every segmented choice: radio buttons on a figure-grey track with a sheet tile for the selection.
 
 ### Don't:
 - **Don't** use yellow for hover, selection, search hits, the current pipeline cycle or emphasis.

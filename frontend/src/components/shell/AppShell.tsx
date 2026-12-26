@@ -135,6 +135,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="h-dvh grid grid-cols-1 md:grid-cols-[76px_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[auto_minmax(0,1fr)]">
+      <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:top-2 focus:left-2 focus:px-4 focus:py-2.5 focus:rounded-lg focus:border focus:border-edge focus:bg-sheet text-[13.5px] font-semibold">Skip to the content</a>
       <nav aria-label="Modes" className="hidden md:flex row-span-2 flex-col items-center gap-1 bg-plate text-plate-ink py-3 [--focus:var(--plate-ink)]">
         <Link href="/" className="mb-3 grid place-items-center w-11 h-11 rounded-xl text-plate-ink hover:bg-plate-2" aria-label="Opcodile home">
           <AluMark />

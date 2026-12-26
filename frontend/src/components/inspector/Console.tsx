@@ -24,7 +24,8 @@ export default function Console() {
   const kind = sim?.input_kind ?? null;
   const output = sim?.output ?? '';
 
-  useEffect(() => { if (waiting) inputRef.current?.focus(); }, [waiting]);
+  // Not while the arrow keys go along the tabs: they would end here
+  useEffect(() => { if (waiting && !document.activeElement?.matches('#tab-console:focus-visible')) inputRef.current?.focus(); }, [waiting]);
   useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight }); }, [output]);
 
   const send = () => {
