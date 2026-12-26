@@ -46,7 +46,7 @@ Fixed constraints:
 
 - **MARS/SPIM compatible:** syscalls 1–17, assembler directives and pseudo-instruction expansion follow MARS/SPIM conventions.
 - **One simulator, in Python:** it assembles and simulates inside the page, in a Web Worker, so the app needs no server and a program never leaves the browser. The same code runs behind Flask (REST and WebSockets) for development. The frontend reaches either through one interface and never simulates by itself.
-- **Free-tier hosting:** it must run on free student hosting. The proposal names Netlify (frontend) and Heroku (backend); the specific host is still open.
+- **Free-tier hosting:** it must run on a free plan. The app is a static site, so any static host will do; Cloudflare is the one chosen, and nothing in the app depends on it.
 
 Capabilities today (`README.md` lists them in full):
 
@@ -65,10 +65,6 @@ Planned in `docs/requirements_specifications.md` and not built yet:
 - Data watchpoints, a time limit on runs, and request size limits.
 
 Terminology: GPR, FPU (Coprocessor 1), CP0, PC, HI/LO, IF/ID/EX/MEM/WB, latch, stall, flush, forwarding, pseudo-instruction, syscall.
-
-Open:
-
-- The deployment host within the free-tier constraint.
 
 ## Evidence on Hand
 

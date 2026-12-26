@@ -9,9 +9,11 @@ npm install
 npm run dev -- --port 3000     # serves http://localhost:3000
 ```
 
-`npm run dev` and `npm run build` first copy the Monaco editor from `node_modules` into `public/monaco` (`scripts/copy-monaco.mjs`), and Pyodide and the simulator's Python files into `public/engine` (`scripts/copy-engine.mjs`), so everything loads from the app itself rather than a CDN. After a change to the Python code in `backend/`, run `npm run engine` and reload the page. Fonts are self-hosted too, in `public/fonts`.
+`npm run dev` and `npm run build` first copy the Monaco editor from `node_modules` into `public/monaco` (`scripts/copy-monaco.mjs`), and Pyodide and the simulator's Python files into `public/engine` (`scripts/copy-engine.mjs`), so everything loads from the app itself rather than a CDN. They also copy the [third-party notices](../THIRD-PARTY-NOTICES.md), which Learn links to. After a change to the Python code in `backend/`, run `npm run engine` and reload the page. Fonts are self-hosted too, in `public/fonts`.
 
 `npm run dev:http` uses the Flask backend instead of the simulator in the browser: start it first (see the root README). It is expected at `http://127.0.0.1:5001` unless `NEXT_PUBLIC_API_URL` is set, and accepts requests only from `localhost:3000` and `127.0.0.1:3000`.
+
+`npm run build` exports the app as plain files to `out/`, and `npm start` serves them at port 3000 with Cloudflare's local server (`wrangler.jsonc`, Node.js 22.19 or later), which applies the headers in `public/_headers` as the real one does. A change that loads something new, such as a script from another address, may need a change to the content security policy there; `npm run dev` does not apply it.
 
 ## Check it
 
@@ -19,9 +21,10 @@ npm run dev -- --port 3000     # serves http://localhost:3000
 npx tsc --noEmit
 npm run lint
 npm run build
+node --no-warnings scripts/check-site.mjs    # opens every page and runs every example of the built site in Chrome
 ```
 
-`npm run build` type-checks and lints as well, so it fails on anything the first two commands report. CI runs all three, after `npm ci`, on every pull request (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
+`npm run build` type-checks and lints as well, so it fails on anything the first two commands report. CI runs all of these, after `npm ci`, on every pull request (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
 
 ## Layout
 
