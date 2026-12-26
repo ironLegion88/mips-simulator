@@ -42,6 +42,7 @@ TOP_KEYS = {"isa", "formats", "operand_types", "instruction", "file", "syscall_n
 ACCESS = {"load", "store", "fetch"}
 INPUT_KINDS = {"int", "float", "double", "string", "char"}      # what the console can ask for
 POINTERS = {"global", "stack", "frame"}
+PCREL_BASES = ("pc", "pc+4")
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _TOKEN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(?:\(([A-Za-z_][A-Za-z0-9_]*)\))?$")
 _PIECE = re.compile(r"^(\d+)(?::(\d+))?(?:>(\d+)(?::(\d+))?)?$")
@@ -314,6 +315,9 @@ def build(raw):
             _fail(where, f"unknown keys {sorted(unknown)}")
         formats[fname] = {"fields": fields, "key": key, "family": f.get("family", fname), "sources": sources}
 
+    if len({f["fields"][f["key"][0]] for f in formats.values()}) > 1:
+        _fail("[formats]", "the first key field, the opcode, must be the same bits in every format")
+
     operand_types = {}
     for tname, t in (raw.get("operand_types") or {}).items():
         where = f"[operand_types.{tname}]"
@@ -327,6 +331,8 @@ def build(raw):
             _fail(where, f"file must be one of {list(registers)}")
         if kind == "immediate" and t.get("signed") not in (True, False, "either"):
             _fail(where, "signed must be true, false or \"either\"")
+        if kind == "pcrel" and t.get("base") not in PCREL_BASES:
+            _fail(where, f"base must be one of {list(PCREL_BASES)}")
         if "bits" in t:
             _int(where, t["bits"])
         operand_types[tname] = {k: v for k, v in t.items() if k != "doc"}

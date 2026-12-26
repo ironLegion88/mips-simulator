@@ -6,54 +6,9 @@ import copy
 import pytest
 
 from backend.isa import codec
+from backend.tests.rv32i import rv32i
 from tools import gen_isa
 from tools.gen_isa import SchemaError, build
-
-
-def rv32i():
-    """A two-instruction RV32I table: its branch and jump immediates are split across the word. Its registers
-    and environment differ from MIPS32's too: a file with gaps, and the syscall number in a7."""
-    return {
-        "isa": {"id": "rv32i", "name": "RV32I", "word_bits": 32, "byte_order": "little",
-                "classes": ["branch", "jump"], "paths": ["branch", "jal"]},
-        "file": [
-            {"id": "x", "count": 32, "width": 32, "names": [f"x{i}" for i in range(32)], "zero": 0, "timing_base": 0,
-             "at_load": {"2": 0x7fffeffc}, "pointers": {"stack": 2}, "roles": {"0": "always zero", "1-31": "general"}},
-            {"id": "csr", "count": 4096, "width": 32, "names": {"773": "mtvec", "833": "mepc", "834": "mcause"},
-             "numeric": ""},
-        ],
-        "syscall_number": "x.17",
-        "start": {"text": 0x00400000, "data": 0x10010000, "heap": 0x10040000},
-        "segment": [{"id": "text", "first": 0x00400000, "last": 0x0fffffff, "access": ["fetch"]},
-                    {"id": "data", "first": 0x10000000, "last": 0x7fffffff, "access": ["load", "store"]}],
-        "region": [{"id": "data", "label": ".data", "first": 0x10000000, "base": 0x10010000, "pointer": "x.x2"},
-                   {"id": "text", "label": ".text", "first": 0, "base": 0x00400000, "pointer": "pc"}],
-        "exceptions": {"vector": 0x00400000, "cause": [{"code": 8, "name": "ecall", "text": "environment call",
-                                                       "trap": "ecall"}]},
-        "syscall": [{"number": 1, "name": "PrintInt", "args": "a0 = integer"},
-                    {"number": 5, "name": "ReadInt", "result": "a0 = integer", "input": "int"}],
-        "formats": {
-            "B": {"fields": {"imm": ["31:31>12", "30:25>10:5", "11:8>4:1", "7:7>11"], "rs2": "24:20",
-                             "rs1": "19:15", "funct3": "14:12", "opcode": "6:0"},
-                  "key": ["opcode", "funct3"], "sources": ["rs1", "rs2"]},
-            "J": {"fields": {"imm": ["31>20", "30:21>10:1", "20>11", "19:12>19:12"], "rd": "11:7",
-                             "opcode": "6:0"},
-                  "key": ["opcode"]},
-        },
-        "operand_types": {
-            "x": {"kind": "register", "file": "x"},
-            "b13": {"kind": "pcrel", "bits": 13, "base": "pc", "scale": 1},
-            "j21": {"kind": "pcrel", "bits": 21, "base": "pc", "scale": 1},
-        },
-        "instruction": [
-            {"name": "beq", "format": "B", "fixed": {"opcode": 0x63, "funct3": 0}, "syntax": "rs1, rs2, offset",
-             "operands": {"rs1": "x", "rs2": "x", "offset": {"type": "b13", "field": "imm"}},
-             "reads": ["rs1", "rs2"], "class": "branch", "path": "branch"},
-            {"name": "jal", "format": "J", "fixed": {"opcode": 0x6f}, "syntax": "rd, offset",
-             "operands": {"rd": "x", "offset": {"type": "j21", "field": "imm"}},
-             "writes": ["rd"], "class": "jump", "path": "jal"},
-        ],
-    }
 
 
 def encode(table, name, values):
@@ -83,6 +38,10 @@ def decode(table, word):
     ("beq", [1, 2, 16], 0x00208863),
     ("jal", [1, 2048], 0x001000ef),
     ("jal", [0, -2], 0xfffff06f),
+    ("add", [3, 1, 2], 0x002081b3),
+    ("lw", [5, 8, 2], 0x00812283),
+    ("jalr", [0, 0, 1], 0x00008067),
+    ("csrrw", [5, 0x340, 6], 0x340312f3),
 ])
 def test_split_fields_round_trip(name, values, word):
     table = build(rv32i())
@@ -244,6 +203,19 @@ def test_unknown_operand_type():
     assert "unknown type 'gpr'" in broken(change)
 
 
+def test_pc_relative_bases():
+    def change(raw):
+        raw["operand_types"]["b13"]["base"] = "pc+8"
+    assert "base must be one of ['pc', 'pc+4']" in broken(change)
+
+
+def test_the_opcode_is_in_one_place():
+    """The timing model reads it from words that match no instruction, so it cannot ask which format they have."""
+    def change(raw):
+        raw["formats"]["I"]["key"] = ["funct3", "opcode"]
+    assert "the first key field" in broken(change)
+
+
 def test_operands_must_match_syntax():
     def change(raw):
         raw["instruction"][0]["syntax"] = "rs1, offset"
@@ -283,7 +255,7 @@ def test_reads_name_registers():
 
 
 @pytest.mark.parametrize("item, written", [
-    ("x.17", "x.17"), ("x.x17", "x.17"), ("x.X17", "x.17"), ("csr.mepc", "csr.833"), ("csr.833", "csr.833"),
+    ("gpr.17", "gpr.17"), ("gpr.a7", "gpr.17"), ("gpr.A7", "gpr.17"), ("csr.mepc", "csr.833"), ("csr.833", "csr.833"),
 ])
 def test_registers_are_written_by_number(item, written):
     """However the TOML gives them, so that the readers of the tables need to know one form only."""
@@ -297,7 +269,7 @@ def test_registers_are_written_by_number(item, written):
     assert table["environment"]["syscall_number"] == table["environment"]["regions"][0]["pointer"] == written
 
 
-@pytest.mark.parametrize("item", ["x.32", "x.017", "x.a7", "csr.0", "f.0", "x."])
+@pytest.mark.parametrize("item", ["gpr.32", "gpr.017", "gpr.x17", "csr.0", "f.0", "gpr."])
 def test_registers_must_exist(item):
     def change(raw):
         raw["instruction"][0]["reads"] = ["rs1", item]
@@ -323,8 +295,8 @@ def test_traps_are_those_of_the_exception_causes():
     (0, "roles", {"0..31": "general"}, "neither a number nor a range"),
     (0, "aliases", {"fp": 8}, "unknown keys ['aliases']"),
     (1, "names", {"4096": "none"}, "'4096' is not the number of a register"),
-    (1, "timing_base", 31, "timing number 31 belongs to 'x' already"),
-    (1, "id", "x", "defined twice"),
+    (1, "timing_base", 31, "timing number 31 belongs to 'gpr' already"),
+    (1, "id", "gpr", "defined twice"),
 ])
 def test_bad_register_files(file, key, value, message):
     def change(raw):
@@ -333,7 +305,7 @@ def test_bad_register_files(file, key, value, message):
 
 
 @pytest.mark.parametrize("path, value, message", [
-    (("syscall_number",), "x.a7", "is not the 'file.register' of any register"),
+    (("syscall_number",), "x.17", "is not the 'file.register' of any register"),
     (("start", "text"), 0x10000000, "in no segment that allows fetch"),
     (("start", "heap"), 0x10010000, "the heap must start above the data"),
     (("segment", 1, "first"), 0x0fffffff, "do not overlap"),
@@ -361,12 +333,12 @@ def test_bad_environment(path, value, message):
 def test_classes_of_unmatched_words():
     def change(raw):
         raw["isa"]["unmatched_classes"] = {"0x73": "system"}
-    assert "opcode 0x73 has no name" in broken(change)
+    assert "class must be one of" in broken(change)
 
     def change_both(raw):
         change(raw)
-        raw["isa"]["opcode_names"] = {"0x73": "SYSTEM"}
-    assert "class must be one of" in broken(change_both)
+        del raw["isa"]["opcode_names"]
+    assert "opcode 0x73 has no name" in broken(change_both)
 
 
 def test_class_from_vocabulary():
