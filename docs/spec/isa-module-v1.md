@@ -201,6 +201,7 @@ Some names mean something to the shared code:
 - **The register file `gpr`** holds the general registers. Every instruction set has one, and its `pointers` name the stack pointer.
 - **The regions `text` and `stack`**: the Memory page shows the first as instructions, and opens the second where the stack pointer is.
 - **The classes** `load`, `store`, `branch` and `jump` decide how the pipeline model treats an instruction. A class must be one of those that the Profile page counts: these four, `alu`, `muldiv`, `fp`, `syscall` and `other`.
+- **`unit`**, `multiply` or `divide`, marks an instruction whose cycles in EX the user can choose. Any other instruction takes one.
 - **`reads` and `writes`** are what the pipeline model works out hazards and forwarding from. It leaves out the registers of a file without a `timing_base`: an instruction that reads a CSR never waits for one that writes it.
 - **Branches, and jumps that read a register of `gpr`,** need their registers in ID, one stage earlier than other instructions. It makes no difference whether the register is an operand or is only listed in `reads`.
 - **The kind `pcrel`** of an operand gives the target of a branch or a jump. An instruction without such an operand, such as `jalr`, has no target that can be read from its word; the pipeline model takes the address that the program went to.

@@ -33,13 +33,14 @@ OPERAND_KINDS = {
     "condition": {"accepts"},
 }
 REAL_KEYS = {"name", "format", "fixed", "also_key", "syntax", "operands", "defaults", "leading", "reads", "writes",
-             "class", "path", "traps", "memory", "group", "does", "note", "rtl", "origin"}
+             "class", "path", "unit", "traps", "memory", "group", "does", "note", "rtl", "origin"}
 PSEUDO_KEYS = {"name", "kind", "syntax", "expander", "size_estimate", "group", "does", "note", "rtl", "origin",
                "format", "fixed", "class", "path"}
 SOURCES = ("instructions.toml", "registers.toml", "environment.toml")
 TOP_KEYS = {"isa", "formats", "operand_types", "instruction", "file", "syscall_number", "start", "segment", "region",
             "exceptions", "syscall"}
 ACCESS = {"load", "store", "fetch"}
+UNITS = {"multiply", "divide"}      # units whose cycles in EX the pipeline model can be told
 INPUT_KINDS = {"int", "float", "double", "string", "char"}      # what the console can ask for
 POINTERS = {"global", "stack", "frame"}
 PCREL_BASES = ("pc", "pc+4")
@@ -374,7 +375,7 @@ def build(raw):
         entry = {"name": name, "kind": kind, "format": e.get("format"), "syntax": syntax, "operands": [],
                  "defaults": {}, "leading": None, "fixed": {}, "base": None, "mask": None, "match": None,
                  "word": None, "reads": [], "writes": [], "class": e.get("class"), "path": e.get("path"),
-                 "traps": list(e.get("traps") or []), "memory": None, "group": e.get("group"),
+                 "unit": e.get("unit"), "traps": list(e.get("traps") or []), "memory": None, "group": e.get("group"),
                  "does": e.get("does"), "note": e.get("note"), "rtl": e.get("rtl"), "origin": e.get("origin"),
                  "expander": None, "size_estimate": None}
 
@@ -408,6 +409,8 @@ def build(raw):
                 _fail(where, f"class must be one of {classes}")
             if entry["path"] not in paths:
                 _fail(where, f"path must be one of {paths}")
+            if entry["unit"] is not None and entry["unit"] not in UNITS:
+                _fail(where, f"unit must be one of {sorted(UNITS)}")
         elif any(k in e for k in ("format", "class", "path")):
             _fail(where, "format, class and path belong only to entries that decode (fixed = { word = ... })")
 

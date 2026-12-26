@@ -104,7 +104,7 @@ print(gen_isa.build(gen_isa.load("isa/mips32"))["id"])
 def test_what_an_instruction_of_rv32i_reads_and_writes(word, name, kind, srcs, dests, resolved_in_id):
     info = decoder(RV32I).analyze(word)
     assert (info.mnemonic, info.kind) == (name, kind)
-    assert (list(info.srcs), list(info.dests), info.id_resolve) == (srcs, dests, resolved_in_id)
+    assert (list(info.srcs), list(info.dests), info.compares) == (srcs, dests, resolved_in_id)
     assert (info.is_load, info.is_store) == (name == "lw", False)
     assert (info.is_branch, info.is_jump) == (kind == "branch", kind == "jump")
 
@@ -116,7 +116,7 @@ def test_a_jump_through_a_register_that_it_does_not_name():
     machine = Rv32i(ret)
     load, named, implicit = 0x00012083, 0x00008067, 0x00001067      # lw x1, 0(x2); jalr x0, 0(x1); ret
     info = decoder(machine).analyze(implicit)
-    assert (info.mnemonic, info.srcs, info.id_resolve) == ("ret", ((1, "A"),), True)
+    assert (info.mnemonic, info.srcs, info.compares) == ("ret", ((1, "A"),), True)
 
     def stalls(jump):
         model = TimingModel(machine)
@@ -160,7 +160,7 @@ def test_the_pipeline_of_rv32i():
     squashed = view["pipeline"]["trace"][-1]
     assert (squashed["flushed"], squashed["pc"], squashed["word"]) == (True, 0x0040000c, program[3])
     model.record(RetireRecord(0x00400008, program[2], 0x0040000c, gpr=((3, 0),)))
-    hazards = [e["hz"] for e in model.events if e["type"] == "instr" and e["hz"]]
+    hazards = [e["hz"] for e in model.events if not e["flushed"] and e["hz"]]
     assert [(h["kind"], h["reg"], h["prod_mn"]) for h in hazards] == [("load-use", 5, "lw")]
 
 

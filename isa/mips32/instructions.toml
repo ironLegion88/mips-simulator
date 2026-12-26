@@ -53,6 +53,8 @@
 #                  list of effects
 #                  (syscall's is approximate, and CP0 registers are not tracked).
 #   class, path    entries of [isa] classes and paths
+#   unit           "multiply" or "divide" for an instruction whose cycles in EX the timing model lets the
+#                  user choose; every other instruction takes one
 #   traps          exceptions the instruction can raise, each a `trap` in environment.toml
 #   memory         size in bytes, and whether a load sign-extends
 #   origin         the architecture revision that introduced it
@@ -903,6 +905,7 @@ reads = ["rs", "rt"]
 writes = ["hilo.hi", "hilo.lo"]
 class = "muldiv"
 path = "muldiv"
+unit = "multiply"
 origin = "MIPS I"
 group = "Multiply & divide"
 rtl = "HI:LO ← {rs} × {rt}"
@@ -918,6 +921,7 @@ reads = ["rs", "rt"]
 writes = ["hilo.hi", "hilo.lo"]
 class = "muldiv"
 path = "muldiv"
+unit = "multiply"
 origin = "MIPS I"
 group = "Multiply & divide"
 rtl = "HI:LO ← {rs} × {rt}"
@@ -933,6 +937,7 @@ reads = ["rs", "rt"]
 writes = ["hilo.hi", "hilo.lo"]
 class = "muldiv"
 path = "muldiv"
+unit = "divide"
 origin = "MIPS I"
 group = "Multiply & divide"
 rtl = "LO ← {rs} ÷ {rt};  HI ← {rs} mod {rt}"
@@ -949,6 +954,7 @@ reads = ["rs", "rt"]
 writes = ["hilo.hi", "hilo.lo"]
 class = "muldiv"
 path = "muldiv"
+unit = "divide"
 origin = "MIPS I"
 group = "Multiply & divide"
 rtl = "LO ← {rs} ÷ {rt};  HI ← {rs} mod {rt}"
@@ -963,6 +969,7 @@ reads = ["rs", "rt"]
 writes = ["rd", "hilo.hi", "hilo.lo"]
 class = "muldiv"
 path = "rtype"
+unit = "multiply"
 origin = "MIPS32"
 group = "Multiply & divide"
 rtl = "{rd} ← {rs} × {rt};  HI:LO ← {rs} × {rt}"
