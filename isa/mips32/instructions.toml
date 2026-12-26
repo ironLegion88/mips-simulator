@@ -22,15 +22,16 @@
 #
 # [formats.NAME]   fields   name = "hi:lo" bit range; a field split across the word is a list of
 #                           "hi:lo>vhi:vlo" pieces, each saying which value bits it holds
-#                  key      the fields that identify an instruction when decoding. Other fixed
-#                           fields are encoded but not checked on decode, so a word with a stray
-#                           bit in a must-be-zero field still decodes, as on real MIPS cores.
+#                  key      the fields that identify an instruction when decoding. The first is the
+#                           opcode, at the same place in every format. Other fixed fields are
+#                           encoded but not checked on decode, so a word with a stray bit in a
+#                           must-be-zero field still decodes, as on real MIPS cores.
 #                  family   the textbook letter shown to learners (R, I, J, FR, FI); defaults to NAME
 #                  sources  the format's register-source fields, first to second; the timing model
 #                           feeds the first to ALU input A and the second to input B
 #
 # [operand_types]  kind = register (file, even), immediate (bits, signed = true | false | "either"),
-#                  pcrel (bits, base, scale), pseudodirect (bits, scale) or condition (accepts).
+#                  pcrel (bits, base = "pc" | "pc+4", scale), pseudodirect (bits, scale) or condition (accepts).
 #                  The assembler parses and the disassemblers print each kind.
 #
 # [[instruction]]  A real instruction:

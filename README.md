@@ -152,7 +152,8 @@ isa/mips32/               instructions.toml, the instruction table; registers.to
 tools/                    gen_isa.py generates the tables that the code reads from them; traces.py records and compares traces; session_script.py prints the answer to every kind of request
 conformance/mips32/       programs for every documented machine choice, and reference traces of all test programs
 backend/
-  isa/                    generated _table.py, bit-field helpers, semantics.py (one function per instruction)
+  isa/                    base.py, what an instruction set must provide; bit-field helpers
+  isa/mips32/             generated _table.py, semantics.py (one function per instruction)
   app.py                  Flask REST + Socket.IO API, a thin layer over session.py
   session.py              one user's machine: checks and answers requests, runs programs in slices
   mips_preprocessor.py    macros and multi-file merge

@@ -11,6 +11,8 @@ from backend.mips_coproc0 import MipsCoproc0
 from backend.mips_fpu import MipsFPU
 from backend.mips_consts import DATA_SEGMENT_LIMIT, HEAP_START, float_to_bits32, double_to_bits64
 from backend.isa import codec
+from backend.isa.base import MAX_STEPS, LoadError
+from backend.isa.mips32 import MODULE
 from backend.isa.mips32._table import DECODE, ENVIRONMENT, REGISTERS
 from backend.isa.mips32.semantics import (  # noqa: F401 (AddressError and to_signed_32 are re-exported)
     DISPATCH, AddressError, EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_BREAK, EXC_RI, EXC_OV,
@@ -36,7 +38,6 @@ EXCEPTION_VECTOR = ENVIRONMENT["exception_vector"]
 LOADABLE, STORABLE, FETCHABLE = (
     tuple((s["first"], s["last"]) for s in ENVIRONMENT["segments"] if access in s["access"])
     for access in ("load", "store", "fetch"))
-MAX_STEPS = 1000000 # Safety limit for run loop to prevent accidental infinite loops
 MASK32 = 0xFFFFFFFF
 # Executed-instruction records retained (since load) so a config change can be replayed.
 MAX_RETAINED_TRACE = 200000
@@ -55,10 +56,6 @@ INPUT_EXPECTED = {5: "an integer", 6: "a number", 7: "a number", 12: "a characte
 def _within(ranges, address):
     """Whether the address is in one of the (first, last) ranges."""
     return any(first <= address <= last for first, last in ranges)
-
-
-class LoadError(ValueError):
-    """A program that cannot be loaded, because of what the message says."""
 
 
 class RejectedInput(ValueError):
@@ -179,6 +176,8 @@ class MipsSimulator:
     Runs MIPS32 programs one instruction at a time, without branch delay slots, as MARS does by default.
     Holds the machine's state (registers, memory, coprocessors, files, console) and can step back.
     """
+    isa = MODULE
+
     def __init__(self):
         """Initializes the simulator."""
         self.config = default_config()
@@ -244,7 +243,7 @@ class MipsSimulator:
         self.pause_requested = False
 
         # Timing model (pipeline + caches) and the trace that feeds it
-        self.timing = TimingModel(self.config, peek_word=self._peek_word)
+        self.timing = TimingModel(self.isa, self.config, peek_word=self._peek_word)
         self.config_pending = False
         self.exec_trace = []
         self.exec_trace_truncated = False
@@ -443,6 +442,12 @@ class MipsSimulator:
         logger.info(f"Loaded {len(words)} instructions at 0x{base_text:08x} and {len(data)} bytes of data at 0x{base_data:08x}.")
         return True
 
+    def start_registers(self):
+        """{register file: [(number, value), ...]} of the registers that are not 0, for the header of a trace."""
+        files = {"gpr": enumerate(self.registers), "fpr": enumerate(self.fpu.registers),
+                 "cp0": sorted(self.coproc0.registers.items())}
+        return {file: [(number, value) for number, value in registers if value] for file, registers in files.items()}
+
     # --- Configuration (timing model) ---
 
     def apply_config(self, patch):
@@ -456,7 +461,7 @@ class MipsSimulator:
                     "message": (f"Config saved, but this run has executed more than {MAX_RETAINED_TRACE} "
                                 f"instructions so it cannot be replayed; the new settings apply from the next "
                                 f"load or reset.")}
-        model = TimingModel(new_cfg, peek_word=self._peek_word)
+        model = TimingModel(self.isa, new_cfg, peek_word=self._peek_word)
         timing_deltas = [d for d in self.history if d.get("timing") is not None]
         n = len(self.exec_trace)
         start = max(0, n - len(timing_deltas))
@@ -481,13 +486,13 @@ class MipsSimulator:
         Updates simulator state (PC, registers, memory, status).
         Returns the updated state dictionary.
         """
-        self._step_internal()
+        self.retire_next()
         while count > 1 and self.state == "paused":
-            self._step_internal()
+            self.retire_next()
             count -= 1
         return self.get_state()
 
-    def _step_internal(self):
+    def retire_next(self):
         """Executes one instruction without building the state dictionary. Returns True if a
         history entry was recorded."""
         if self.state not in ["loaded", "paused", "running"]:
@@ -1105,7 +1110,7 @@ class MipsSimulator:
                 yield self.get_state()
                 return
 
-            self._step_internal()
+            self.retire_next()
             steps_taken_this_run += 1
 
             if self.state == "running" and self._watch_or_break_hit():

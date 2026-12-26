@@ -6,15 +6,17 @@ import os
 
 import pytest
 
+from backend.isa.mips32 import MODULE
 from backend.isa.mips32._table import ENVIRONMENT, INSTRUCTIONS, OPCODE_NAMES, REGISTERS, UNMATCHED_CLASSES
 from backend.mips_assembler import MipsAssembler
 from backend.mips_disassembler import MipsDisassembler
 from backend.mips_simulator import MipsSimulator
-from backend.timing_model import _implicit_ids, analyze, reg_name
+from backend.timing_model import decoder
 
 with open(os.path.join(os.path.dirname(__file__), "fixtures", "mips32_machine.json"), encoding="utf-8") as f:
     EXPECTED = json.load(f)
 SYSCALL = "0000000c"
+DECODER = decoder(MODULE)
 
 
 def by_number(table):
@@ -77,7 +79,7 @@ def test_pipeline_register_numbers():
             for n, name in spec["names"].items():
                 names[spec["timing_base"] + n] = name
                 captions[spec["timing_base"] + n] = spec["captions"].get(n, name)
-    assert [names[n] for n in range(67)] == EXPECTED["pipeline"] == [reg_name(n) for n in range(67)]
+    assert [names[n] for n in range(67)] == EXPECTED["pipeline"] == [DECODER.register_name(n) for n in range(67)]
     assert [captions[n] for n in range(67)] == EXPECTED["captions"]
     assert len(names) == 67
 
@@ -89,7 +91,7 @@ def test_registers_that_instructions_use_without_naming_them():
     for item in implicit:
         file, number = item.split(".")
         base = REGISTERS[file]["timing_base"]
-        assert _implicit_ids(item) == ([] if base is None else [base + int(number)])
+        assert DECODER._implicit_ids(item) == ([] if base is None else [base + int(number)])
 
 
 def test_start_values():
@@ -220,7 +222,7 @@ def test_words_that_match_no_instruction():
     """Named after their opcode's group where the table gives it a class."""
     assert UNMATCHED_CLASSES == {0x10: "other", 0x11: "fp"}
     for opcode in range(64):
-        info = analyze(opcode << 26 | 0x03ffffff)
+        info = DECODER.analyze(opcode << 26 | 0x03ffffff)
         if info.mnemonic in {e["name"] for e in INSTRUCTIONS}:
             continue
         expected = (OPCODE_NAMES[opcode].lower(), UNMATCHED_CLASSES[opcode]) if opcode in UNMATCHED_CLASSES else ("unknown", "other")

@@ -7,6 +7,7 @@ import re
 import pytest
 
 from backend import trace
+from backend.isa.mips32 import _table as MIPS32
 from backend.trace import RetireRecord, TraceError, canonical, compact, diff, from_json, read, to_json, validate
 
 SPEC = pathlib.Path(__file__).parents[2] / "docs" / "spec" / "trace-v1.md"
@@ -26,7 +27,7 @@ def long_trace(records, wrong=None):
     """A trace of nops; record number `wrong` writes a register."""
     yield EXAMPLE[0]
     for i in range(records):
-        yield canonical(to_json(RetireRecord(0x400000, 0, 0x400004, gpr=((8, 1),) if i == wrong else ()), i))
+        yield canonical(to_json(RetireRecord(0x400000, 0, 0x400004, gpr=((8, 1),) if i == wrong else ()), i, MIPS32))
     yield canonical({"end": {"state": "paused", "records": records}})
 
 
@@ -41,7 +42,7 @@ def test_the_example_in_the_specification_is_a_canonical_trace():
 def test_example_records_survive_the_record_type():
     for kind, obj in read(EXAMPLE):
         if kind == "record":
-            assert to_json(from_json(obj), obj["order"]) == obj
+            assert to_json(from_json(obj), obj["order"], MIPS32) == obj
 
 
 def test_every_field_survives_a_round_trip():
@@ -50,7 +51,7 @@ def test_every_field_survives_a_round_trip():
         fcc=False, mem=(0x10010000, 8, True, 0x0123456789ABCDEF), cp0=((13, 32), (14, 0x400000)), trap=8,
         env={"out": "caf\xe9\n", "echo": "x\n", "in": "", "rejected": ["y"], "mem": ((0x10010000, b"\x00\xff"),),
              "brk": 0x10040004}, halt="error")
-    line = canonical(to_json(record, 3))
+    line = canonical(to_json(record, 3, MIPS32))
     obj = json.loads(line)
     assert line.isascii() and validate(obj) == "record"
     assert obj["mem"]["data"] == "0x0123456789abcdef" and obj["env"]["mem"] == [["0x10010000", "00ff"]]
@@ -59,11 +60,11 @@ def test_every_field_survives_a_round_trip():
 
 
 def test_a_record_leaves_out_what_did_not_happen():
-    assert to_json(RetireRecord(0x400000, 0, 0x400004), 0) == {
+    assert to_json(RetireRecord(0x400000, 0, 0x400004), 0, MIPS32) == {
         "order": 0, "pc": "0x00400000", "insn": "0x00000000", "name": "nop", "next_pc": "0x00400004"}
     # A word no instruction has, and a fetch that failed
-    assert "name" not in to_json(RetireRecord(0, 0xFC000000, 0, trap=10), 0)
-    assert "insn" not in to_json(RetireRecord(2, None, 2, trap=4, halt="error"), 0)
+    assert "name" not in to_json(RetireRecord(0, 0xFC000000, 0, trap=10), 0, MIPS32)
+    assert "insn" not in to_json(RetireRecord(2, None, 2, trap=4, halt="error"), 0, MIPS32)
 
 
 # --- Checking ------------------------------------------------------------------------------------
