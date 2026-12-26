@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { draft, expect, open, PAGES, test } from './test';
+import { draft, expect, open, PAGES, scroll, test } from './test';
 
 /** Desktop, tablet and phone. */
 const WIDTHS = [1440, 820, 390];
@@ -89,13 +89,11 @@ loop: la $a0, row
   const output = page.getByRole('log', { name: 'Program output' });
   const found = await violations(page, 'long output');
   await output.focus();
-  await page.keyboard.press('Home');
-  await expect.poll(() => output.evaluate((el) => el.scrollTop)).toBe(0);
-  await page.keyboard.press('End');
-  await expect.poll(() => output.evaluate((el) => el.scrollTop)).toBeGreaterThan(500);
+  expect(await scroll(output, 'Home')).toBe(0);
+  expect(await scroll(output, 'End')).toBeGreaterThan(500);
 
   await draft(page, '.text\n' + Array.from({ length: 12 }, (_, i) => `nonsense${i} $t0, $t1\n`).join(''));
-  await page.goto('/');
+  await open(page, '/');
   await page.keyboard.press('F10');
   const errors = page.getByRole('region', { name: 'Assembly errors' });
   await expect(errors.getByRole('listitem')).toHaveCount(12);
