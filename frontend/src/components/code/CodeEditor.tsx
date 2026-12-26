@@ -42,6 +42,9 @@ function defineThemes(monaco: Monaco) {
         'editorCursor.foreground': cssVar('--control'),
         'editor.selectionBackground': cssVar('--control') + '33',
         'editor.inactiveSelectionBackground': cssVar('--control') + '1f',
+        // A match in the text: the other colours are too faint on it
+        'editor.findMatchForeground': cssVar('--ink'),
+        'editor.findMatchHighlightForeground': cssVar('--ink'),
         'editorGutter.background': cssVar('--sheet'),
         'editorIndentGuide.background1': cssVar('--rule'),
         'editorWidget.background': cssVar('--paper'),
