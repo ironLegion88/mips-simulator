@@ -132,6 +132,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return; // the browser's or the system's, as Ctrl+F5 is
       const s = useStudio.getState();
       if (e.key === 'F5') { e.preventDefault(); if (e.shiftKey) void s.reset(); else void (s.sim?.state === 'running' ? s.pause() : s.run()); }
       else if (e.key === 'F10') { e.preventDefault(); void (e.shiftKey ? s.stepBack() : s.step()); }

@@ -116,6 +116,16 @@ test('dismissing a notice puts the focus on the page', async ({ page }) => {
   await expect(page.locator('#content')).toBeFocused();
 });
 
+test('F5 and F10 with Ctrl, Alt or the Windows key are left to the browser', async ({ page }) => {
+  await open(page, `/${FACTORIAL}`);
+  const taken = (key: string, more: Record<string, boolean>) => page.evaluate(({ key, more }) =>
+    !document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })), { key, more });
+  for (const key of ['F5', 'F10']) for (const more of ['ctrlKey', 'altKey', 'metaKey']) expect(await taken(key, { [more]: true }), `${more} ${key}`).toBe(false);
+  await expect(page.locator('header [role=status]')).toHaveText(/ · step 22$/);
+  expect(await taken('F10', {})).toBe(true);
+  await expect(page.locator('header [role=status]')).toHaveText(/ · step 23$/);
+});
+
 test('a choice is one stop, and the arrow keys change it', async ({ page }) => {
   await open(page, `/${FACTORIAL}`);
   const row = page.getByRole('row').filter({ hasText: '$sp' });
