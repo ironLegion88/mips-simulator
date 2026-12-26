@@ -1433,6 +1433,15 @@ def test_a_program_that_cannot_be_loaded_leaves_the_machine_as_it_was(words, dat
     assert sim.step()["registers"][4] == 1
 
 
+@pytest.mark.parametrize("path", ["assemble", "disassemble", "simulate/load", "simulate/provide_input"])
+@pytest.mark.parametrize("body, content_type", [("not json", "application/json"), ("", "application/json"), ("{}", "text/plain")])
+def test_a_body_that_is_not_json_is_refused(client, path, body, content_type):
+    resp = client.post(f"/api/{path}", data=body, content_type=content_type)
+    answer = resp.get_json()
+    message = answer["error"] if path.startswith("simulate") else answer["errors"][0]["message"]
+    assert (resp.status_code, message) == (400, "The request's body must be JSON, sent as application/json.")
+
+
 def test_load_route_starts_at_the_entry_point(client):
     asm = client.post("/api/assemble", json={"assembly": HELPER_ABOVE_MAIN}).get_json()
     assert asm["entry_point"] == TEXT_START + 12
