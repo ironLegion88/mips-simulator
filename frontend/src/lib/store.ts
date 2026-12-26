@@ -70,8 +70,10 @@ let assembleTimer: ReturnType<typeof setTimeout> | null = null;
 let assembling: Promise<AssembleResult | null> | null = null;
 /** The last text with an answer from the assembler, whether or not it had errors. */
 let answeredFor: string | null = null;
-/** A text that was being assembled when the engine was stopped: a new engine leaves it alone until asked. */
+/** A text that was being assembled when the engine was stopped: a new engine is not given it until the user asks. */
 let stuckOn: string | null = null;
+export const isStuckOn = (source: string) => source === stuckOn;
+export const setStuckOn = (source: string) => { stuckOn = source; };
 /** A deep link that the engine stopped in the middle of. */
 let lostLink: URLSearchParams | null = null;
 const unreachable = (e: unknown) => e instanceof EngineError && e.kind === 'unreachable';
@@ -140,7 +142,7 @@ export const useStudio = create<Store>((set, get) => {
       set({ sim: s, prev: null, changeTick: get().changeTick + 1, loadedFor: s.state === 'idle' ? null : get().loadedFor });
       const { source, exampleId } = get();
       if (lostLink && EXAMPLES.some((x) => x.id === lostLink?.get('example') && x.id === exampleId && x.source === source)) { await get().openLink(lostLink); return; }
-      if (source === stuckOn) {
+      if (isStuckOn(source)) {
         set({ notice: { kind: 'info', text: 'The simulator was assembling this program when it was stopped, so it has not tried again. Edit the program, or press Run to try once more.' } });
       } else if (source !== answeredFor) await get().assemble();
       await syncBreakpoints();

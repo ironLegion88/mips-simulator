@@ -338,7 +338,7 @@ describe('when the simulator goes away', () => {
   });
 
   it('does not assemble the text again that it was stopped on, until asked', async () => {
-    const { app, engine, EngineError } = await openWith('first');
+    const { app, engine, EngineError, isStuckOn } = await openWith('first');
     const stopped = Object.assign(new EngineError('stopped', 'Stopped'), { begun: true });
     engine.assemble.mockRejectedValueOnce(stopped);
     app().setSource(THREE);
@@ -349,9 +349,12 @@ describe('when the simulator goes away', () => {
     await settled();
     expect(engine.assemble).not.toHaveBeenCalled();
     expect(app().notice).toMatchObject({ kind: 'info', text: expect.stringContaining('has not tried again') });
+    expect(isStuckOn(THREE)).toBe(true); // so Convert leaves it alone too
+    expect(isStuckOn('first')).toBe(false);
     await app().run();
     expect(engine.assemble).toHaveBeenCalledWith(THREE);
     expect(app().sim?.state).toBe('running');
+    expect(isStuckOn(THREE)).toBe(false);
   });
 });
 

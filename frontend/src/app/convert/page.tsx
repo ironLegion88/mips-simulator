@@ -5,7 +5,7 @@ import { Download } from 'lucide-react';
 import { bin, hex, TEXT_BASE, u32 } from '@/lib/format';
 import { EngineError } from '@/lib/engine';
 import { decode } from '@/lib/mips';
-import { engine, useStudio } from '@/lib/store';
+import { engine, isStuckOn, setStuckOn, useStudio } from '@/lib/store';
 import BitDecoder from '@/components/code/BitDecoder';
 import type { AssembleResult } from '@/lib/types';
 
@@ -50,6 +50,11 @@ export default function ConvertPage() {
 
   useEffect(() => {
     if (dir !== 'asm') return;
+    if (isStuckOn(src)) {
+      setResult(null);
+      setError('The simulator was assembling this text when it was stopped, so it has not tried again. Edit the text to try once more.');
+      return;
+    }
     const t = setTimeout(async () => {
       try {
         const r = await engine.assemble(src);
@@ -58,7 +63,7 @@ export default function ConvertPage() {
       } catch (e) {
         const stopped = e instanceof EngineError && e.kind === 'stopped';
         unanswered.current = e instanceof EngineError && e.kind !== 'refused' && !e.begun;
-        if (stopped && e.begun) setError('The simulator was assembling this text when it was stopped, so it has not tried again. Edit the text to try once more.');
+        if (stopped && e.begun) { setStuckOn(src); setAttempt((n) => n + 1); }
         else setError(stopped ? null : e instanceof Error ? e.message : String(e)); // the shell shows that it stopped
       }
     }, 350);
