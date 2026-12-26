@@ -11,7 +11,7 @@ from backend.mips_coproc0 import MipsCoproc0
 from backend.mips_fpu import MipsFPU
 from backend.mips_consts import DATA_SEGMENT_LIMIT, HEAP_START, float_to_bits32, double_to_bits64
 from backend.isa import codec
-from backend.isa.mips32._table import DECODE
+from backend.isa.mips32._table import DECODE, ENVIRONMENT, REGISTERS
 from backend.isa.mips32.semantics import (  # noqa: F401 (AddressError and to_signed_32 are re-exported)
     DISPATCH, AddressError, EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_BREAK, EXC_RI, EXC_OV,
     _float_to_word, _signed_bits, to_signed_32, unimplemented,
@@ -27,23 +27,15 @@ class HardwareException(Exception):
 # Set up logger for this module
 logger = logging.getLogger(__name__)
 
-# Define common memory region start addresses (MIPS convention)
-TEXT_START = 0x00400000
-DATA_START = 0x10010000
-GLOBAL_POINTER = 0x10008000 # Initial $gp, as in MARS
-STACK_START = 0x7fffeffc # Initial $sp, as in MARS; the stack grows downwards from here
-# MARS's memory map: 4 MiB per segment, then the memory-mapped I/O page. Anything else is out of range.
-# A PC inside a text segment with no instruction there means the program ran off its end.
-SEGMENT_SIZE = 4 << 20
-TEXT_LIMIT = TEXT_START + SEGMENT_SIZE
-DATA_SEGMENT_START = DATA_SEGMENT_LIMIT - SEGMENT_SIZE
-STACK_TOP = 0x7ffffffc                      # the highest stack address that can be accessed
-STACK_LIMIT = STACK_TOP - SEGMENT_SIZE      # the stack segment lies above this address
-KTEXT_START, KTEXT_LIMIT = 0x80000000, 0x80000000 + SEGMENT_SIZE
-KDATA_START, KDATA_LIMIT = 0x90000000, 0x90000000 + SEGMENT_SIZE
-MMIO_START, MMIO_LIMIT = 0xffff0000, 0xffffffff
-EXCEPTION_VECTOR = 0x80000180
-# Cause.ExcCode values (the numbers MARS uses)
+TEXT_START, DATA_START = ENVIRONMENT["start"]["text"], ENVIRONMENT["start"]["data"]
+STACK_POINTER = REGISTERS["gpr"]["pointers"]["stack"]
+STACK_START = REGISTERS["gpr"]["at_load"][STACK_POINTER]    # the stack grows downwards from here
+EXCEPTION_VECTOR = ENVIRONMENT["exception_vector"]
+# (first, last) address of the segments that allow each kind of access; anything else is out of range.
+# A PC in one that holds instructions, but not there, means the program ran off its end.
+LOADABLE, STORABLE, FETCHABLE = (
+    tuple((s["first"], s["last"]) for s in ENVIRONMENT["segments"] if access in s["access"])
+    for access in ("load", "store", "fetch"))
 MAX_STEPS = 1000000 # Safety limit for run loop to prevent accidental infinite loops
 MASK32 = 0xFFFFFFFF
 # Executed-instruction records retained (since load) so a config change can be replayed.
@@ -53,10 +45,16 @@ CONSOLE_LIMIT = 100_000     # characters of output kept, because every state car
 # Memory writes of the last step that get_state lists, for the "what changed" highlight
 SHOWN_WRITES = 64
 
-# Syscall code -> kind of input the pending read syscall wants
-INPUT_SYSCALLS = {5: "int", 6: "float", 7: "double", 8: "string", 12: "char", 14: "string"}
+# The register with the syscall code, and code -> kind of input that a pending read syscall wants
+SYSCALL_NUMBER = int(ENVIRONMENT["syscall_number"].removeprefix("gpr."))
+INPUT_SYSCALLS = {s["number"]: s["input"] for s in ENVIRONMENT["syscalls"] if s["input"]}
 # What each read syscall accepts, for the message shown when input is rejected
 INPUT_EXPECTED = {5: "an integer", 6: "a number", 7: "a number", 12: "a character"}
+
+
+def _within(ranges, address):
+    """Whether the address is in one of the (first, last) ranges."""
+    return any(first <= address <= last for first, last in ranges)
 
 
 class LoadError(ValueError):
@@ -282,10 +280,10 @@ class MipsSimulator:
         if num_bytes in (2, 4) and addr % num_bytes:
             unit = "word" if num_bytes == 4 else "halfword"
             raise AddressError(addr, is_read, f"{'fetch' if is_read else 'store'} address not aligned on {unit} boundary 0x{addr:08x}")
-        if (DATA_SEGMENT_START <= addr < DATA_SEGMENT_LIMIT or STACK_LIMIT < addr <= STACK_TOP
-                or MMIO_START <= addr < MMIO_LIMIT or KDATA_START <= addr < KDATA_LIMIT):
-            return True
-        if TEXT_START <= addr < TEXT_LIMIT or KTEXT_START <= addr < KTEXT_LIMIT:
+        for first, last in LOADABLE if is_read else STORABLE:
+            if first <= addr <= last:
+                return True
+        if _within(FETCHABLE, addr):
             raise AddressError(addr, is_read, f"Cannot {'read directly from' if is_read else 'write directly to'} text segment! 0x{addr:08x}")
         raise AddressError(addr, is_read, f"address out of range 0x{addr:08x}")
 
@@ -439,8 +437,8 @@ class MipsSimulator:
         self.memory.update(enumerate(self.text_segment, base_text))
         # Memory that was never written reads as zero, so a large .space costs nothing
         self.memory.update((base_data + i, byte) for i, byte in enumerate(self.data_segment) if byte)
-        self.registers[28] = GLOBAL_POINTER # $gp
-        self.registers[29] = STACK_START # $sp
+        for number, value in REGISTERS["gpr"]["at_load"].items(): # $gp and $sp
+            self.registers[number] = value
         self.state = "loaded" # Ready to run/step
         logger.info(f"Loaded {len(words)} instructions at 0x{base_text:08x} and {len(data)} bytes of data at 0x{base_data:08x}.")
         return True
@@ -660,7 +658,7 @@ class MipsSimulator:
         if instr_index is not None:
             return self.instructions[instr_index]
 
-        if pc % 4 == 0 and (TEXT_START <= pc < TEXT_LIMIT or KTEXT_START <= pc < KTEXT_LIMIT):
+        if pc % 4 == 0 and _within(FETCHABLE, pc):
             # Inside a text segment but past the loaded code (MARS: "dropped off bottom")
             self.state = "finished"
             self.exit_code = 0
@@ -840,7 +838,7 @@ class MipsSimulator:
 
     def _execute_syscall(self):
         """Handles MIPS syscalls based on $v0. Returns next PC."""
-        syscall_code = self.registers[2] # Get syscall code from $v0
+        syscall_code = self.registers[SYSCALL_NUMBER]
         pc_next = self.pc + 4 # Default: PC advances after syscall
 
         logger.debug(f"Syscall triggered: code={syscall_code}")
@@ -961,7 +959,7 @@ class MipsSimulator:
         return taken
 
     def _provide_input(self, input_data):
-        syscall_code = self.registers[2] # Check which syscall was waiting
+        syscall_code = self.registers[SYSCALL_NUMBER] # Check which syscall was waiting
         success = False
         try:
             if syscall_code == 5: # read_int
@@ -1175,7 +1173,7 @@ class MipsSimulator:
         data_view_end_desired = min(self.data_base + 256, _word_align(self.data_base + len(self.data_segment)) + 128)
         data_view_end = min(data_view_end_desired, data_view_start + (MAX_MEM_WORDS // 2) * 4)
         stack_view_top = STACK_START + 4
-        sp_val = self.registers[29]
+        sp_val = self.registers[STACK_POINTER]
         # Calculate stack bottom safely
         if sp_val <= 0 or sp_val > STACK_START + 4: stack_view_bottom_desired = STACK_START - 128
         else: stack_view_bottom_desired = sp_val - 128
@@ -1222,7 +1220,7 @@ class MipsSimulator:
             "memory_view": mem_view,
             "steps": self.steps_executed,
             "history_depth": len(self.history),
-            "input_kind": INPUT_SYSCALLS.get(self.registers[2]) if self.state == "input_wait" else None,
+            "input_kind": INPUT_SYSCALLS.get(self.registers[SYSCALL_NUMBER]) if self.state == "input_wait" else None,
             "last_change": self._last_change(),
             "cp0": self.coproc0.to_dict(),
             "fpu": {"registers": [r & MASK32 for r in self.fpu.registers], "fcc": bool(self.fpu.fcc)},

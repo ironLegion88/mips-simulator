@@ -13,13 +13,14 @@ table, so the simulator turns a decoded word straight into a call.
 """
 import math
 
-from backend.isa.mips32._table import INSTRUCTIONS
+from backend.isa.mips32._table import ENVIRONMENT, INSTRUCTIONS
 from backend.mips_consts import float_to_bits32
 
 MASK32 = 0xFFFFFFFF
 
 # CP0 Cause.ExcCode values
-EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_BREAK, EXC_RI, EXC_OV = 4, 5, 8, 9, 10, 12
+_CODES = {cause["name"]: cause["code"] for cause in ENVIRONMENT["exception_causes"]}
+EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_BREAK, EXC_RI, EXC_OV = (_CODES[name] for name in ("AdEL", "AdES", "Sys", "Bp", "RI", "Ov"))
 
 
 class AddressError(Exception):
