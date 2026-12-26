@@ -1,5 +1,23 @@
 import { expect, open, test } from './test';
 
+test('a program that an example has replaced comes back with Undo', async ({ page }) => {
+  await open(page, '/');
+  await page.evaluate(() => localStorage.setItem('mips-studio.source.v1', JSON.stringify({ fileName: 'mine.s', source: '.text\nmain:\n  addiu $t0, $zero, 42\n', exampleId: null, breakpoints: [] })));
+  await open(page, '/');
+  const menu = page.getByLabel('Open an example program'), notice = page.getByRole('main').getByRole('alert');
+  await expect(notice).toHaveCount(0);
+  await menu.selectOption('bubble');
+  await expect(notice).toHaveText(/^Your program mine\.s was replaced\./);
+  await expect(page.locator('header [role=status]')).toHaveText(/^Loaded/);
+  await page.reload();
+  await expect(menu).toHaveValue('bubble');
+  await notice.getByRole('button', { name: 'Undo' }).press('Enter');
+  await expect(notice).toHaveCount(0);
+  await expect(menu.locator('option:checked')).toHaveText('mine.s');
+  await expect(page.locator('.view-lines')).toContainText('42');
+  await expect(page.locator('#content')).toBeFocused();
+});
+
 test('the console says how much of a long output it no longer keeps', async ({ page }) => {
   await open(page, '/');
   const source = '.data\nrow: .asciiz "0123456789abcdefghijklmnopqrstuvwxyz\\n"\n.text\nmain: li $s0, 3000\nloop: la $a0, row\n li $v0, 4\n syscall\n addi $s0, $s0, -1\n bnez $s0, loop\n';
