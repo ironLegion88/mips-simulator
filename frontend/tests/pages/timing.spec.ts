@@ -3,7 +3,11 @@ import { draft, expect, open, test } from './test';
 
 const FACTORIAL = '?example=factorial&step=22&input=3';
 
-const go = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+/** Opens a page by its link and waits until it has taken the place of the one before, which can have the same settings. */
+const go = async (page: Page, name: string) => {
+  await page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/${name.toLowerCase()}/?(\\?.*)?$`));
+};
 /** The configuration that the browser keeps, which is the one that the simulator took last. */
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('mips-studio.config.v1') || 'null'));
 const diagramOf = (page: Page) => page.getByRole('img', { name: /^Multi-cycle pipeline diagram/ });
@@ -126,6 +130,7 @@ test('the timing settings fit on a phone and at 400% zoom', async ({ page }) => 
     ] as const) {
       await go(page, route);
       for (const label of labels) {
+        await expect(page.getByLabel(label)).toBeVisible();
         const box = (await page.getByLabel(label).boundingBox())!;
         expect(box.x, `${label}, ${width} pixels`).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width, `${label}, ${width} pixels`).toBeLessThanOrEqual(width);

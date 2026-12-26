@@ -250,6 +250,10 @@ Always not taken
 Always taken
 1-bit history
 2-bit saturating
+Branches resolved in
+ID EX MEM
+Cycles to multiply
+Cycles to divide
 IF
 lw $t2, 2($t0)
 ID
@@ -270,8 +274,10 @@ mult $t1, $t1
 lw $t2, 2($t0)
 1 2 3 4 5 6 7 8 9 10 IM Reg ALU DM Reg IM Reg ALU DM Reg IM Reg ALU DM Reg IM Reg
 held 1
-ALU DM Reg IM Reg ALU DM Reg
-Figure 2. The last 5 instructions through the five-stage pipeline, one column per clock cycle; the highlighted column is cycle 5. A shaded half of Reg means read (right) or write (left), a shaded DM means memory is used, and a stall stretches as long as it lasts.
+ALU DM Reg IM
+held 1
+Reg ALU DM Reg
+Figure 2. The last 5 instructions through the five-stage pipeline, one column per clock cycle; the highlighted column is cycle 5. A shaded half of Reg means read (right) or write (left), a shaded DM means memory is used, and a stage that takes several cycles is as long as it lasts. It is red where the instruction waits for a value, a cache or a slow unit, and grey where the instruction ahead is in its way.
 [Dismiss]
 [Single-cycle datapath for lw $t2, 2($t0). lw computes the address $t0 + 2 in the ALU, reads data memory there, and writes the word into $t2.]
 [Control signals]
@@ -439,9 +445,14 @@ direct-mapped
 2-way
 4-way
 8-way
+Replacement
+LRU
+FIFO
+random
 Write policy
 write-back
 write-through
+Miss penalty, in cycles
 Cache statistics
 Accesses 1 Hit rate 0%
 Hits 0 Misses 1
@@ -458,6 +469,7 @@ offset · 4
 Sets holding data
 Set Way 0 Way 1
 0 020020 empty
+In a full set, a miss replaces the block that was used longest ago (least recently used). It is marked “next”.
 [Dismiss]
 [Address space]
 [Show as]
@@ -469,11 +481,15 @@ Runtime exception at 0x00400010: fetch address not aligned on word boundary 0x10
 Run profile
 5 instructions in 10 cycles on the five-stage pipeline. Change a setting, run again and compare.
 Forwarding
-Predictor
+Branch predictor
 Always not taken
 Always taken
 1-bit history
 2-bit saturating
+Branches resolved in
+ID EX MEM
+Cycles to multiply
+Cycles to divide
 Table 1. Where the cycles went. One instruction finishes per cycle when nothing gets in the way; every other cycle is lost to a stall, a flush or filling the pipeline.
 Cycles spent on Cycles Share
 Finishing an instruction
