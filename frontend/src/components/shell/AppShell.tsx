@@ -110,6 +110,9 @@ function Notice({ kind, text, children }: { kind: 'error' | 'info'; text: string
   );
 }
 
+/** Puts the keyboard focus on the page when the button that has it is about to go. */
+const focusContent = () => document.getElementById('content')?.focus({ preventScroll: true });
+
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const started = useRef(false);
@@ -206,7 +209,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <main className="min-h-0 min-w-0 flex flex-col bg-paper">
         {(engineStatus.phase === 'slow' || engineStatus.phase === 'failed') && (
           <Notice kind={engineStatus.phase === 'failed' ? 'error' : 'info'} text={engineStatus.message}>
-            <button onClick={() => useStudio.getState().restartEngine()} className="h-8 px-3 -my-1 shrink-0 rounded-lg border border-edge bg-sheet text-[12.5px] font-semibold hover:border-ink-3 hover:bg-paper">Restart the simulator</button>
+            <button onClick={() => { focusContent(); useStudio.getState().restartEngine(); }} className="h-8 px-3 -my-1 shrink-0 rounded-lg border border-edge bg-sheet text-[12.5px] font-semibold hover:border-ink-3 hover:bg-paper">Restart the simulator</button>
           </Notice>
         )}
         {waitingFor && showTransport && path !== '/' && (
@@ -216,7 +219,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         )}
         {notice && (
           <Notice kind={notice.kind} text={notice.text}>
-            <button onClick={() => useStudio.getState().dismissNotice()} aria-label="Dismiss" className="text-ink-3 hover:text-ink"><X size={16} /></button>
+            <button onClick={() => { focusContent(); useStudio.getState().dismissNotice(); }} aria-label="Dismiss" className="text-ink-3 hover:text-ink"><X size={16} /></button>
           </Notice>
         )}
         <div className="flex-1 min-h-0 min-w-0">{children}</div>
