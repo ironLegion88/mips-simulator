@@ -193,6 +193,17 @@ describe('stepping', () => {
     expect(engine.run).not.toHaveBeenCalled();
   });
 
+  it('does nothing during a run, or back without a program', async () => {
+    const { app, engine } = await openWith(THREE);
+    await app().stepBack();
+    await app().run();
+    await app().step();
+    await app().stepBack();
+    expect(engine.step).not.toHaveBeenCalled();
+    expect(engine.stepBack).not.toHaveBeenCalled();
+    expect(app()).toMatchObject({ busy: false, notice: null, sim: { state: 'running' } });
+  });
+
   it('shows why the simulator refused', async () => {
     const { app, engine, EngineError } = await openWith(THREE);
     engine.step.mockRejectedValueOnce(new EngineError('refused', 'Not now'));

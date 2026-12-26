@@ -272,8 +272,9 @@ export const useStudio = create<Store>((set, get) => {
       try { return await loadProgram(r, get().source); } catch (e) { fail(e); return false; }
     },
 
+    // The shortcuts come here too, when the buttons are disabled
     step: async () => {
-      if (get().busy) return;
+      if (get().busy || get().sim?.state === 'running') return;
       set({ busy: true });
       try {
         if (!(await get().ensureLoaded())) { set({ busy: false }); return; }
@@ -287,7 +288,7 @@ export const useStudio = create<Store>((set, get) => {
     },
 
     stepBack: async () => {
-      if (get().busy) return;
+      if (get().busy || !isLive(get()) || get().sim?.state === 'running') return;
       set({ busy: true });
       try { accept(await engine.stepBack()); } catch (e) { fail(e); }
       set({ busy: false });
