@@ -6,31 +6,21 @@
  * tests/unit/decode.test.ts checks it against isa/mips32/golden.json.
  */
 import { hex, u32 } from '../../lib/format';
-import { MIPS32, type FieldPiece, type InstrSpec, type OperandTypeSpec } from './table.generated';
+import type { FieldPiece, InstrSpec, OperandTypeSpec } from '../table';
+import type { Decoded as DecodedWord, Field, FieldKind } from '../types';
+import { MIPS32, REGISTERS } from './table.generated';
 
-export const REG_NAMES = [
-  '$zero', '$at', '$v0', '$v1', '$a0', '$a1', '$a2', '$a3',
-  '$t0', '$t1', '$t2', '$t3', '$t4', '$t5', '$t6', '$t7',
-  '$s0', '$s1', '$s2', '$s3', '$s4', '$s5', '$s6', '$s7',
-  '$t8', '$t9', '$k0', '$k1', '$gp', '$sp', '$fp', '$ra',
-];
-
-export type FieldKind = 'ctl' | 'reg' | 'imm';
-export interface Field { name: string; bits: number; value: number; kind: FieldKind; note: string }
+export const REG_NAMES = Object.values(REGISTERS.gpr.names);
 
 export type PathClass =
   | 'rtype' | 'shift' | 'itype' | 'lui' | 'load' | 'store' | 'branch' | 'jump' | 'jal' | 'jr' | 'jalr'
   | 'syscall' | 'muldiv' | 'mfhilo' | 'mthilo' | 'fp' | 'fpload' | 'fpstore' | 'cop0' | 'nop' | 'unknown';
 
-export interface Decoded {
-  word: number;
+export interface Decoded extends DecodedWord {
   op: number; rs: number; rt: number; rd: number; shamt: number; funct: number;
   imm: number; simm: number; target: number;
-  mnemonic: string;
   format: 'R' | 'I' | 'J' | 'FR' | 'FI';
   klass: PathClass;
-  text: string;
-  fields: Field[];
 }
 
 const T = MIPS32;
@@ -173,7 +163,7 @@ const splitFp = (name: string) => {
   return [name.slice(0, dot), name.slice(dot + 1)] as const;
 };
 
-const CP0_NAMES: Record<number, string> = { 8: 'BadVAddr', 9: 'Count', 11: 'Compare', 12: 'Status', 13: 'Cause', 14: 'EPC' };
+const CP0_NAMES = REGISTERS.cp0.names;
 
 /** The bits hi to lo of a word as a field. */
 const cut = (b: Bits, name: string, hi: number, lo: number, kind: FieldKind, note: string): Field =>

@@ -14,7 +14,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { EXAMPLES } from '../src/lib/examples.ts';
+import { EXAMPLES } from '../src/isa/mips32/examples.ts';
 
 const frontend = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = join(frontend, '..');

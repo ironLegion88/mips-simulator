@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { bin, hex, TEXT_BASE, u32 } from '@/lib/format';
 import { EngineError } from '@/lib/engine';
-import { decode } from '@/lib/mips';
-import { engine, isStuckOn, setStuckOn, useStudio } from '@/lib/store';
+import { statement, uncommented } from '@/isa/derive';
+import { engine, isStuckOn, setStuckOn, useIsa, useStudio } from '@/lib/store';
 import BitDecoder from '@/components/code/BitDecoder';
 import Page from '@/components/shell/Page';
 import Segmented from '@/components/ui/Segmented';
@@ -21,6 +21,7 @@ function download(name: string, text: string) {
 }
 
 export default function ConvertPage() {
+  const { decode, language } = useIsa();
   const storeSource = useStudio((s) => s.source);
   const fileName = useStudio((s) => s.fileName);
   const [dir, setDir] = useState<'asm' | 'dis'>('asm');
@@ -82,7 +83,7 @@ export default function ConvertPage() {
       const lines = r.assembly_code.split('\n');
       setDisOut(words.map((w, i) => ({ word: w, text: lines[i] })));
     }).catch(() => { /* client decoding already shown */ });
-  }, [parsedHex, dir]);
+  }, [parsedHex, dir, decode]);
 
   const words = dir === 'asm' ? (result?.machine_code ?? []).map((m) => u32(parseInt(m.hex, 16))) : disOut.map((d) => d.word);
   const lineOf = (i: number) => (result ? result.address_map[String(TEXT_BASE + i * 4)] : undefined);
@@ -159,9 +160,9 @@ export default function ConvertPage() {
                   <tbody>
                     {words.map((w, i) => {
                       const line = lineOf(i);
-                      const from = line ? srcLines[line - 1]?.split('#')[0].trim() : '';
+                      const from = line ? uncommented(srcLines[line - 1] ?? '', language) : '';
                       const asmText = dir === 'asm' ? decode(w).text : disOut[i]?.text;
-                      const pseudo = dir === 'asm' && from && from.replace(/^[A-Za-z_][\w.]*:\s*/, '').split(/\s+/)[0] !== decode(w).mnemonic;
+                      const pseudo = dir === 'asm' && from && statement(from, language).split(/\s+/)[0] !== decode(w).mnemonic;
                       return (
                         <tr key={i} onClick={() => setSel(i)}
                           className={`border-b border-rule last:border-b-0 cursor-pointer has-[:focus-visible]:outline-2 -outline-offset-2 outline-(--focus) ${sel === i ? 'bg-control-tint' : 'hover:bg-paper'}`}>

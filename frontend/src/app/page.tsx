@@ -3,10 +3,9 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import NextInstruction from '@/components/code/NextInstruction';
-import DatapathFigure from '@/components/figure/DatapathFigure';
 import Inspector from '@/components/inspector/Inspector';
 import Page from '@/components/shell/Page';
-import { useStudio } from '@/lib/store';
+import { useIsa, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 
 const CodeEditor = dynamic(() => import('@/components/code/CodeEditor'), { ssr: false, loading: () => <div className="h-full bg-sheet" /> });
@@ -27,6 +26,7 @@ function Problems() {
 }
 
 export default function CodePage() {
+  const DatapathFigure = useIsa().figure.Component;
   const { decoded, act, ended, changeTick } = useMachine();
   return (
     // Phones read top to bottom: what happens next, the code, then the machine state.

@@ -1,10 +1,12 @@
 'use client';
 
 import { hex, STACK_TOP, TEXT_BASE } from '@/lib/format';
-import { lineForAddress } from '@/lib/store';
+import { uncommented } from '@/isa/derive';
+import { lineForAddress, useIsa } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 
 export default function Stack() {
+  const { language } = useIsa();
   const { sim, regs, live, assembled, sourceLines, changeTick } = useMachine();
   const sp = regs[29] >>> 0, fp = regs[30] >>> 0;
   const mem = sim?.memory_view ?? {};
@@ -48,7 +50,7 @@ export default function Stack() {
                   {was !== undefined && <span className="was ml-2 text-[11.5px]">{hex(was)}</span>}
                 </td>
                 <td className={`py-1 text-[12.5px] ${inUse ? 'text-ink-2' : ''}`}>
-                  {retLine ? <>return address → line {retLine} <span className="mono text-ink-3">{sourceLines[retLine - 1]?.trim().split('#')[0]}</span></> : inUse && v !== undefined && v !== 0 ? <span className="mono">{v | 0}</span> : ''}
+                  {retLine ? <>return address → line {retLine} <span className="mono text-ink-3">{uncommented(sourceLines[retLine - 1] ?? '', language)}</span></> : inUse && v !== undefined && v !== 0 ? <span className="mono">{v | 0}</span> : ''}
                 </td>
                 <td className="py-1 pr-3 text-right">
                   <span className="inline-flex gap-1">

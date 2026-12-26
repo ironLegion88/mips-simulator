@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { REG_NAMES } from '@/isa/mips32/decode';
 import { ENVIRONMENT, REGISTERS } from '@/isa/mips32/table.generated';
+import { registerName } from '@/isa/derive';
 import { segmentOf } from '@/lib/format';
-import { anyRegName, regRole } from '@/lib/mips';
 import { SYSCALLS } from '@/lib/reference';
 
 /**
@@ -12,7 +12,6 @@ import { SYSCALLS } from '@/lib/reference';
  */
 const expected = JSON.parse(readFileSync(new URL('../../../backend/tests/fixtures/mips32_machine.json', import.meta.url), 'utf8'));
 const address = (a: number) => `0x${a.toString(16).padStart(8, '0')}`;
-const files = Object.values(REGISTERS);
 
 describe('registers', () => {
   it('have the names and roles that the pages show', () => {
@@ -21,16 +20,10 @@ describe('registers', () => {
     expect(REGISTERS.cp0.names).toEqual(expected.names.cp0);
     expect(Object.values(REGISTERS.gpr.roles)).toEqual(expected.roles);
     expect(REG_NAMES).toEqual(expected.names.gpr);
-    expect(REG_NAMES.map((_, n) => regRole(n))).toEqual(expected.roles);
   });
 
   it('are called by the names that the pipeline notes use', () => {
-    const captions: string[] = [];
-    for (const { names, captions: long, timing_base } of files) {
-      if (timing_base !== null) Object.entries(names).forEach(([n, name]) => { captions[timing_base + Number(n)] = long[Number(n)] ?? name; });
-    }
-    expect(captions).toEqual(expected.captions);
-    expect(captions.map((_, n) => anyRegName(n))).toEqual(expected.captions);
+    expect(expected.captions.map((_: string, n: number) => registerName({ registers: REGISTERS }, n))).toEqual(expected.captions);
   });
 
   it('start with the values of a loaded program', () => {

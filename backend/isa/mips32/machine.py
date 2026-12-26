@@ -927,6 +927,7 @@ class MipsSimulator(MachineBase):
 
         # --- Return State Dictionary ---
         state_data = {
+            "isa": MODULE.id,
             "pc": self.pc,
             "registers": self.registers[:], # Return a copy
             "hi": self.hi,

@@ -1,14 +1,15 @@
 'use client';
 
 import { hex } from '@/lib/format';
-import { formatName, rtl } from '@/lib/mips';
+import { statement } from '@/isa/derive';
+import { useIsa } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 
 /** The instruction at the PC, or the one that stopped the program, set at display size: hierarchy by scale. */
 export default function NextInstruction() {
+  const { formatName, rtl, language } = useIsa();
   const { decoded, pc, pcLine, sourceLines, sim, ended } = useMachine();
-  const srcText = pcLine ? sourceLines[pcLine - 1]?.split('#')[0].trim() : null;
-  const asWritten = srcText && srcText.replace(/^\s*[A-Za-z_][\w.]*:\s*/, '');
+  const asWritten = pcLine ? statement(sourceLines[pcLine - 1] ?? '', language) : null;
   const expanded = decoded && asWritten && asWritten.split(/\s+/)[0] !== decoded.mnemonic;
   const stopped = ended && sim?.state === 'error';
 

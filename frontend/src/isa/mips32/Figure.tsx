@@ -1,7 +1,8 @@
 'use client';
 
-import type { Activation, Control, Decoded } from '@/lib/mips';
 import Sideways from '@/components/ui/Sideways';
+import type { FigureProps } from '../types';
+import type { SignalName } from './activate';
 
 const WIRES: Record<string, string> = {
   pc_im: 'M70 245 H110',
@@ -41,8 +42,6 @@ const JUNCTIONS: [string, number, number][] = [
   ['op_ctrl', 250, 125], ['pc4_badd', 570, 46], ['shift_in', 470, 322], ['rd2_dm', 484, 300], ['alu_wb', 650, 265],
 ];
 
-type Variant = 'compact' | 'full';
-
 /** Horizontal extent of each unit, so a narrow screen can scroll the step's subject into view. */
 const UNIT_X: Record<string, [number, number]> = {
   pc: [30, 70], add4: [110, 150], im: [110, 210], ctrl: [284, 376], regdst: [290, 304], reg: [330, 460], sext: [344, 436],
@@ -68,13 +67,13 @@ function Stub({ d, on, label, x, y, value }: { d: string; on: boolean; label: st
   );
 }
 
-export default function DatapathFigure({ decoded, act, ended, variant, inkKey, figureNo = 1 }: { decoded: Decoded | null; act: Activation | null; ended: boolean; variant: Variant; inkKey: number; figureNo?: number }) {
+export default function DatapathFigure({ decoded, act, ended, variant, inkKey, figureNo = 1 }: FigureProps) {
   const on = (u: string) => !!act?.units.has(u);
   const w = (id: string) => !!act?.wires.has(id);
   const full = variant === 'full';
-  const c: Control | null = act?.control ?? null;
-  const sig = (k: keyof Control) => (c ? String(c[k]) : '–');
-  const asserted = (k: keyof Control) => c?.[k] === 1;
+  const c = act?.control;
+  const sig = (k: SignalName) => (c ? String(c[k]) : '–');
+  const asserted = (k: SignalName) => c?.[k] === 1;
 
   // On a narrow screen, the units this step uses come into view
   const xs = act ? [...act.units].filter((u) => !ALWAYS.has(u)).flatMap((u) => UNIT_X[u] ?? []) : [];
@@ -172,7 +171,7 @@ export default function DatapathFigure({ decoded, act, ended, variant, inkKey, f
             {act.values.rs && <text x={516} y={207} textAnchor="middle" className="val">{act.values.rs}</text>}
             {act.values.imm && <text x={300} y={384} textAnchor="middle" className="val">{act.values.imm}</text>}
             {act.values.alu && <text x={655} y={256} textAnchor="middle" className="val" style={{ fontSize: 10 }}>{act.values.alu}</text>}
-            {act.values.rt && decoded && (decoded.klass === 'store') && <text x={600} y={344} textAnchor="middle" className="val">{act.values.rt}</text>}
+            {act.values.rt && w('rd2_dm') && <text x={600} y={344} textAnchor="middle" className="val">{act.values.rt}</text>}
             {act.values.mem && <text x={745} y={336} textAnchor="middle" className="val">reads {act.values.mem}</text>}
             {act.values.wb && <text x={258} y={290} textAnchor="end" className="val">$ra ← {act.values.wb}</text>}
             {act.values.next && <text x={24} y={322} className="val">next {act.values.next}</text>}

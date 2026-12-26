@@ -42,11 +42,13 @@ gh run download <run id> -n page-pictures -D tests/pages/reference
 ## Layout
 
 - `src/app/`: one route per view: `/` (Code), `/datapath`, `/memory`, `/profile`, `/convert` and `/learn`
-- `src/components/`: the shell and navigation, the code editor, the datapath and pipeline figures, and the inspector panels
+- `src/components/`: the shell and navigation, the code editor, the pipeline figure, and the inspector panels
 - `src/lib/engine/`: `types.ts` is the interface to the simulator and the rules it keeps; `browser.ts` implements it with a Web Worker (`worker.mjs`), `http.ts` with the backend's REST and Socket.IO API
 - `src/lib/store.ts`: the zustand store that holds the editor buffer, machine state and settings
 - `src/lib/types.ts`: TypeScript types for the state the backend returns
 - `src/lib/useMachine.ts`: the hook components use to read data derived from that state
-- `src/lib/mips.ts`, `format.ts`, `examples.ts`, `reference.ts`: instruction decoding and the datapath model, number formatting, the example programs, and the instruction and syscall reference
+- `src/isa/`: `types.ts` is everything the pages need to know of an instruction set, `index.ts` finds one by its id, and `derive.ts` works out names and the instruction reference from its data; components get theirs with `useIsa()`
+- `src/isa/mips32/`: MIPS32: `decode.ts` reads an instruction word, `activate.ts` works out what the datapath does with it, `Figure.tsx` draws that, `language.ts` colours the editor, `examples.ts` holds the example programs, and `table.generated.ts` comes from `isa/mips32/`
+- `src/lib/format.ts`, `reference.ts`: number formatting; the syscalls and the differences from MARS
 
 Colours, type and spacing follow [`DESIGN.md`](../DESIGN.md); the tokens live in `src/app/globals.css`.

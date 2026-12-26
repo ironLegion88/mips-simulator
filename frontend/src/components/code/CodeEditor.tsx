@@ -5,12 +5,12 @@ import Editor, { loader, type Monaco, type OnMount } from '@monaco-editor/react'
 // Served from /public/monaco (copied from node_modules by scripts/copy-monaco.mjs), never a CDN.
 loader.config({ paths: { vs: `${process.env.NEXT_PUBLIC_BASE_PATH}/monaco/vs` } });
 import { useEffect, useRef, useState } from 'react';
-import { useStudio, isLive, lineForAddress } from '@/lib/store';
-import { REF_BY_MN } from '@/lib/reference';
-import { REG_NAMES, regRole } from '@/lib/mips';
+import { referenceOf, statement } from '@/isa/derive';
+import type { IsaModule } from '@/isa/types';
+import { useIsa, useStudio, isLive, lineForAddress } from '@/lib/store';
 
 type Ed = Parameters<OnMount>[0];
-let languageReady = false;
+const languagesReady = new Set<string>();
 
 function cssVar(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -58,47 +58,33 @@ function defineThemes(monaco: Monaco) {
   monaco.editor.defineTheme('plate', mk(dark ? 'vs-dark' : 'vs'));
 }
 
-function setupLanguage(monaco: Monaco) {
-  if (languageReady) return;
-  languageReady = true;
-  monaco.languages.register({ id: 'mips' });
-  monaco.languages.setMonarchTokensProvider('mips', {
-    tokenizer: {
-      root: [
-        [/#.*$/, 'comment'],
-        [/^\s*[A-Za-z_][\w.]*:/, 'type.identifier'],
-        [/^\s*(\.[a-z]+)/, 'directive'],
-        [/^\s*([a-z][a-z0-9.]*)/, 'keyword'],
-        [/\.[a-z]+/, 'directive'],
-        [/\$[a-z0-9]+/, 'variable'],
-        [/-?0x[0-9a-fA-F]+/, 'number'],
-        [/-?\d+(\.\d+)?/, 'number'],
-        [/"([^"\\]|\\.)*"/, 'string'],
-        [/'([^'\\]|\\.)'/, 'string'],
-        [/[(),]/, 'delimiter'],
-        [/[A-Za-z_]\w*/, 'identifier'],
-      ],
-    },
-  });
-  monaco.languages.setLanguageConfiguration('mips', { comments: { lineComment: '#' } });
-  monaco.languages.registerHoverProvider('mips', {
+/** Teaches the editor a language: its colours, its comments, and what registers and instructions are when the pointer rests on them. */
+function setupLanguage(monaco: Monaco, { language, table, registers: { gpr } }: IsaModule) {
+  const { id, comment, tokens } = language;
+  if (languagesReady.has(id)) return;
+  languagesReady.add(id);
+  const reference = new Map(referenceOf(table).map((r) => [r.mn, r]));
+  monaco.languages.register({ id });
+  monaco.languages.setMonarchTokensProvider(id, tokens);
+  monaco.languages.setLanguageConfiguration(id, { comments: { lineComment: comment } });
+  monaco.languages.registerHoverProvider(id, {
     provideHover(model, position) {
       const word = model.getWordAtPosition(position);
       const line = model.getLineContent(position.lineNumber);
-      const before = line.slice(0, word?.startColumn ? word.startColumn - 1 : 0);
-      if (before.endsWith('$') && word) {
-        const name = '$' + word.word;
-        const n = REG_NAMES.indexOf(name);
-        if (n >= 0) return { contents: [{ value: `**${name}** · register ${n}` }, { value: regRole(n) }] };
+      if (word) {
+        // A sign in front of a register's name is no part of the word for the editor
+        const upTo = line.slice(0, word.endColumn - 1);
+        const register = Object.entries(gpr.names).find(([, name]) => name.endsWith(word.word) && upTo.endsWith(name));
+        if (register) return { contents: [{ value: `**${register[1]}** · register ${register[0]}` }, { value: gpr.roles[Number(register[0])] }] };
       }
-      const m = line.replace(/#.*/, '').match(/^\s*(?:[A-Za-z_][\w.]*:\s*)?([a-z][a-z0-9.]*)/);
-      if (!m) return null;
-      const startCol = line.indexOf(m[1]) + 1;
-      if (position.column < startCol || position.column > startCol + m[1].length) return null;
-      const ref = REF_BY_MN.get(m[1]);
+      const mn = statement(line, language).match(/^[a-z][a-z0-9.]*/)?.[0];
+      if (!mn) return null;
+      const startCol = line.indexOf(mn) + 1;
+      if (position.column < startCol || position.column > startCol + mn.length) return null;
+      const ref = reference.get(mn);
       if (!ref) return null;
       return {
-        range: new monaco.Range(position.lineNumber, startCol, position.lineNumber, startCol + m[1].length),
+        range: new monaco.Range(position.lineNumber, startCol, position.lineNumber, startCol + mn.length),
         contents: [
           { value: `\`${ref.syntax}\` · ${ref.format === 'pseudo' ? 'pseudo-instruction' : ref.format + '-format'}` },
           { value: ref.does + (ref.note ? `\n\n${ref.note}` : '') },
@@ -109,6 +95,7 @@ function setupLanguage(monaco: Monaco) {
 }
 
 export default function CodeEditor() {
+  const isa = useIsa();
   const source = useStudio((s) => s.source);
   const problems = useStudio((s) => s.problems);
   const breakpoints = useStudio((s) => s.breakpoints);
@@ -190,11 +177,11 @@ export default function CodeEditor() {
 
   return (
     <Editor
-      language="mips"
+      language={isa.language.id}
       theme="plate"
       value={source}
       onChange={onChange}
-      beforeMount={(m) => { setupLanguage(m); defineThemes(m); }}
+      beforeMount={(m) => { setupLanguage(m, isa); defineThemes(m); }}
       onMount={onMount}
       loading={<div className="h-full grid place-items-center text-ink-3 text-[13px]">Opening the editor…</div>}
       options={{

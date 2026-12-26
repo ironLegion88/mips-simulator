@@ -7,8 +7,7 @@ import {
   BookOpen, ArrowRightLeft, CodeXml, Cpu, Gauge, MemoryStick, Moon, Pause, Play, RotateCcw,
   StepBack, StepForward, Sun, X, CircleAlert, Info, FilePlus,
 } from 'lucide-react';
-import { useStudio, isLive, lineForAddress } from '@/lib/store';
-import { EXAMPLES } from '@/lib/examples';
+import { useIsa, useStudio, isLive, lineForAddress } from '@/lib/store';
 import { wanted } from '@/lib/format';
 
 const MODES = [
@@ -116,6 +115,7 @@ function Notice({ kind, text, children }: { kind: 'error' | 'info'; text: string
 const focusContent = () => document.getElementById('content')?.focus({ preventScroll: true });
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
+  const { examples } = useIsa();
   const path = usePathname();
   const started = useRef(false);
   const fileName = useStudio((s) => s.fileName);
@@ -186,7 +186,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               className="appearance-none h-9 pl-3 pr-8 rounded-lg border border-transparent hover:border-edge bg-transparent mono text-[13px] text-ink cursor-pointer max-w-[46vw]"
             >
               {!exampleId && <option value="">{fileName}</option>}
-              {EXAMPLES.map((x) => <option key={x.id} value={x.id}>{x.file}  ·  {x.title}</option>)}
+              {examples.map((x) => <option key={x.id} value={x.id}>{x.file}  ·  {x.title}</option>)}
             </select>
             <span aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 left-0 right-7 flex items-center pl-3 mono text-[13px] text-ink bg-paper rounded-lg truncate">{fileName}</span>
             <svg className="pointer-events-none absolute right-2.5 text-ink-3" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>

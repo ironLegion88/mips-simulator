@@ -1,15 +1,7 @@
-export interface Example {
-  id: string;
-  title: string;
-  file: string;
-  topic: 'Procedures & stack' | 'Basics' | 'Memory & cache' | 'Pipeline' | 'Floating point' | 'Console I/O';
-  level: 'Start here' | 'Core' | 'Deeper';
-  summary: string;
-  watch: string;
-  mode: 'Code' | 'Datapath' | 'Memory' | 'Profile';
-  source: string;
-  breakpoints: number[];
-}
+import type { Example } from '../types';
+
+/** The text of a new program. */
+export const NEW_FILE = '# untitled.s\n.text\nmain:\n    \n    li    $v0, 10\n    syscall\n';
 
 function lines(...rows: string[]) { return rows.join('\n') + '\n'; }
 function bp(source: string, ...needles: string[]): number[] {

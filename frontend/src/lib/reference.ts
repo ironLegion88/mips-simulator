@@ -1,26 +1,3 @@
-import { MIPS32 } from '@/isa/mips32/table.generated';
-
-export interface RefEntry {
-  mn: string;
-  syntax: string;
-  format: 'R' | 'I' | 'J' | 'FR' | 'FI' | 'pseudo';
-  group: 'Arithmetic' | 'Logic & shifts' | 'Compare' | 'Memory' | 'Branch & jump' | 'Multiply & divide' | 'Floating point' | 'System' | 'Pseudo';
-  does: string;
-  note?: string;
-}
-
-/** The Learn page's instruction reference: every table entry with a `does` line, in table order. */
-export const REFERENCE: RefEntry[] = MIPS32.instructions.filter((x) => x.does).map((x) => ({
-  mn: x.name,
-  syntax: `${x.name} ${x.syntax}`.trim(),
-  format: x.kind === 'pseudo' ? 'pseudo' : (MIPS32.formats[x.format ?? ''].family as RefEntry['format']),
-  group: x.group as RefEntry['group'],
-  does: x.does ?? '',
-  note: x.note ?? undefined,
-}));
-
-export const REF_BY_MN = new Map(REFERENCE.map((r) => [r.mn, r]));
-
 export const SYSCALLS: { code: number; name: string; args: string; result: string }[] = [
   { code: 1, name: 'print_int', args: '$a0 = integer', result: '' },
   { code: 2, name: 'print_float', args: '$f12 = float', result: '' },

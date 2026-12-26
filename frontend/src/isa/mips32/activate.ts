@@ -1,44 +1,28 @@
-import { hex, s32, u32 } from './format';
-import { REG_NAMES, type Decoded } from '@/isa/mips32/decode';
+/*
+ * The single-cycle datapath of MIPS32: which units, wires and control signals each instruction uses.
+ */
+import { hex, s32, u32 } from '../../lib/format';
+import type { Activation as Path, Signal, StageUse } from '../types';
+import { REG_NAMES, type Decoded } from './decode';
 
-// The decoder lives with the generated instruction table; these names keep existing imports working.
-export { REG_NAMES, decode, formatName, rtl } from '@/isa/mips32/decode';
-export type { Decoded, Field, FieldKind, PathClass } from '@/isa/mips32/decode';
+export const SIGNALS = [
+  { name: 'RegDst', does: 'write rd (1) or rt (0)' },
+  { name: 'ALUSrc', does: 'ALU input B is the immediate (1) or a register (0)' },
+  { name: 'MemtoReg', does: 'write back memory data (1) or the ALU result (0)' },
+  { name: 'RegWrite', does: 'the register file is written' },
+  { name: 'MemRead', does: 'data memory is read' },
+  { name: 'MemWrite', does: 'data memory is written' },
+  { name: 'Branch', does: 'a taken branch may replace PC + 4' },
+  { name: 'Jump', does: 'the jump target replaces PC + 4' },
+  { name: 'ALUOp', does: 'tells ALU control which operation family' },
+] as const;
 
-/** Register numbers as the timing model reports them: 0–31 GPRs, 32–63 $f0–$f31, 64 HI, 65 LO, 66 FCC. */
-export function anyRegName(n: number): string {
-  if (n < 32) return REG_NAMES[n] ?? `$${n}`;
-  if (n < 64) return `$f${n - 32}`;
-  return ({ 64: 'HI', 65: 'LO', 66: 'the FP condition flag' } as Record<number, string>)[n] ?? `register ${n}`;
-}
+export type SignalName = (typeof SIGNALS)[number]['name'];
+type Control = Record<Exclude<SignalName, 'ALUOp'>, Signal> & { ALUOp: string };
 
-export function regRole(n: number): string {
-  if (n === 0) return 'always zero';
-  if (n === 1) return 'assembler temporary';
-  if (n <= 3) return 'result';
-  if (n <= 7) return 'argument';
-  if (n <= 15 || n === 24 || n === 25) return 'temporary';
-  if (n <= 23) return 'saved';
-  if (n <= 27) return 'kernel';
-  return ['global pointer', 'stack pointer', 'frame pointer', 'return address'][n - 28];
-}
-
-/* ---------------- Single-cycle datapath model ---------------- */
-
-export type Signal = 0 | 1 | 'X';
-export interface Control {
-  RegDst: Signal; ALUSrc: Signal; MemtoReg: Signal; RegWrite: Signal;
-  MemRead: Signal; MemWrite: Signal; Branch: Signal; Jump: Signal; ALUOp: string;
-}
-
-export interface Activation {
-  units: Set<string>;
-  wires: Set<string>;
+export interface Activation extends Path {
   control: Control;
-  nextPc: number;
-  taken: boolean | null;
   values: Partial<Record<'rs' | 'rt' | 'imm' | 'alu' | 'mem' | 'next' | 'wb', string>>;
-  caption: string;
 }
 
 const COMMON_UNITS = ['pc', 'add4', 'im', 'ctrl', 'pcsrc'];
@@ -163,7 +147,7 @@ export function activate(d: Decoded, pc: number, regs: number[], readMem?: (addr
     }
     case 'jump': case 'jal': {
       wires.add('jump');
-      control = ctl({ RegDst: 'X', MemtoReg: 'X', Jump: 1, RegWrite: d.klass === 'jal' ? 1 : 0, ALUOp: 'X' as unknown as string });
+      control = ctl({ RegDst: 'X', MemtoReg: 'X', Jump: 1, RegWrite: d.klass === 'jal' ? 1 : 0, ALUOp: 'X' });
       nextPc = u32(((pc + 4) & 0xf0000000) | (d.target << 2));
       if (d.klass === 'jal') { add(['reg'], ['dst_reg']); values.wb = hex(pc + 4); }
       caption = d.klass === 'jal'
@@ -234,7 +218,7 @@ export function activate(d: Decoded, pc: number, regs: number[], readMem?: (addr
 }
 
 /** Resources an instruction uses, for the textbook's multi-cycle pipeline glyphs. */
-export function stageUse(d: Decoded) {
+export function stageUse(d: Decoded): StageUse {
   const writes = ['rtype', 'shift', 'itype', 'lui', 'load', 'jal', 'jalr', 'mfhilo'].includes(d.klass);
   const reads = !['jump', 'jal', 'nop', 'lui', 'syscall'].includes(d.klass);
   const mem = ['load', 'store', 'fpload', 'fpstore'].includes(d.klass);
