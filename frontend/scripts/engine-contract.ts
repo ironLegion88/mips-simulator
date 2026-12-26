@@ -1,12 +1,16 @@
 /*
  * The rules in src/lib/engine/types.ts, as checks that any Engine must pass. check-http-engine.ts runs
- * them against the Python server.
+ * them against the Python server, check-browser-engine.mjs in Chrome.
  */
 import assert from 'assert/strict';
 import { EngineError, type Engine, type EngineStatus } from '../src/lib/engine/types';
 import type { SimState } from '../src/lib/types';
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Runs one check. One that waits for an answer which never comes fails too. */
+export const limited = (check: () => Promise<void>, seconds = 90) =>
+  Promise.race([check(), sleep(seconds * 1000).then(() => { throw new Error(`not finished after ${seconds} s`); })]);
 
 export const PROGRAMS = {
   endless: 'main:\n    addi $t0, $t0, 1\n    j main\n',
@@ -66,10 +70,12 @@ export async function refusal(request: Promise<unknown>, kind: EngineError['kind
 /** quiet: how long, in ms, a state that should not arrive could take to turn up. */
 export const contract: { name: string; check: (make: () => Engine, quiet: number) => Promise<void> }[] = [
   {
-    name: 'requests made while starting wait, and all are answered in order',
+    name: 'requests made while starting, or before, wait, and all are answered in order',
     check: async (make) => {
-      const client = new Client(make());
-      const { engine } = client;
+      const engine = make();
+      const early = engine.memory(0x10010000, 4); // a page may ask before anyone has started the engine
+      const client = new Client(engine);
+      assert.equal((await early).words.length, 4);
       const answered: number[] = [];
       const requests: (() => Promise<unknown>)[] = [
         () => engine.assemble(PROGRAMS.brief + '# a comment\n'.repeat(3000)), () => engine.memory(0x10010000, 4), () => engine.state(),
@@ -77,7 +83,7 @@ export const contract: { name: string; check: (make: () => Engine, quiet: number
       ];
       await Promise.all([...requests, ...requests, ...requests].map((ask, i) => ask().then(() => answered.push(i))));
       assert.deepEqual(answered, [...answered.keys()]);
-      assert.deepEqual(client.statuses.map((s) => s.phase), ['starting', 'ready']);
+      assert.deepEqual([...new Set(client.statuses.map((s) => s.phase))], ['starting', 'ready']);
       engine.dispose();
     },
   },

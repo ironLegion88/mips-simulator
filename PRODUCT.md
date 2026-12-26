@@ -45,7 +45,7 @@ It runs in the browser with nothing to install. Unlike ISA-level simulators such
 Fixed constraints:
 
 - **MARS/SPIM compatible:** syscalls 1–17, assembler directives and pseudo-instruction expansion follow MARS/SPIM conventions.
-- **Server-side simulator:** the Python/Flask backend assembles and simulates. The Next.js frontend is a client that uses REST for static operations and WebSockets (Flask-SocketIO) for live execution streams.
+- **One simulator, in Python:** it assembles and simulates inside the page, in a Web Worker, so the app needs no server and a program never leaves the browser. The same code runs behind Flask (REST and WebSockets) for development. The frontend reaches either through one interface and never simulates by itself.
 - **Free-tier hosting:** it must run on free student hosting. The proposal names Netlify (frontend) and Heroku (backend); the specific host is still open.
 
 Capabilities today (`README.md` lists them in full):

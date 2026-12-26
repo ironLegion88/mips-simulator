@@ -13,7 +13,7 @@ import http from 'http';
 import net, { type AddressInfo } from 'net';
 import { join } from 'path';
 import { HttpEngine } from '../src/lib/engine/http';
-import { Client, contract, PROGRAMS, refusal, sleep } from './engine-contract';
+import { Client, contract, limited, PROGRAMS, refusal, sleep } from './engine-contract';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const PYTHON = process.env.PYTHON
@@ -87,7 +87,7 @@ async function through(server: Server, network: Network) {
 const failures: string[] = [];
 let passed = 0;
 async function check(name: string, body: () => Promise<void>) {
-  try { await body(); passed++; } catch (e) { failures.push(`${name}\n    ${(e as Error).message.replace(/\n/g, '\n    ')}`); }
+  try { await limited(body); passed++; } catch (e) { failures.push(`${name}\n    ${(e as Error).message.replace(/\n/g, '\n    ')}`); }
 }
 
 const NETWORKS: Network[] = [

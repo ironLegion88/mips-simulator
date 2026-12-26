@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { bin, hex, TEXT_BASE, u32 } from '@/lib/format';
+import { EngineError } from '@/lib/engine';
 import { decode } from '@/lib/mips';
 import { engine, useStudio } from '@/lib/store';
 import BitDecoder from '@/components/code/BitDecoder';
@@ -39,6 +40,13 @@ export default function ConvertPage() {
   const [sel, setSel] = useState(0);
   const [hexIn, setHexIn] = useState('0x23BDFFF8\n0xAFBF0004\n0xAFA40000\n0x28880002\n0x11000003');
   const [disOut, setDisOut] = useState<{ word: number; text: string }[]>([]);
+  // A text the simulator could not answer for is sent again when the simulator is back
+  const ready = useStudio((s) => s.engineStatus.phase === 'ready');
+  const unanswered = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (ready && unanswered.current) { unanswered.current = false; setAttempt((n) => n + 1); }
+  }, [ready]);
 
   useEffect(() => {
     if (dir !== 'asm') return;
@@ -47,10 +55,15 @@ export default function ConvertPage() {
         const r = await engine.assemble(src);
         setResult(r); setError(null);
         setSel((s) => Math.min(s, Math.max(0, r.machine_code.length - 1)));
-      } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+      } catch (e) {
+        const stopped = e instanceof EngineError && e.kind === 'stopped';
+        unanswered.current = e instanceof EngineError && e.kind !== 'refused' && !e.begun;
+        if (stopped && e.begun) setError('The simulator was assembling this text when it was stopped, so it has not tried again. Edit the text to try once more.');
+        else setError(stopped ? null : e instanceof Error ? e.message : String(e)); // the shell shows that it stopped
+      }
     }, 350);
     return () => clearTimeout(t);
-  }, [src, dir]);
+  }, [src, dir, attempt]);
 
   const parsedHex = useMemo(() => hexIn.split(/[\s,]+/).map((t) => t.trim()).filter(Boolean).map((t) => {
     const clean = t.toLowerCase().replace(/^0x/, '');

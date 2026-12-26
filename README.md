@@ -24,7 +24,7 @@
 
 Most MIPS simulators show you the registers after an instruction runs. Opcodile shows you *why* they changed: which wires of the datapath carried the instruction, which pipeline stage stalled and for how long, which cache access missed. You can step backward, change forwarding or the branch predictor, and watch the same program play out again.
 
-It's a web app built for people learning computer architecture on their own: a Python backend does the simulating and a Next.js frontend draws what happened.
+It's a web app built for people learning computer architecture on their own. The simulator is written in Python and runs inside the page, so there is no server to set up and nothing you write leaves your browser; a Next.js frontend draws what happened.
 
 ## Features
 
@@ -89,41 +89,44 @@ Three things differ from MARS 4.5 on purpose. The app says so where each one com
 
 ## Quick start
 
-You need Python 3.9+ and Node.js 18.18+ (tested with Python 3.13 and Node 22).
+You need Node.js 20.6 or later (tested with Node 22).
 
 ```bash
 git clone https://github.com/ironLegion88/opcodile.git
-cd opcodile
-
-# Backend, from the repo root
-python -m venv backend/venv
-source backend/venv/bin/activate          # Windows: backend\venv\Scripts\activate
-pip install -r backend/requirements.txt
-python -m backend.app                      # serves http://127.0.0.1:5001
-```
-
-In a second terminal:
-
-```bash
-cd frontend
+cd opcodile/frontend
 npm install
 npm run dev                                # serves http://localhost:3000
 ```
 
-Open <http://localhost:3000>, pick an example from **Learn**, and press F5.
+Open <http://localhost:3000>, pick an example from **Learn**, and press F5. The simulator takes a few seconds to start; the editor works meanwhile. After changing the Python code in `backend/`, run `npm run engine` and reload the page.
 
-The frontend talks to `http://127.0.0.1:5001` unless you set `NEXT_PUBLIC_API_URL`. The backend accepts requests from `localhost:3000` and `127.0.0.1:3000`; change the CORS origins in `backend/app.py` to serve the UI from elsewhere.
+### With the Flask backend
+
+The same simulator also runs as a local server with a REST and Socket.IO API, which is faster for long programs and easier to debug. You need Python 3.9 or later (tested with 3.13).
+
+```bash
+# From the repo root
+python -m venv backend/venv
+source backend/venv/bin/activate          # Windows: backend\venv\Scripts\activate
+pip install -r backend/requirements.txt
+python -m backend.app                      # serves http://127.0.0.1:5001
+
+# In a second terminal, from frontend/
+npm run dev:http                           # the app, using that server
+```
+
+`NEXT_PUBLIC_ENGINE=http` makes `npm run build` use the server too. The app looks for it at `http://127.0.0.1:5001` unless you set `NEXT_PUBLIC_API_URL`. The server accepts requests from `localhost:3000` and `127.0.0.1:3000`; change `ORIGINS` in `backend/app.py` to serve the app from elsewhere. It holds one machine, which every page that uses it shares.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  subgraph Browser["Browser (Next.js)"]
-    UI["Code · Datapath · Memory<br/>Profile · Convert · Learn"] --> Store["zustand store"]
-    Store --> API["engine/<br/>REST + Socket.IO"]
-  end
-  API <--> Flask["Flask API<br/>backend/app.py"]
-  Flask --> Session["Session: requests and runs<br/>backend/session.py"]
+  UI["Next.js app<br/>Code · Datapath · Memory<br/>Profile · Convert · Learn"] --> Store["zustand store"]
+  Store --> Engine["Engine interface<br/>frontend/src/lib/engine/"]
+  Engine --> Worker["Web Worker<br/>Python in WebAssembly (Pyodide)"]
+  Engine -. "npm run dev:http" .-> Flask["Flask API<br/>backend/app.py"]
+  Worker --> Session["Session: requests and runs<br/>backend/session.py"]
+  Flask --> Session
   Session --> Asm["Preprocessor<br/>+ assembler"]
   Session --> Dis["Disassembler"]
   Session --> Sim["Functional simulator<br/>MMU · FPU · CP0 · file system"]
@@ -155,7 +158,7 @@ frontend/src/
   isa/mips32/             generated table and the decoder built on it
   app/                    routes: / (Code), datapath, memory, profile, convert, learn
   components/             editor, inspector, datapath and pipeline figures, app shell
-  lib/                    engine/ (the interface to the simulator and its HTTP client), store, decoding helpers, examples, reference
+  lib/                    engine/ (the interface to the simulator; in a Web Worker or over HTTP), store, decoding helpers, examples, reference
 docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format
 ```
 
@@ -174,6 +177,7 @@ npx tsc --noEmit                    # type-check
 npx tsc -p scripts/tsconfig.isa.json && node .isa-check/scripts/check-isa-golden.js   # decoder vs golden words
 npx tsc -p scripts/tsconfig.engine.json && node .engine-check/scripts/check-http-engine.js   # client vs live servers
 node scripts/copy-engine.mjs && node scripts/check-core.mjs   # the core in Pyodide vs the reference traces and CPython
+npx tsc -p scripts/tsconfig.engine-web.json && node scripts/check-browser-engine.mjs   # the browser engine, in Chrome
 npm run lint
 npm run build                       # fails on type or lint errors too
 ```

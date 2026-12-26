@@ -8,7 +8,7 @@ import type { AssembleResult, SimConfig, SimState } from '../types';
  * 2. After load, reset or pause resolves, no state of an earlier run arrives.
  * 3. onState delivers exactly one state that is not "running" for each run, unless one of those three
  *    calls ended the run.
- * 4. Requests made while the engine is starting wait for it.
+ * 4. Requests made while the engine is starting, or before start(), wait for it.
  * 5. A request the engine refuses rejects with an EngineError. A reply that carries a state resolves,
  *    even if that state is an error.
  * 6. On failure, restart() or dispose(), every request without an answer rejects.
@@ -64,5 +64,8 @@ export interface MemoryWindow { base: number; words: number[] }
  * it answered.
  */
 export class EngineError extends Error {
+  /** Of a stopped request: the engine was working on it, so to ask again may stop the engine again. */
+  begun = false;
+
   constructor(public kind: 'refused' | 'unreachable' | 'stopped', message: string, public status?: number, public body?: unknown) { super(message); }
 }

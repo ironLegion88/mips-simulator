@@ -1,4 +1,4 @@
-import { io, type Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
 import type { AssembleResult, SimConfig, SimState } from '../types';
 import { EngineError, type DisassembleResult, type Engine, type EngineEvents, type EngineStatus, type MemoryWindow } from './types';
 
@@ -35,6 +35,15 @@ export class HttpEngine implements Engine {
     if (this.on) return;
     this.on = on;
     this.setStatus({ phase: 'starting' });
+    void this.probe();
+    void this.connect();
+  }
+
+  /** Until the socket is there, a run is polled. */
+  private async connect() {
+    // Loaded here so that a build for the browser engine does not contain it
+    const { io } = await import('socket.io-client');
+    if (!this.on) return;
     this.socket = io(this.origin, { transports: ['websocket', 'polling'], reconnectionDelayMax: 4000 });
     this.socket.on('state_update', (s: SimState) => { this.lastPush = Date.now(); this.deliver(s); });
     this.socket.on('disconnect', (reason) => {
@@ -47,7 +56,6 @@ export class HttpEngine implements Engine {
       this.socketLost = false;
       void this.probe(true); // the server may have restarted, and then it holds nothing
     });
-    void this.probe();
   }
 
   /** Connects again. A run in progress belongs to the server and goes on. */
