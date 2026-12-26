@@ -56,6 +56,21 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+test('the hints in empty text boxes are as dark as the quietest text', async ({ page }) => {
+  for (const [path, box] of [['/learn', 'mnemonic or what it does'], ['/memory', '0x10010000']]) {
+    for (const theme of ['light', 'dark']) {
+      await page.goto(`${path}?theme=${theme}`);
+      const [hint, quiet] = await page.getByPlaceholder(box).evaluate((el) => {
+        const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'color: var(--ink-3)' }));
+        const colours = [getComputedStyle(el, '::placeholder').color, getComputedStyle(probe).color];
+        probe.remove();
+        return colours;
+      });
+      expect(hint, `${path}, ${theme}`).toBe(quiet);
+    }
+  }
+});
+
 test('long output and long lists of errors can be read with the keyboard', async ({ page }) => {
   await draft(page, `.data
 row: .asciiz "a line of output\\n"
