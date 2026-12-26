@@ -49,6 +49,8 @@ describe('memory', () => {
     ];
     for (const [address, name] of regions) expect(segmentOf(address)).toBe(name);
     expect(segmentOf(HEAP_BASE - 4)).toBe('.data');
+    expect(segmentOf(0x10008000)).toBe('.data'); // where $gp points
+    expect(segmentOf(0x10000000 - 4)).toBe('.text');
     expect(segmentOf(KERNEL_BASE - 4)).toBe('stack');
     expect(segmentOf(MMIO_BASE - 4)).toBe('kernel');
   });
