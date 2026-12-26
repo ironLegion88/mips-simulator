@@ -437,7 +437,8 @@ class MipsSimulator:
         self.text_segment = bytearray(b"".join(word.to_bytes(4, "little") for word in words))
         self.data_segment = bytearray(data)
         self.memory.update(enumerate(self.text_segment, base_text))
-        self.memory.update(enumerate(self.data_segment, base_data))
+        # Memory that was never written reads as zero, so a large .space costs nothing
+        self.memory.update((base_data + i, byte) for i, byte in enumerate(self.data_segment) if byte)
         self.registers[28] = GLOBAL_POINTER # $gp
         self.registers[29] = STACK_START # $sp
         self.state = "loaded" # Ready to run/step
