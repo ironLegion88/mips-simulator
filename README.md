@@ -148,8 +148,8 @@ The assembler, disassembler and simulator are written from scratch in Python. Ev
 ## Project layout
 
 ```text
-isa/mips32/               instructions.toml, the instruction table; generated table.json and golden.json
-tools/                    gen_isa.py generates the instruction tables from it; traces.py records and compares traces; session_script.py prints the answer to every kind of request
+isa/mips32/               instructions.toml, the instruction table; registers.toml; environment.toml, the memory map, exceptions and syscalls; generated table.json and golden.json
+tools/                    gen_isa.py generates the tables that the code reads from them; traces.py records and compares traces; session_script.py prints the answer to every kind of request
 conformance/mips32/       programs for every documented machine choice, and reference traces of all test programs
 backend/
   isa/                    generated _table.py, bit-field helpers, semantics.py (one function per instruction)
@@ -181,7 +181,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs these checks on
 
 ```bash
 # Backend, from the repo root with the venv active
-python tools/gen_isa.py --check     # the generated instruction tables match instructions.toml
+python tools/gen_isa.py --check     # the generated tables match the TOML files
 python -m pytest backend/tests
 
 # Frontend, from frontend/

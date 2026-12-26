@@ -1,0 +1,86 @@
+# The register files of MIPS32 as this simulator has them. Like instructions.toml, nothing reads this
+# at run time: `python tools/gen_isa.py` checks it and writes it into the generated tables.
+#
+# Schema
+# ------
+# [[file]]
+#   id            the name used by operand types and by "file.register" in instructions.toml. The
+#                 general-purpose file is "gpr" in every instruction set: the timing model decides by
+#                 it whether a jump needs a register in ID.
+#   count, width  how many register numbers there are, and the bits in each register
+#   names         the names in assembly and on the pages: one for every number, or, in a file where
+#                 only some numbers exist, a table from number to name
+#   numeric       what comes before the number where a register is written by number: "$" for $8
+#   zero          the register that always reads 0
+#   timing_base   the number the pipeline model gives to register 0; the others follow it. A file
+#                 without one is not tracked for hazards and forwarding.
+#   at_reset      values a register holds in a new machine, where that is not 0
+#   at_load       values set when a program is loaded, but not by a reset without one
+#   pointers      registers that the pages mark in memory: global, stack and frame
+#   captions      longer names for the sentences about hazards
+#   roles         what a register is for, by number or by a range of numbers
+
+[[file]]
+id = "gpr"
+count = 32
+width = 32
+names = ["$zero", "$at", "$v0", "$v1", "$a0", "$a1", "$a2", "$a3",
+         "$t0", "$t1", "$t2", "$t3", "$t4", "$t5", "$t6", "$t7",
+         "$s0", "$s1", "$s2", "$s3", "$s4", "$s5", "$s6", "$s7",
+         "$t8", "$t9", "$k0", "$k1", "$gp", "$sp", "$fp", "$ra"]
+numeric = "$"
+zero = 0
+timing_base = 0
+at_load = { 28 = 0x10008000, 29 = 0x7fffeffc }      # as in MARS
+pointers = { global = 28, stack = 29, frame = 30 }
+
+[file.roles]
+0 = "always zero"
+1 = "assembler temporary"
+2-3 = "result"
+4-7 = "argument"
+8-15 = "temporary"
+16-23 = "saved"
+24-25 = "temporary"
+26-27 = "kernel"
+28 = "global pointer"
+29 = "stack pointer"
+30 = "frame pointer"
+31 = "return address"
+
+# Coprocessor 1. A double is in an even register and the one after it.
+[[file]]
+id = "fpr"
+count = 32
+width = 32
+names = ["$f0", "$f1", "$f2", "$f3", "$f4", "$f5", "$f6", "$f7",
+         "$f8", "$f9", "$f10", "$f11", "$f12", "$f13", "$f14", "$f15",
+         "$f16", "$f17", "$f18", "$f19", "$f20", "$f21", "$f22", "$f23",
+         "$f24", "$f25", "$f26", "$f27", "$f28", "$f29", "$f30", "$f31"]
+timing_base = 32
+
+# The results of multiplication and division
+[[file]]
+id = "hilo"
+count = 2
+width = 32
+names = ["HI", "LO"]
+timing_base = 64
+
+# The FP condition flag. MIPS32 has eight; only the first can be used here.
+[[file]]
+id = "fcc"
+count = 1
+width = 1
+names = ["FCC"]
+timing_base = 66
+captions = { 0 = "the FP condition flag" }
+
+# Coprocessor 0. Its other registers read 0 and ignore writes.
+[[file]]
+id = "cp0"
+count = 32
+width = 32
+names = { 8 = "BadVAddr", 9 = "Count", 11 = "Compare", 12 = "Status", 13 = "Cause", 14 = "EPC" }
+numeric = "$"
+at_reset = { 12 = 0x0000ff11 }                      # as in MARS: every interrupt enabled, user mode

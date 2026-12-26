@@ -1,0 +1,290 @@
+# What a MIPS32 program finds around it here: memory, exceptions and system calls, as in MARS 4.5.
+# Like instructions.toml, nothing reads this at run time: `python tools/gen_isa.py` checks it and
+# writes it into the generated tables. What a system call or an exception does is code; this says
+# which ones there are and how they are described to learners.
+#
+# Schema
+# ------
+# syscall_number   the register, as "file.register", that holds the number of the system call
+#
+# [start]          text   the address of a program's first instruction
+#                  data   the address where .data begins
+#                  heap   the first address that a program gets when it asks for memory
+#
+# [[segment]]      The memory a program can use, lowest first. Everything outside is out of range.
+#   id             the segment's name
+#   first, last    its lowest and highest address, both included
+#   access         what may be done there: load, store, fetch
+#
+# [[region]]       How the pages name addresses, highest first. Every address is in the region with
+#                  the nearest `first` at or below it, also where no segment is.
+#   id             the region's name in the code
+#   label          the name shown next to an address
+#   first          the region's lowest address
+#   name, note     how the Memory page lists it. A region without a name is not listed.
+#   base           the address listed with it, where that is not `first`
+#   pointer        the register that points into it, as "file.register", or "pc"
+#
+# [exceptions]     vector   the address where a handler goes
+#
+# [[exceptions.cause]]
+#   code           the number the machine records
+#   name           the architecture's short name for it
+#   text           what the pages call it
+#   trap           the word for it in `traps` in instructions.toml
+#   raised         false for one that is only described, because nothing here raises it
+#
+# [[syscall]]
+#   number, name
+#   args, result   what it takes and gives back, as the reference shows it
+#   input          what it waits for at the console: int, float, double, string or char
+#   input_when     when it waits, for one that does not always
+
+syscall_number = "gpr.2"
+
+[start]
+text = 0x00400000
+data = 0x10010000
+heap = 0x10040000
+
+# 4 MiB each, then the page for devices. The last address of all is out of range.
+[[segment]]
+id = "text"
+first = 0x00400000
+last = 0x007fffff
+access = ["fetch"]
+
+# Static data, and the heap above it
+[[segment]]
+id = "data"
+first = 0x10000000
+last = 0x103fffff
+access = ["load", "store"]
+
+[[segment]]
+id = "stack"
+first = 0x7fbffffd
+last = 0x7ffffffc
+access = ["load", "store"]
+
+[[segment]]
+id = "ktext"
+first = 0x80000000
+last = 0x803fffff
+access = ["fetch"]
+
+[[segment]]
+id = "kdata"
+first = 0x90000000
+last = 0x903fffff
+access = ["load", "store"]
+
+[[segment]]
+id = "mmio"
+first = 0xffff0000
+last = 0xfffffffe
+access = ["load", "store"]
+
+[[region]]
+id = "mmio"
+label = "mmio"
+first = 0xffff0000
+name = "Memory-mapped I/O"
+note = "for devices; none is attached"
+
+[[region]]
+id = "kernel"
+label = "kernel"
+first = 0x80000000
+name = "Kernel"
+note = "exception handler at 0x80000180"
+
+[[region]]
+id = "stack"
+label = "stack"
+first = 0x7f000000
+name = "Stack"
+note = "grows down from here"
+base = 0x7fffeffc
+pointer = "gpr.29"
+
+[[region]]
+id = "heap"
+label = "heap"
+first = 0x10040000
+name = "Heap"
+note = "grows up as sbrk asks for memory"
+
+[[region]]
+id = "data"
+label = ".data"
+first = 0x10000000
+name = "Static data (.data)"
+note = "variables and strings"
+base = 0x10010000
+pointer = "gpr.28"
+
+[[region]]
+id = "text"
+label = ".text"
+first = 0x00400000
+name = "Program text (.text)"
+note = "your instructions"
+pointer = "pc"
+
+[[region]]
+id = "reserved"
+label = "reserved"
+first = 0
+
+[exceptions]
+vector = 0x80000180
+
+[[exceptions.cause]]
+code = 0
+name = "Int"
+text = "interrupt"
+raised = false
+
+[[exceptions.cause]]
+code = 4
+name = "AdEL"
+text = "address error on load or fetch"
+trap = "address"
+
+[[exceptions.cause]]
+code = 5
+name = "AdES"
+text = "address error on store"
+trap = "address"
+
+[[exceptions.cause]]
+code = 8
+name = "Sys"
+text = "syscall"
+trap = "syscall"
+
+[[exceptions.cause]]
+code = 9
+name = "Bp"
+text = "breakpoint"
+trap = "break"
+
+[[exceptions.cause]]
+code = 10
+name = "RI"
+text = "reserved instruction"
+
+[[exceptions.cause]]
+code = 12
+name = "Ov"
+text = "arithmetic overflow"
+trap = "overflow"
+
+[[exceptions.cause]]
+code = 13
+name = "Tr"
+text = "trap"
+raised = false
+
+[[exceptions.cause]]
+code = 15
+name = "FPE"
+text = "floating-point exception"
+raised = false
+
+[[syscall]]
+number = 1
+name = "print_int"
+args = "$a0 = integer"
+
+[[syscall]]
+number = 2
+name = "print_float"
+args = "$f12 = float"
+
+[[syscall]]
+number = 3
+name = "print_double"
+args = "$f12 = double"
+
+[[syscall]]
+number = 4
+name = "print_string"
+args = "$a0 = address of a null-terminated string"
+
+[[syscall]]
+number = 5
+name = "read_int"
+result = "$v0 = integer read"
+input = "int"
+
+[[syscall]]
+number = 6
+name = "read_float"
+result = "$f0 = float read"
+input = "float"
+
+[[syscall]]
+number = 7
+name = "read_double"
+result = "$f0 = double read"
+input = "double"
+
+[[syscall]]
+number = 8
+name = "read_string"
+args = "$a0 = buffer, $a1 = length"
+result = "up to length − 1 characters, then a newline if there is room, then a NUL"
+input = "string"
+
+[[syscall]]
+number = 9
+name = "sbrk"
+args = "$a0 = bytes"
+result = "$v0 = address of new heap memory"
+
+[[syscall]]
+number = 10
+name = "exit"
+
+[[syscall]]
+number = 11
+name = "print_char"
+args = "$a0 = character"
+
+[[syscall]]
+number = 12
+name = "read_char"
+result = "$v0 = character read"
+input = "char"
+
+[[syscall]]
+number = 13
+name = "open"
+args = "$a0 = file name, $a1 = 0 read, 1 write, 9 append"
+result = "$v0 = file descriptor, or -1"
+
+[[syscall]]
+number = 14
+name = "read"
+args = "$a0 = fd, $a1 = buffer, $a2 = length"
+result = "$v0 = bytes read, 0 at the end, or -1"
+input = "string"
+input_when = "it reads from descriptor 0, the console, and has given out all that was typed before"
+
+[[syscall]]
+number = 15
+name = "write"
+args = "$a0 = fd, $a1 = buffer, $a2 = length"
+result = "$v0 = bytes written, or -1"
+
+[[syscall]]
+number = 16
+name = "close"
+args = "$a0 = fd"
+
+[[syscall]]
+number = 17
+name = "exit2"
+args = "$a0 = exit code"
