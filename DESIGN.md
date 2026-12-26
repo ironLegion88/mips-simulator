@@ -243,10 +243,10 @@ The world rejects the category default, a dark editor clone tiled with a wall of
 A cool paper-and-ink page with one structural blue and three reserved signal colours, each mapped to a single meaning in both themes.
 
 ### Primary
-- **Plate Blue** (plate / night-plate): the binding. The mode rail, the primary action (Run, Continue, Pause, Open in Code, Submit input) and the active inspector tab's 2px underline. Hover deepens to **Plate Blue Deep** (plate-2). Text on plate is **Plate Ink** (plate-ink), and resting rail items use **Plate Ink Muted** (plate-ink-2).
+- **Plate Blue** (plate / night-plate): the binding. The mode rail and the primary action (Run, Continue, Pause, Open in Code, Submit input). Hover deepens to **Plate Blue Deep** (plate-2). Text on plate is **Plate Ink** (plate-ink), and resting rail items use **Plate Ink Muted** (plate-ink-2).
 
 ### Secondary
-- **Control Blue** (control / night-control): the colour of control signals in the figure, and by extension of selection and live state: the active rail item's label, focus rings (except on the rail, where they are plate ink), the text caret, links, the running and waiting status dot, the console's waiting input border, a pipeline's current-cycle column wash, and the Control unit of the datapath. **Control Tint** (control-tint) is the wash for a value changed by the last step, the asserted Control unit, text selection and info notices. **Settle Flash** (settle / night-settle) is the stronger control wash a freshly changed row starts from before it settles to the tint.
+- **Control Blue** (control / night-control): the colour of control signals in the figure, and by extension of selection and live state: the active rail item's label, the active inspector tab's 2px underline, focus rings (except on the rail, where they are plate ink), the text caret, links, the running and waiting status dot, the console's waiting input border, a pipeline's current-cycle column wash, and the Control unit of the datapath. **Control Tint** (control-tint) is the wash for a value changed by the last step, the asserted Control unit, text selection and info notices. **Settle Flash** (settle / night-settle) is the stronger control wash a freshly changed row starts from before it settles to the tint.
 
 ### Tertiary
 - **Highlighter Yellow** (highlight / night-highlight): the PC, and only the PC. The editor's PC line (as **Highlighter Line**, highlight-line), the PC chip above the registers, the PC row in the program-text table and the PC pointer tag in Memory. Text on yellow is always light-theme ink (#1B1F24), in both themes, whatever its colour elsewhere; on the night plate's dim Highlighter Line it is all ink.
@@ -346,7 +346,7 @@ Quiet, squared, and bordered like a key on a calculator; only the primary action
 - **Rail:** plate blue, 76px. Items are 62px wide, icon (20px, stroke 1.8) over an 11.5px semibold label, 12px radius. Resting items are plate-ink-2, hover lifts to plate ink on plate-2. The current mode is a paper tile with a control-blue label, as if the page shows through the binding. The theme toggle sits at the foot.
 - **Top bar:** paper with a 1px bottom rule. Product name (bold 15px), a slash, the file picker in mono, a new-file icon, the centred transport, and a live status line coloured by tone (ink-2 quiet, control live with a pulsing dot, ink paused with a solid dot, correction error). The live dot pulses only when motion is allowed; under reduced motion it holds still.
 - **Skip link:** the first stop of the Tab key on every route, "Skip to the content"; a sheet tile with a control edge that shows only while it has the focus.
-- **Inspector tabs:** 40px text tabs on a bottom rule; the selected tab is ink 600 with a 2px plate underline. The arrow keys, Home and End change the tab. Console shows a control-blue dot when it has unread output or is waiting.
+- **Inspector tabs:** 40px text tabs on a bottom rule; the selected tab is ink 600 with a 2px control-blue underline. The arrow keys, Home and End change the tab. Console shows a control-blue dot when it has unread output or is waiting.
 - **Phone:** the rail becomes a bottom tab bar on plate, same active treatment.
 
 ### Ruled Tables

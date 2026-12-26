@@ -61,7 +61,7 @@ export default function Inspector() {
           return (
             <button key={t.id} role="tab" aria-selected={on} id={`tab-${t.id}`} aria-controls={on ? `panel-${t.id}` : undefined} tabIndex={on ? 0 : -1}
               onClick={() => useStudio.getState().setInspector(t.id)}
-              className={`relative h-10 px-3 text-[13.5px] whitespace-nowrap border-b-2 -mb-px ${on ? 'border-plate text-ink font-semibold' : 'border-transparent text-ink-2 hover:text-ink'}`}>
+              className={`relative h-10 px-3 text-[13.5px] whitespace-nowrap border-b-2 -mb-px ${on ? 'border-control text-ink font-semibold' : 'border-transparent text-ink-2 hover:text-ink'}`}>
               {t.label}
               {alert && <span className={`ml-1.5 inline-block w-2 h-2 rounded-full align-middle ${waiting ? 'bg-control motion-safe:animate-pulse' : 'bg-control'}`} role="img" aria-label={waiting ? 'waiting for input' : 'new output'} />}
             </button>

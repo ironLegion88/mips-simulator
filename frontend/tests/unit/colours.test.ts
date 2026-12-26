@@ -40,6 +40,7 @@ const TEXT: Record<string, string[]> = {
 const SHAPES: Record<string, string[]> = {
   edge: ['paper', 'sheet', 'figure'],   // the outline of a control
   focus: ['paper', 'sheet', 'figure'],  // the focus ring
+  control: ['paper'],                   // the underline of the selected tab
   'plate-ink': ['plate', 'plate-2'],    // the focus ring on the rail
 };
 

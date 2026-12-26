@@ -161,7 +161,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 md:px-5 py-2.5 border-b border-rule bg-paper min-w-0">
         <div className="flex items-center gap-3 min-w-0">
-          <Link href="/" className="md:hidden text-plate" aria-label="Opcodile home"><AluMark size={24} /></Link>
+          <Link href="/" className="md:hidden text-control" aria-label="Opcodile home"><AluMark size={24} /></Link>
           <span className="font-bold text-[15px] tracking-[-0.01em] hidden sm:inline">Opcodile</span>
           <span className="text-rule-2 hidden sm:inline" aria-hidden="true">/</span>
           <label className="relative flex items-center">
