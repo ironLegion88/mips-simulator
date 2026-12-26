@@ -88,7 +88,7 @@ const cases: { name: string; check: (at: (base: string) => BrowserEngine) => Pro
   {
     name: 'files that were never prepared',
     check: async () => {
-      const client = new Client(new BrowserEngine(null));
+      const client = new Client(new BrowserEngine(null, '/engine/'));
       assert.deepEqual(phases(client), ['starting', 'failed']);
       await refusal(client.engine.state(), 'stopped');
     },

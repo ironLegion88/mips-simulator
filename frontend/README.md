@@ -15,6 +15,8 @@ npm run dev -- --port 3000     # serves http://localhost:3000
 
 `npm run build` exports the app as plain files to `out/`, and `npm start` serves them at port 3000 with Cloudflare's local server (`wrangler.jsonc`, Node.js 22.19 or later), which applies the headers in `public/_headers` as the real one does. A change that loads something new, such as a script from another address, may need a change to the content security policy there; `npm run dev` does not apply it.
 
+A site that is not at the root of its address needs to know where it is: `BASE_PATH=/opcodile npm run build` makes one for `https://example.org/opcodile/`, whose files are those in `out/`.
+
 ## Check it
 
 ```bash
