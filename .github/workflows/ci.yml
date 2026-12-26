@@ -107,15 +107,16 @@ jobs:
         run: node --no-warnings scripts/check-site.mjs
 
       - name: Test the pages in Chrome
+        id: pages
         run: npm run test:pages
 
       # To accept a change of appearance, download these into frontend/tests/pages/reference and commit them
       - name: Take new reference pictures
-        if: failure()
+        if: failure() && steps.pages.outcome == 'failure'
         run: npx playwright test look --update-snapshots=changed
 
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: failure() && steps.pages.outcome == 'failure'
         with:
           name: page-pictures
           path: frontend/tests/pages/reference
