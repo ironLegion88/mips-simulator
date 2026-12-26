@@ -31,6 +31,7 @@ export default function ConvertPage() {
   const [error, setError] = useState<string | null>(null);
   const [format, setFormat] = useState<Fmt>('hex');
   const [sel, setSel] = useState(0);
+  const text = useRef<HTMLTextAreaElement>(null);
   const [hexIn, setHexIn] = useState('0x23BDFFF8\n0xAFBF0004\n0xAFA40000\n0x28880002\n0x11000003');
   const [disOut, setDisOut] = useState<{ word: number; text: string }[]>([]);
   // A text the simulator could not answer for is sent again when the simulator is back
@@ -89,6 +90,17 @@ export default function ConvertPage() {
   const show = (w: number) => (format === 'hex' ? hex(w) : format === 'bin' ? bin(w) : String(w));
   const selected = words[sel] !== undefined ? decode(words[sel]) : null;
   const problems = result?.errors ?? [];
+  const selectLine = (line: number) => {
+    const el = text.current;
+    if (!el) return;
+    const lines = el.value.split('\n');
+    const start = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(start, start + (lines[line - 1]?.length ?? 0));
+    const height = parseFloat(getComputedStyle(el).lineHeight);
+    el.scrollTo({ top: (line - 1) * height - el.clientHeight / 3, left: 0 });
+    el.scrollIntoView({ block: 'nearest' });
+  };
 
   return (
     <Page>
@@ -113,12 +125,17 @@ export default function ConvertPage() {
               ) : <span className="text-[12.5px] text-ink-3">One 32-bit word per line, hex</span>}
             </div>
             <label className="sr-only" htmlFor="conv-in">{dir === 'asm' ? 'Assembly source' : 'Hex words'}</label>
-            <textarea id="conv-in" spellCheck={false} value={dir === 'asm' ? src : hexIn} onChange={(e) => (dir === 'asm' ? setOwn(e.target.value) : setHexIn(e.target.value))}
+            <textarea id="conv-in" ref={text} wrap="off" spellCheck={false} value={dir === 'asm' ? src : hexIn} onChange={(e) => (dir === 'asm' ? setOwn(e.target.value) : setHexIn(e.target.value))}
               className="min-h-[420px] flex-1 p-4 rounded-lg border border-edge bg-sheet mono text-[13.5px] leading-6 resize-y" />
             {dir === 'asm' && problems.length > 0 && (
-              <ul className="m-0 p-3 list-none rounded-lg bg-correction-tint text-[13px] flex flex-col gap-1">
-                {problems.slice(0, 6).map((p, i) => <li key={i}><span className="mono text-ink-2 mr-2">{p.line ? `line ${p.line}` : ''}</span>{p.message}</li>)}
-              </ul>
+              <div className="relative p-3 max-h-60 overflow-auto rounded-lg bg-correction-tint text-[13px]" role="region" aria-label="Assembly errors">
+                <p className="m-0 mb-1 text-[12.5px] font-semibold text-correction">{problems.length === 1 ? '1 assembly error' : `${problems.length} assembly errors`}</p>
+                <ul className="m-0 p-0 list-none flex flex-col gap-1">
+                  {problems.map(({ line, message }, i) => (
+                    <li key={i}>{line ? <button onClick={() => selectLine(line)} title="Select this line" className="mono mr-2 text-control underline">line {line}</button> : null}{message}</li>
+                  ))}
+                </ul>
+              </div>
             )}
             {dir === 'dis' && badHex.length > 0 && <p className="m-0 text-[13px] text-correction">Not a 32-bit hex word: {badHex.map((b) => (b as { raw: string }).raw).join(', ')}</p>}
             {error && <p className="m-0 text-[13px] text-correction">{error}</p>}
