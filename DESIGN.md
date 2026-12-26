@@ -343,6 +343,7 @@ Learn filters its examples by topic with a row of toggle buttons that wraps: 32p
 
 ### Inputs / Fields
 - **Style:** sheet fill, 1px control-edge border, 8px radius, 36 or 40px tall; mono for addresses and values, sans for search. Selects match.
+- **Settings:** a select or a number stands under its name (12px, ink-2), in a row that wraps or in two columns (`components/ui/Fields.tsx`). A number is taken on Enter, on leaving the field and at each step of the arrow keys, not while it is typed; one that is out of range goes back to what it was, and a notice says what the field takes.
 - **Focus:** the same outline as a button. The console's input while the program waits has a control-blue border and a 2px control-blue ring at 20%, focused or not.
 
 ### Navigation

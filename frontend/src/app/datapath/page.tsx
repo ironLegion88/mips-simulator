@@ -2,18 +2,17 @@
 
 import NextInstruction from '@/components/code/NextInstruction';
 import PipelineDiagram from '@/components/figure/PipelineDiagram';
+import PipelineSettings from '@/components/figure/PipelineSettings';
 import Page from '@/components/shell/Page';
 import { registerName } from '@/isa/derive';
 import { useIsa, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
-import type { SimConfig, StageName } from '@/lib/types';
+import type { PipelineState, PipeSlot, StageName } from '@/lib/types';
 
-const PREDICTORS: { v: SimConfig['predictor']; label: string }[] = [
-  { v: 'not-taken', label: 'Always not taken' },
-  { v: 'taken', label: 'Always taken' },
-  { v: '1bit', label: '1-bit history' },
-  { v: '2bit', label: '2-bit saturating' },
-];
+const HAZARDS: Record<NonNullable<PipelineState['hazard']['kind']>, string> = {
+  'load-use': 'Load-use hazard', raw: 'Data hazard', branch: 'Branch', jump: 'Jump', mispredict: 'Branch mispredicted', miss: 'Cache miss', busy: 'Slow instruction',
+};
+const BUBBLES: Record<NonNullable<PipeSlot['reason']>, string> = { stall: 'stall', flush: 'flush', miss: 'cache miss', busy: 'slow EX' };
 
 function Stages() {
   const { decode } = useIsa();
@@ -24,7 +23,7 @@ function Stages() {
     <ol className="m-0 p-0 list-none grid grid-cols-2 sm:grid-cols-5 gap-2" aria-label={`Pipeline occupancy at cycle ${p.cycle}`}>
       {names.map((n) => {
         const slot = p.stages[n];
-        const text = !slot ? 'empty' : slot.bubble ? `bubble${slot.reason ? ` (${slot.reason})` : ''}` : decode(slot.word).text;
+        const text = !slot ? 'empty' : slot.bubble ? `bubble${slot.reason ? ` (${BUBBLES[slot.reason]})` : ''}` : decode(slot.word).text;
         return (
           <li key={n} className={`rounded-lg border px-3 py-2 min-w-0 ${slot && !slot.bubble ? 'border-rule-2 bg-sheet' : 'border-dashed border-rule-2'}`}>
             <span className="block text-[12px] font-semibold text-ink-2">{n}</span>
@@ -42,7 +41,6 @@ export default function DatapathPage() {
   const { decoded, act, ended, changeTick } = useMachine();
   const sim = useStudio((s) => s.sim);
   const p = sim?.pipeline;
-  const cfg = sim?.config;
   const c = act?.control;
 
   return (
@@ -84,21 +82,7 @@ export default function DatapathPage() {
               <h2 id="pl-h" className="m-0 text-[20px] font-bold tracking-[-0.01em]">Five-stage pipeline</h2>
               <p className="m-0 text-[13.5px] text-ink-2 max-w-[70ch]">The same program, timed as if the five stages overlap. Each step adds the instruction just executed; the column marks the cycle it was fetched.</p>
             </div>
-            {cfg && (
-              <div className="flex flex-wrap items-center gap-4">
-                <label className="inline-flex items-center gap-2 text-[13.5px] cursor-pointer">
-                  <input type="checkbox" checked={cfg.forwarding} onChange={(e) => void useStudio.getState().setConfig({ forwarding: e.target.checked })} className="w-4 h-4 accent-[var(--plate)]" />
-                  Forwarding
-                </label>
-                <label className="inline-flex items-center gap-2 text-[13.5px]">
-                  Branch predictor
-                  <select value={cfg.predictor} onChange={(e) => void useStudio.getState().setConfig({ predictor: e.target.value as SimConfig['predictor'] })}
-                    className="h-9 px-2.5 rounded-lg border border-edge bg-sheet text-[13.5px]">
-                    {PREDICTORS.map((x) => <option key={x.v} value={x.v}>{x.label}</option>)}
-                  </select>
-                </label>
-              </div>
-            )}
+            <PipelineSettings />
           </div>
           {!p ? (
             <p className="caption">The five-stage view appears here once the simulator has started.</p>
@@ -108,7 +92,7 @@ export default function DatapathPage() {
               {(p.hazard?.kind || p.forwarding.length > 0) && (
                 <div className="flex flex-col gap-1.5 text-[14px]">
                   {p.hazard?.kind && (
-                    <p className="m-0"><span className="font-semibold text-correction">{p.hazard.kind === 'load-use' ? 'Load-use hazard' : p.hazard.kind === 'mispredict' ? 'Branch mispredicted' : p.hazard.kind === 'raw' ? 'Data hazard' : p.hazard.kind === 'jump' ? 'Jump' : 'Branch'}</span>
+                    <p className="m-0"><span className="font-semibold text-correction">{HAZARDS[p.hazard.kind]}</span>
                       {p.hazard.text ? `: ${p.hazard.text}` : p.hazard.reg !== null ? ` on ${registerName(isa, p.hazard.reg)}` : ''}</p>
                   )}
                   {p.forwarding.map((f, i) => (

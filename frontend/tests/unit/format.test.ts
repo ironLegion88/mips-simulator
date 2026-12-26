@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  asciiOf, bin, doubleFromBits, floatFromBits, fmt, hex, parseAddress, shortFloat, wordBytes,
+  asciiOf, bin, doubleFromBits, floatFromBits, fmt, hex, parseAddress, parseWhole, shortFloat, wordBytes,
 } from '@/lib/format';
 
 describe('numbers', () => {
@@ -19,6 +19,16 @@ describe('numbers', () => {
   it('pads to the digits asked for', () => {
     expect(hex(0x2a, 4)).toBe('0x002A');
     expect(bin(5, false)).toBe('00000000000000000000000000000101');
+  });
+});
+
+describe('settings', () => {
+  it('takes a whole number within its limits', () => {
+    expect(parseWhole('0', 0, 1000)).toBe(0);
+    expect(parseWhole(' 020 ', 0, 1000)).toBe(20);
+    expect(parseWhole('1000', 0, 1000)).toBe(1000);
+    for (const text of ['', ' ', '1001', '-1', '2.5', '1e2', '0x10', 'ten']) expect(parseWhole(text, 0, 1000), text).toBeNull();
+    expect(parseWhole('0', 1, 100)).toBeNull();
   });
 });
 
