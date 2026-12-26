@@ -6,9 +6,11 @@
 An instruction set lives in backend/isa/<id>/ and frontend/src/isa/<id>/. All other Python files of
 backend/ and all other files of frontend/src/ are shared, and there this reports
 
-    register   a register by its name ($t0, EPC), or by a number between the brackets of regs[...]
-    mnemonic   an instruction as a string or a <code> element, or as the first word of one
+    register   a register by its name ($t0, EPC, epc), or by a number between the brackets of regs[...], and a
+               register file other than the general registers by its id (cp0)
+    mnemonic   an instruction, wherever its name is
     address    a number that is a limit of the memory map or a start value, in any notation
+    number     another number of eight hex digits: an address, or an instruction as a word
     syscall    a system call by its name
     module     an instruction set by its id: in an import, in a path or as a string. The two registries
                may, because they are where the modules are found
@@ -27,11 +29,17 @@ REGISTRIES = ("backend/isa/__init__.py", "frontend/src/isa/index.ts")
 SKIPPED = ("backend/tests/", "backend/venv/", "frontend/src/fonts/")
 
 # Names that are also ordinary words, in any case: only a string that is nothing else counts
-COMMON = {"add", "and", "b", "break", "cause", "close", "compare", "count", "div", "exit", "j", "move", "not", "open",
+COMMON = {"add", "and", "b", "break", "call", "cause", "close", "compare", "count", "div", "exit", "j", "move", "not", "open",
           "or", "read", "status", "sub", "time", "write"}
-# Registers that look like variables, such as the t0 and a1 of RISC-V: only <code>t0</code> and regs["t0"] count
+# Mnemonics that also mean something else in code: only a string or a <code> element that starts with one counts.
+# syscall is here because the texts mean any system call by it, whatever the instruction is called
+ALSO_CODE = {"abs", "li", "mv", "seq", "syscall"}
+# Registers that look like variables, such as the t0 and a1 of RISC-V, or hi and lo: only <code>t0</code> and regs["t0"] count
 LIKE_A_VARIABLE = re.compile(r"[a-z]{1,2}\d{0,2}|zero")
 MASK32 = 0xFFFFFFFF     # also the end of the last segment of some memory maps
+
+TRACE = "a register file in version 1 of the trace format (docs/spec/trace-v1.md)"
+STATE = "a part of the state, which has the registers of MIPS32 (docs/spec/isa-module-v1.md, What does not fit yet)"
 
 # What stays, by file and text, and why
 ALLOWED = {
@@ -39,7 +47,14 @@ ALLOWED = {
     ("backend/timing_model.py", "write"): "an access of the cache model",
     ("backend/timing_model.py", "seq"): "the number of an instruction in the pipeline, in what the timing model answers",
     ("backend/timing_model.py", "syscall"): "a class of instructions in the mix of the Profile page",
+    ("backend/trace.py", "cp0"): TRACE,
+    ("backend/trace.py", "fcc"): TRACE,
+    ("backend/trace.py", "fpr"): TRACE,
     ("frontend/src/components/code/BitDecoder.tsx", "b"): "a React key",
+    ("frontend/src/lib/types.ts", "badvaddr"): STATE,
+    ("frontend/src/lib/types.ts", "cp0"): STATE,
+    ("frontend/src/lib/types.ts", "epc"): STATE,
+    ("frontend/src/lib/types.ts", "fcc"): STATE,
     ("frontend/src/lib/types.ts", "read"): "an access of the cache model",
     ("frontend/src/lib/types.ts", "write"): "an access of the cache model",
     ("frontend/src/lib/types.ts", "syscall"): "a class of instructions in the mix of the Profile page",
@@ -54,11 +69,13 @@ class Words:
 
     def __init__(self, tables):
         self.ids = sorted(t["id"] for t in tables)
-        self.registers, self.mnemonics, self.syscalls, self.addresses = set(), set(), set(), set()
+        self.registers, self.files, self.mnemonics, self.syscalls, self.addresses = set(), set(), set(), set(), set()
         for t in tables:
             self.mnemonics |= {x["name"] for x in t["instructions"]}
+            self.files |= {file for file in t["registers"] if file != "gpr"}
             for f in t["registers"].values():
-                self.registers |= set(f["names"].values())
+                lower = {name.lower() for name in f["names"].values()}
+                self.registers |= set(f["names"].values()) | (lower - COMMON)
                 self.addresses |= {*f["at_reset"].values(), *f["at_load"].values()}
             env = t["environment"]
             self.syscalls |= {s["name"] for s in env["syscalls"]}
@@ -72,19 +89,20 @@ class Words:
         def any_of(names):
             return "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True)) or r"(?!)"
 
-        def names(kind, found):
+        def names(kind, found, before=r"[\w$.]"):
             """A name anywhere, or a common one as a whole string."""
             common = {n for n in found if n.lower() in COMMON}
-            return [(kind, re.compile(rf"(?<![\w$.])({any_of(found - common)})(?![\w$])")),
+            return [(kind, re.compile(rf"(?<!{before})({any_of(found - common)})(?![\w$])")),
                     (kind, re.compile(rf"(?<=(['\"`]))({any_of(common)})(?=\1)"))]
 
         ids, variables = any_of(self.ids), {n for n in self.registers if LIKE_A_VARIABLE.fullmatch(n)}
         self.patterns = [
-            *names("register", self.registers - variables),
+            *names("register", (self.registers - variables) | self.files, before=r"[\w$]"),
             ("register", re.compile(rf"(?<=<code>)({any_of(variables)})(?=</code>)")),
             ("register", re.compile(rf"\b(?:regs|registers)\[\s*(?:\d+|(['\"`])(?:{any_of(self.registers)})\1)\s*\]")),
             ("mnemonic", re.compile(rf"(?<=(['\"`]))({any_of(self.mnemonics)})(?=\1)")),
             ("mnemonic", re.compile(rf"(?:(?<=['\"`])|(?<=<code>))({any_of(self.mnemonics - COMMON)})(?=\s|</code>)")),
+            ("mnemonic", re.compile(rf"(?<![\w$.-])({any_of(self.mnemonics - COMMON - ALSO_CODE)})(?![\w$-])")),
             *names("syscall", self.syscalls),
         ]
         # Longer than a line in Python: from backend.isa import (\n    codec,\n    mips32)
@@ -129,6 +147,8 @@ def find(text, path, words):
                 values.add(int(digits))
             if values & words.addresses:
                 found.add(Finding(path, n, "address", m.group(0)))
+            elif re.fullmatch(r"0[xX][0-9a-fA-F]{8}", digits) and values != {MASK32}:
+                found.add(Finding(path, n, "number", m.group(0)))
     return sorted(found)
 
 

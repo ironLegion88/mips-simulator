@@ -4,7 +4,7 @@ Two comments in a program let it do what the assembler has no notation for:
 
     #! text_base: 0x........        on a line of its own: the program is loaded there, for example where
                                     exception handlers are. The code cannot use absolute text addresses
-    nop   #= 0x........  a note     the word after #= takes the place of the instruction on this line
+    add ...  #= 0x........  a note  the word after #= takes the place of the instruction on this line
 """
 import re
 

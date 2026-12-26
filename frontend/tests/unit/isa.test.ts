@@ -13,6 +13,11 @@ describe('the instruction sets', () => {
     expect(() => isaOf('z80')).toThrow('does not know the instruction set "z80"');
   });
 
+  it('have words of their own to disassemble', () => {
+    const words = mips.sampleWords.split('\n').map((hex) => mips.decode(parseInt(hex, 16)));
+    expect(words.map((d) => d.text)).toEqual(['addi $sp, $sp, -8', 'sw $ra, 4($sp)', 'sw $a0, 0($sp)', 'slti $t0, $a0, 2', 'beq $t0, $zero, +3']);
+  });
+
   it('show their other registers with or without a state', () => {
     expect(mips.extraRegisters(null)).toEqual([{ name: 'HI', value: 0, changed: false }, { name: 'LO', value: 0, changed: false }]);
     const last_change = { pc_from: 0, registers: [], fpu: [], hi: true, lo: false, memory: [] };

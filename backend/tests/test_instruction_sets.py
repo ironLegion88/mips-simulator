@@ -109,6 +109,24 @@ def test_what_an_instruction_of_rv32i_reads_and_writes(word, name, kind, srcs, d
     assert (info.is_branch, info.is_jump) == (kind == "branch", kind == "jump")
 
 
+def test_a_jump_through_a_register_that_it_does_not_name():
+    """It waits for the register in ID, as a jump does that has the register as an operand."""
+    ret = {"name": "ret", "format": "I", "fixed": {"opcode": 0x67, "funct3": 1}, "syntax": "", "operands": {},
+           "reads": ["gpr.ra"], "class": "jump", "path": "jalr"}
+    machine = Rv32i(ret)
+    load, named, implicit = 0x00012083, 0x00008067, 0x00001067      # lw x1, 0(x2); jalr x0, 0(x1); ret
+    info = decoder(machine).analyze(implicit)
+    assert (info.mnemonic, info.srcs, info.id_resolve) == ("ret", ((1, "A"),), True)
+
+    def stalls(jump):
+        model = TimingModel(machine)
+        model.record(RetireRecord(0x00400000, load, 0x00400004, mem=(0x7fffeffc, 4, False, 0x00400100)))
+        model.record(RetireRecord(0x00400004, jump, 0x00400100, taken=True))
+        return model.stats_view()["stalls"]
+
+    assert (stalls(named), stalls(implicit)) == (2, 2)
+
+
 @pytest.mark.parametrize("word, target", [
     (0x00208863, 0x00400010),       # beq x1, x2, 16: counted in bytes from the branch itself
     (0xfe000ee3, 0x003ffffc),       # beq x0, x0, -4

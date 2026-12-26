@@ -134,6 +134,8 @@ export interface IsaModule {
   examples: readonly Example[];
   /** The text of a new program. */
   newFile: string;
+  /** What Convert has for disassembling at first: a word in hex on each line. */
+  sampleWords: string;
   /** What the console shows before a program has printed something. */
   nothingPrinted: string;
 

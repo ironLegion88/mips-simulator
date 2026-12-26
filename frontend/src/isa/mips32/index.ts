@@ -22,6 +22,7 @@ export const mips32: IsaModule = {
   language,
   examples: EXAMPLES,
   newFile: NEW_FILE,
+  sampleWords: '0x23BDFFF8\n0xAFBF0004\n0xAFA40000\n0x28880002\n0x11000003', // the first lines of a recursive function
   nothingPrinted: 'Nothing printed yet. Text from print_int, print_string, print_char and print_float appears here.',
   guides: GUIDES,
   questions: QUESTIONS,

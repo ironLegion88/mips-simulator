@@ -16,19 +16,19 @@ pipeline (IF ID EX MEM WB):
   - forwarding off: operands are read from the register file in ID (written in the first
     half of WB, read in the second half), so a RAW on either of the previous two
     instructions stalls 2 or 1 cycles; a load-use stalls 2 cycles.
-  - Branches and jr/jalr are resolved in ID, so their operands are needed one cycle
+  - Branches, and jumps to an address in a register, need their operands one cycle
     earlier (in ID). With forwarding an ALU result reaches ID one cycle after its EX
     (1 stall if the producer is the previous instruction) and a load result after MEM
     (2 stalls if the previous instruction is the load).
-* Control hazards: branches and jumps are resolved in ID. A jump (j, jal, jr, jalr, eret)
-  always squashes the one instruction fetched behind it (1 cycle). A conditional branch
+* Control hazards: branches and jumps are resolved in ID. A jump always
+  squashes the one instruction fetched behind it (1 cycle). A conditional branch
   squashes it only when the predictor was wrong. Predictors: 'not-taken', 'taken'
   (target supplied by an ideal BTB), '1bit' and '2bit' (per-PC tables; 1bit starts at
   not-taken, the 2-bit counter starts at 1 = weakly not-taken).
 * Caches: every fetch (including squashed wrong-path fetches) goes to an L1i and every
   load/store to an L1d (cache_simulator.CacheLevel, LRU, write-allocate). Cache latency
   is reported but does not add pipeline cycles, so CPI is pipeline-only.
-* All functional units have single-cycle EX (FP and mult/div included).
+* All functional units have single-cycle EX (FP, multiplication and division included).
 
 Register identifiers used in hazards/forwarding: the timing_base of the register's file (isa/<id>/registers.toml)
 plus the register's number.
@@ -244,25 +244,27 @@ class Decoder:
         operands = {name: (type_name, field) for name, type_name, field in entry["operands"]}
         srcs, dests = [], []
         reads = entry["reads"]
-        reads_gpr_operand = False
+        reads_gpr = False
         for n, item in enumerate(reads):
             if item in operands:
                 type_name, field = operands[item]
-                reads_gpr_operand = reads_gpr_operand or table.OPERAND_TYPES[type_name]["file"] == "gpr"
+                file = table.OPERAND_TYPES[type_name]["file"]
                 ids = self._operand_ids(word, fmt, operands[item])
                 # The format's first source field feeds ALU input A, the second input B
                 port = "A" if fmt["sources"] and field == fmt["sources"][0] else "B"
             else:
+                file = item.partition(".")[0]
                 ids = self._implicit_ids(item)
                 port = "A" if n == 0 else "B"
+            reads_gpr = reads_gpr or file == "gpr"
             if len(reads) == 1 and entry["class"] != "alu":
-                port = "A"      # the only value a non-ALU instruction reads goes in on A (mtc1, mfc1, mtc0)
+                port = "A"      # the only value a non-ALU instruction reads goes in on A
             srcs += [(r, port) for r in ids]
         for item in entry["writes"]:
             dests += self._operand_ids(word, fmt, operands[item]) if item in operands else self._implicit_ids(item)
         info.srcs = tuple((r, p) for r, p in srcs if r not in self._zeros)
         info.dests = tuple(r for r in dests if r not in self._zeros)
-        info.id_resolve = info.is_branch or (info.is_jump and reads_gpr_operand)
+        info.id_resolve = info.is_branch or (info.is_jump and reads_gpr)
 
         for type_name, field in operands.values():
             spec = table.OPERAND_TYPES[type_name]

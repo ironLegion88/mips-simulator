@@ -69,7 +69,7 @@ def test_the_example_in_the_specification_builds(tmp_path):
         gen_isa.load(str(tmp_path))
     (tmp_path / "environment.toml").write_text(environment, encoding="utf-8")
     table, complete = build(gen_isa.load(str(tmp_path))), build(rv32i())
-    for name, values in (("add", [3, 1, 2]), ("lw", [5, 8, 2]), ("beq", [1, 2, 16])):
+    for name, values in (("add", [3, 1, 2]), ("lw", [5, 8, 2]), ("beq", [1, 2, 16]), ("jal", [1, 2048])):
         assert encode(table, name, values) == encode(complete, name, values)
     assert table["registers"]["gpr"]["roles"] == {0: "always zero", **{n: "general" for n in range(1, 32)}}
     assert table["registers"]["csr"]["names"] == {773: "mtvec", 833: "mepc", 834: "mcause"}
