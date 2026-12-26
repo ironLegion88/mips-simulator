@@ -367,6 +367,19 @@ def test_errors_and_addresses_of_several_files_name_the_file(assembler):
     assert [(e["file"], e["line"]) for e in assembler.assemble([a, b])["errors"]] == [("b.s", 2)]
 
 
+def test_every_file_starts_in_text(assembler):
+    a = {"filename": "a.s", "content": ".text\nmain:\n    jal f\n.data\nx: .word 1\n"}
+    b = {"filename": "b.s", "content": "f:  la $a0, y\n    jr $ra\n.data\ny: .word 2\n"}
+    result = assembler.assemble([a, b])
+    assert not result["errors"], result["errors"]
+    assert assembler.symbol_table == {"main": 0x00400000, "x": 0x10010000, "f": 0x00400004, "y": 0x10010004}
+    assert result["data_segment"] == "0100000002000000"
+
+    b["content"] = "y: .word 2\n"
+    assert [(e["file"], e["message"]) for e in assembler.assemble([a, b])["errors"]] == [
+        ("b.s", "Directive '.word' only allowed in .data segment")]
+
+
 def test_a_program_given_as_text_has_no_file_names(assembler):
     assert "file_map" not in assembler.assemble("main: nop")
     assert assembler.assemble("nop\nbogus $t0")["errors"] == [
