@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { isaOf } from '@/isa';
 import { EXAMPLES } from '@/isa/mips32/examples';
 import type { AssembleResult } from '@/lib/types';
 import { FakeEngine, machine } from './fake-engine';
@@ -545,6 +546,15 @@ describe('links', () => {
     slow.resolve({ ...engine.current, steps: 6, state: 'paused' });
     await done;
     expect(app()).toMatchObject({ busy: false, inspector: 'registers', loadedFor: EXAMPLES[2].source, sim: { steps: 0, state: 'loaded' } });
+  });
+
+  it('opens the tab it names, also one that only this instruction set has', async () => {
+    for (const tab of ['registers', 'stack', 'memory', 'console', 'fpu', 'cp0']) { // ids that are in links
+      const { app, TABS } = await open({ search: `?example=${example.id}&tab=${tab}` });
+      expect(app().inspector).toBe(tab);
+      const ids = [...TABS, ...isaOf(app().isa).panels].map((t) => t.id);
+      expect(ids.filter((id) => id === tab)).toHaveLength(1);
+    }
   });
 
   it('go no further than 5,000 steps, and ignore steps, tabs and examples that make no sense', async () => {

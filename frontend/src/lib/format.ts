@@ -1,11 +1,3 @@
-export const TEXT_BASE = 0x00400000;
-export const DATA_SEGMENT = 0x10000000; // $gp points into the part of it below DATA_BASE
-export const DATA_BASE = 0x10010000;
-export const HEAP_BASE = 0x10040000;
-export const STACK_TOP = 0x7fffeffc; // initial $sp in this simulator (backend STACK_START)
-export const KERNEL_BASE = 0x80000000;
-export const MMIO_BASE = 0xffff0000;
-
 export type NumFormat = 'hex' | 'dec' | 'udec' | 'bin';
 
 export const u32 = (v: number) => v >>> 0;
@@ -51,7 +43,7 @@ export function shortFloat(x: number): string {
   return String(Number(x.toPrecision(7)));
 }
 
-/** Bytes of a word in memory order (MIPS here is little-endian, as in MARS). */
+/** Bytes of a word in memory order, for a little-endian machine. */
 export function wordBytes(v: number): number[] {
   const w = u32(v);
   return [w & 0xff, (w >>> 8) & 0xff, (w >>> 16) & 0xff, (w >>> 24) & 0xff];
@@ -65,17 +57,6 @@ export function asciiOf(v: number): string {
 export function parseAddress(text: string): number | null {
   const digits = text.trim().toLowerCase().replace(/_/g, '').replace(/^0x/, '');
   return /^[0-9a-f]{1,8}$/.test(digits) ? parseInt(digits, 16) : null;
-}
-
-export function segmentOf(addr: number): string {
-  const a = u32(addr);
-  if (a >= MMIO_BASE) return 'mmio';
-  if (a >= KERNEL_BASE) return 'kernel';
-  if (a >= 0x7f000000) return 'stack';
-  if (a >= HEAP_BASE) return 'heap';
-  if (a >= DATA_SEGMENT) return '.data';
-  if (a >= TEXT_BASE) return '.text';
-  return 'reserved';
 }
 
 /** What each kind of read syscall waits for, with an example where one helps. */

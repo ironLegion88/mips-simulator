@@ -26,7 +26,7 @@ export default function NextInstruction() {
     sub = `The program ran ${sim?.steps ?? 'all its'} instructions. Step back to revisit any of them, or reset to run again.`;
   } else {
     heading = 'No program loaded';
-    sub = 'Write MIPS in the editor or pick an example, then press Step or Run.';
+    sub = `Write ${language.name} in the editor or pick an example, then press Step or Run.`;
   }
 
   return (

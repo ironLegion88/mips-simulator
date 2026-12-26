@@ -1,6 +1,7 @@
 import type { Language } from '../types';
 
 export const language: Language = {
+  name: 'MIPS',
   id: 'mips',
   comment: '#',
   label: /^[A-Za-z_][\w.]*:\s*/,

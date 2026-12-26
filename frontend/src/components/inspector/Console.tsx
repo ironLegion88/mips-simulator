@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CornerDownLeft } from 'lucide-react';
 import { wanted } from '@/lib/format';
-import { isLive, useStudio } from '@/lib/store';
+import { isLive, useIsa, useStudio } from '@/lib/store';
 
 export default function Console() {
+  const { nothingPrinted, differences } = useIsa();
   const sim = useStudio((s) => s.sim);
   const [value, setValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -35,7 +36,7 @@ export default function Console() {
       <pre ref={logRef} role="log" aria-label="Program output" tabIndex={0}
         className="flex-1 min-h-[140px] m-0 p-3 rounded-lg border border-rule bg-sheet mono text-[13.5px] leading-6 whitespace-pre-wrap break-words overflow-auto">
         {!!sim?.output_dropped && <span className="block mb-2 text-ink-3 font-sans text-[12.5px]">The first {sim.output_dropped.toLocaleString('en-US')} characters are no longer kept.</span>}
-        {output ? output : <span className="text-ink-3 font-sans text-[13px]">Nothing printed yet. Text from print_int, print_string, print_char and print_float appears here.</span>}
+        {output ? output : <span className="text-ink-3 font-sans text-[13px]">{nothingPrinted}</span>}
         {sim?.state === 'finished' && <span className="block mt-2 text-ink-3 font-sans text-[12.5px]">{sim.termination_reason ?? `Program finished${sim.exit_code !== null && sim.exit_code !== undefined ? ` with exit code ${sim.exit_code}` : ''}.`}</span>}
         {sim?.state === 'error' && sim.error && <span className="block mt-2 text-correction font-sans text-[13px]">{sim.error}</span>}
       </pre>
@@ -57,7 +58,7 @@ export default function Console() {
       </form>
       {rejected && (
         <p className="m-0 text-[12.5px] text-ink-2">
-          MARS would stop the program here; Opcodile lets you try again. <Link href="/learn#mars" className="text-control underline">Differences from MARS</Link>
+          {differences.refusedInput}; Opcodile lets you try again. <Link href={`/learn#${differences.anchor}`} className="text-control underline">Differences from {differences.from}</Link>
         </p>
       )}
     </div>

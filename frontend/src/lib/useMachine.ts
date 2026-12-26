@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { STACK_TOP } from './format';
+import { firstRegisters } from '@/isa/derive';
 import { changedRegisters, isLive, lineForAddress, useIsa, useStudio, wordAt } from './store';
 
 /** Everything a view needs about "now": the instruction at the PC, also when it stopped the program, and what the last step changed. */
@@ -17,10 +17,11 @@ export function useMachine() {
   return useMemo(() => {
     const live = isLive({ sim, loadedFor, source });
     const ended = live && (sim!.state === 'finished' || sim!.state === 'error');
-    const pc = live ? sim!.pc : 0x00400000;
-    const word = wordAt(assembled, pc);
+    const start = isa.environment.start.text;
+    const pc = live ? sim!.pc : start;
+    const word = wordAt(assembled, pc, start);
     const decoded = word !== null && !(ended && sim!.state === 'finished') ? isa.decode(word) : null;
-    const regs = live ? sim!.registers : new Array(32).fill(0).map((_, i) => (i === 28 ? 0x10008000 : i === 29 ? STACK_TOP : 0));
+    const regs = live ? sim!.registers : firstRegisters(isa);
     const mem = sim?.memory_view ?? {};
     const readMem = (addr: number) => mem[String(addr >>> 0)];
     const act = decoded ? isa.figure.activate(decoded, pc, regs, readMem) : null;

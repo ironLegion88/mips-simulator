@@ -2,9 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { REG_NAMES } from '@/isa/mips32/decode';
 import { ENVIRONMENT, REGISTERS } from '@/isa/mips32/table.generated';
-import { registerName } from '@/isa/derive';
-import { segmentOf } from '@/lib/format';
-import { SYSCALLS } from '@/lib/reference';
+import { firstRegisters, nameOf, regionOf, registerName, stackPointers } from '@/isa/derive';
 
 /**
  * The registers and the environment of MIPS32 (isa/mips32/registers.toml and environment.toml): the generated data and
@@ -32,6 +30,10 @@ describe('registers', () => {
       return [id, Object.fromEntries(values.map(([n, v]) => [n, address(v)]))];
     }));
     expect(start).toEqual(expected.loaded);
+    const first = firstRegisters({ registers: REGISTERS });
+    expect(first).toHaveLength(32);
+    expect(Object.fromEntries(first.flatMap((v, n) => (v ? [[n, address(v)]] : [])))).toEqual(expected.loaded.gpr);
+    expect(stackPointers({ registers: REGISTERS })).toEqual({ stack: { n: 29, name: '$sp', start: 0x7fffeffc }, frame: { n: 30, name: '$fp', start: 0 } });
   });
 });
 
@@ -45,8 +47,7 @@ describe('the environment', () => {
 
   it('calls each address what the Memory page calls it', () => {
     for (const [a, label] of Object.entries(expected.regions)) {
-      expect(ENVIRONMENT.regions.find((r) => r.first <= Number(a))?.label, a).toBe(label);
-      expect(segmentOf(Number(a)), a).toBe(label);
+      expect(regionOf(ENVIRONMENT, Number(a)).label, a).toBe(label);
     }
     const shown = ENVIRONMENT.regions.filter((r) => r.name).map(({ id, name, base, note }) => ({ id, name, base: address(base), note }));
     expect(shown).toEqual(expected.shown);
@@ -58,6 +59,6 @@ describe('the environment', () => {
     expect(address(ENVIRONMENT.exception_vector)).toBe(expected.vector);
     expect(Object.fromEntries(ENVIRONMENT.exception_causes.map((c) => [c.code, c.text]))).toEqual(expected.causes);
     expect(ENVIRONMENT.syscalls.map(({ number, name, args, result, input }) => ({ code: number, name, args, result, input }))).toEqual(expected.syscalls);
-    expect(SYSCALLS).toEqual(ENVIRONMENT.syscalls.map(({ number, name, args, result }) => ({ code: number, name, args, result })));
+    expect(nameOf({ registers: REGISTERS }, ENVIRONMENT.syscall_number)).toBe('$v0');
   });
 });

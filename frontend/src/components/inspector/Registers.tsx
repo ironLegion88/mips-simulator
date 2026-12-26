@@ -9,11 +9,10 @@ import Segmented from '@/components/ui/Segmented';
 const FORMATS: { value: NumFormat; label: string }[] = [{ value: 'hex', label: 'Hex' }, { value: 'dec', label: 'Signed' }, { value: 'udec', label: 'Unsigned' }];
 
 export default function Registers() {
-  const { names, roles } = useIsa().registers.gpr;
+  const { registers: { gpr: { names, roles } }, extraRegisters } = useIsa();
+  const numbers = Object.keys(names).map(Number), half = Math.ceil(numbers.length / 2);
   const { regs, changed, sim, pc, changeTick, live } = useMachine();
   const [f, setF] = useState<NumFormat>('hex');
-  const hilo = (k: 'hi' | 'lo') => (live && sim ? sim[k] : 0);
-  const hiloChanged = (k: 'hi' | 'lo') => !!sim?.last_change?.[k];
 
   const row = (n: number) => {
     const v = regs[n] ?? 0;
@@ -39,9 +38,9 @@ export default function Registers() {
           <div className="flex items-baseline gap-2 h-8 leading-8 px-2.5 rounded-md bg-highlight/80 text-[#1B1F24]">
             <dt className="text-[12px] font-semibold">PC</dt><dd className="mono text-[13px] m-0">{hex(pc)}</dd>
           </div>
-          {(['hi', 'lo'] as const).map((k) => (
-            <div key={k} className={`flex items-baseline gap-2 h-8 leading-[30px] px-2.5 rounded-md border border-rule ${hiloChanged(k) ? 'bg-control-tint' : ''}`}>
-              <dt className="text-[12px] font-semibold uppercase">{k}</dt><dd className="mono text-[13px] m-0">{fmt(hilo(k), f)}</dd>
+          {extraRegisters(sim).map((r) => (
+            <div key={r.name} className={`flex items-baseline gap-2 h-8 leading-[30px] px-2.5 rounded-md border border-rule ${r.changed ? 'bg-control-tint' : ''}`}>
+              <dt className="text-[12px] font-semibold">{r.name}</dt><dd className="mono text-[13px] m-0">{fmt(live ? r.value : 0, f)}</dd>
             </div>
           ))}
         </dl>
@@ -49,8 +48,9 @@ export default function Registers() {
         <Segmented label="Number format" size="sm" value={f} options={FORMATS} onChange={setF} />
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-4 border-y border-rule">
-        <table className="w-full border-collapse"><caption className="sr-only">Registers 0 to 15</caption><tbody>{Array.from({ length: 16 }, (_, i) => row(i))}</tbody></table>
-        <table className="w-full border-collapse lg:border-l lg:border-rule"><caption className="sr-only">Registers 16 to 31</caption><tbody>{Array.from({ length: 16 }, (_, i) => row(i + 16))}</tbody></table>
+        {[numbers.slice(0, half), numbers.slice(half)].map((part, i) => (
+          <table key={i} className={`w-full border-collapse ${i ? 'lg:border-l lg:border-rule' : ''}`}><caption className="sr-only">Registers {part[0]} to {part[part.length - 1]}</caption><tbody>{part.map(row)}</tbody></table>
+        ))}
       </div>
       {changed.size > 0 && (
         <p className="text-[12.5px] text-ink-3">

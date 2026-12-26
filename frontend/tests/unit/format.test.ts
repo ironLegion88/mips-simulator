@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  asciiOf, bin, DATA_BASE, doubleFromBits, floatFromBits, fmt, HEAP_BASE, hex, KERNEL_BASE, MMIO_BASE, parseAddress, segmentOf,
-  shortFloat, STACK_TOP, TEXT_BASE, wordBytes,
+  asciiOf, bin, doubleFromBits, floatFromBits, fmt, hex, parseAddress, shortFloat, wordBytes,
 } from '@/lib/format';
 
 describe('numbers', () => {
@@ -43,24 +42,12 @@ describe('memory', () => {
     expect(asciiOf(0x000a7f21)).toBe('!···');
   });
 
-  it('names the region of an address, up to its last word', () => {
-    const regions: [number, string][] = [
-      [0, 'reserved'], [TEXT_BASE, '.text'], [DATA_BASE, '.data'], [HEAP_BASE, 'heap'], [STACK_TOP, 'stack'], [KERNEL_BASE, 'kernel'], [MMIO_BASE, 'mmio'],
-    ];
-    for (const [address, name] of regions) expect(segmentOf(address)).toBe(name);
-    expect(segmentOf(HEAP_BASE - 4)).toBe('.data');
-    expect(segmentOf(0x10008000)).toBe('.data'); // where $gp points
-    expect(segmentOf(0x10000000 - 4)).toBe('.text');
-    expect(segmentOf(KERNEL_BASE - 4)).toBe('stack');
-    expect(segmentOf(MMIO_BASE - 4)).toBe('kernel');
-  });
-
   it('reads an address typed by hand', () => {
-    expect(parseAddress('0x10010000')).toBe(DATA_BASE);
-    expect(parseAddress('  0X7FFFEFFC ')).toBe(STACK_TOP);
-    expect(parseAddress('0x1001_0000')).toBe(DATA_BASE);
-    expect(parseAddress('7fffeffc')).toBe(STACK_TOP);
-    expect(parseAddress('10010000')).toBe(DATA_BASE); // hex, although all its digits are decimal ones
+    expect(parseAddress('0x10010000')).toBe(0x10010000);
+    expect(parseAddress('  0X7FFFEFFC ')).toBe(0x7fffeffc);
+    expect(parseAddress('0x1001_0000')).toBe(0x10010000);
+    expect(parseAddress('7fffeffc')).toBe(0x7fffeffc);
+    expect(parseAddress('10010000')).toBe(0x10010000); // hex, although all its digits are decimal ones
     expect(parseAddress('FFFFFFFF')).toBe(0xffffffff);
     for (const text of ['', '0x', 'main', '1001000g', '$sp', '-4', '0x110010000']) expect(parseAddress(text)).toBeNull();
   });

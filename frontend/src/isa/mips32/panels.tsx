@@ -1,21 +1,24 @@
 'use client';
 
 import { useState } from 'react';
-import { doubleFromBits, floatFromBits, hex, shortFloat } from '@/lib/format';
-import { useStudio } from '@/lib/store';
 import Segmented from '@/components/ui/Segmented';
+import { doubleFromBits, floatFromBits, hex, shortFloat } from '@/lib/format';
+import type { SimState } from '@/lib/types';
+import { ENVIRONMENT, REGISTERS } from './table.generated';
 
-const EXC: Record<number, string> = {
-  0: 'interrupt', 4: 'address error on load or fetch', 5: 'address error on store', 8: 'syscall', 9: 'breakpoint',
-  10: 'reserved instruction', 12: 'arithmetic overflow', 13: 'trap', 15: 'floating-point exception',
-};
+type Props = { sim: SimState | null };
+
+/** The registers outside the general file that every integer program can use. */
+export const extraRegisters = (sim: SimState | null) => [
+  { name: 'HI', value: sim?.hi ?? 0, changed: !!sim?.last_change?.hi },
+  { name: 'LO', value: sim?.lo ?? 0, changed: !!sim?.last_change?.lo },
+];
 
 function Unavailable({ what }: { what: string }) {
   return <p className="caption py-6">The simulator has not reported {what} yet.</p>;
 }
 
-export function Fpu() {
-  const sim = useStudio((s) => s.sim);
+export function Fpu({ sim }: Props) {
   const [mode, setMode] = useState<'single' | 'double'>('single');
   const fpu = sim?.fpu;
   if (!fpu) return <Unavailable what="Coprocessor 1 (FPU) registers" />;
@@ -52,18 +55,17 @@ export function Fpu() {
   );
 }
 
-export function Cp0() {
-  const sim = useStudio((s) => s.sim);
+export function Cp0({ sim }: Props) {
   const c = sim?.cp0;
   if (!c) return <Unavailable what="Coprocessor 0 registers" />;
-  const code = (c.cause >>> 2) & 0x1f;
+  const code = (c.cause >>> 2) & 0x1f, cause = ENVIRONMENT.exception_causes.find((x) => x.code === code)?.text ?? 'other';
   const rows = [
-    { n: 12, name: 'Status', v: c.status, note: `interrupts ${c.status & 1 ? 'enabled' : 'disabled'} · ${c.status & 2 ? 'exception level' : 'user level'}` },
-    { n: 13, name: 'Cause', v: c.cause, note: c.cause ? `exception code ${code}: ${EXC[code] ?? 'other'}` : 'no exception pending' },
-    { n: 14, name: 'EPC', v: c.epc, note: 'where execution resumes after eret' },
-    { n: 8, name: 'BadVAddr', v: c.badvaddr, note: 'the address that caused the last address error' },
-    { n: 9, name: 'Count', v: c.count, note: 'counts up once per instruction; MARS has no Count and reads 0' },
-    { n: 11, name: 'Compare', v: c.compare, note: 'holds what mtc0 writes; no timer interrupt is raised' },
+    { n: 12, v: c.status, note: `interrupts ${c.status & 1 ? 'enabled' : 'disabled'} · ${c.status & 2 ? 'exception level' : 'user level'}` },
+    { n: 13, v: c.cause, note: c.cause ? `exception code ${code}: ${cause}` : 'no exception pending' },
+    { n: 14, v: c.epc, note: 'where execution resumes after eret' },
+    { n: 8, v: c.badvaddr, note: 'the address that caused the last address error' },
+    { n: 9, v: c.count, note: 'counts up once per instruction; MARS has no Count and reads 0' },
+    { n: 11, v: c.compare, note: 'holds what mtc0 writes; no timer interrupt is raised' },
   ];
   return (
     <table className="w-full border-collapse border-y border-rule">
@@ -72,8 +74,8 @@ export function Cp0() {
         {rows.map((r) => (
           <tr key={r.n} className="border-b border-rule last:border-b-0">
             <td className="py-2 pl-3 mono text-[12px] text-ink-3 w-10">${r.n}</td>
-            <td className="py-2 font-semibold text-[13.5px] w-24">{r.name}</td>
-            <td className={`py-2 mono text-[13px] w-28 ${r.v === 0 ? 'text-ink-3' : ''}`}>{r.name === 'Count' ? r.v : hex(r.v)}</td>
+            <td className="py-2 font-semibold text-[13.5px] w-24">{REGISTERS.cp0.names[r.n]}</td>
+            <td className={`py-2 mono text-[13px] w-28 ${r.v === 0 ? 'text-ink-3' : ''}`}>{r.n === 9 ? r.v : hex(r.v)}</td>
             <td className="py-2 pr-3 text-[13px] text-ink-2">{r.note}</td>
           </tr>
         ))}
